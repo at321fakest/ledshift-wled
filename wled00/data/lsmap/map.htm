@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LiteShift Map</title>
+<title>LEDshift Map</title>
 <style>
 :root {
 	--bg: #0B0C0F; --bar: #0E0F13; --s1: #16181D; --s2: #1F2228; --line: #2A2E36; --soft: #22252C;
@@ -392,12 +392,12 @@ function renderCompile() {
 	let h = `<div class="card" style="margin-top:10px"><h2>Grid</h2>
 		<label>Cell size (cm, empty = finest that fits)<input type="number" min="0" step="0.1" id="cellSize" value="${M.cell || ''}" placeholder="automatic, per controller"></label>`;
 	if (r && r.controllers.length) {
-		h += `<table><tr><th>Controller</th><th>Cell</th><th>Grid</th><th>Placed</th><th>Dark</th></tr>`;
-		r.controllers.forEach(c => { h += `<tr><td>${esc(c.name)}</td><td>${c.cell ? r1(c.cell) : '—'}</td><td>${c.width}×${c.height}</td><td>${c.placed}</td><td>${c.dropped}</td></tr>`; });
+		h += `<table><tr><th>Controller</th><th>Cell</th><th>Grid</th><th>Own cell</th><th>Shared</th></tr>`;
+		r.controllers.forEach(c => { h += `<tr><td>${esc(c.name)}</td><td>${c.cell ? r1(c.cell) : '—'}</td><td>${c.width}×${c.height}</td><td>${c.placed}</td><td>${c.shared}</td></tr>`; });
 		h += '</table>';
-		const notPlaced = r.controllers.filter(c => c.unplaced - c.dropped > 0).map(c => `${esc(c.name)}: ${c.unplaced - c.dropped}`);
+		const notPlaced = r.controllers.filter(c => c.unplaced > 0).map(c => `${esc(c.name)}: ${c.unplaced}`);
 		if (notPlaced.length) h += `<p class="mut" style="margin:0">LEDs not in any fixture (dark in 2D effects): ${notPlaced.join(', ')}</p>`;
-		h += `<p class="mut" style="margin:0">Built-in WLED effects draw on this grid, at most ${LSMap.MAX_CELLS} cells per controller, so dense strips across a big area lose some LEDs. LiteShift's own effects will use the exact positions.</p>`;
+		h += `<p class="mut" style="margin:0">Each controller gets a grid of at most ${LSMap.MAX_CELLS} cells for WLED's 2D effects. Where LEDs are denser than the grid, neighbours share a cell and show the same colour.</p>`;
 	}
 	(r ? r.issues : []).forEach(i => { h += `<div class="issue ${i.level}">${esc(i.msg)}</div>`; });
 	h += `<label class="row"><input type="checkbox" id="reboot" checked> Restart controllers after applying</label>
@@ -552,7 +552,7 @@ function bindUi() {
 		if (!file) return;
 		file.text().then(t => {
 			const m = JSON.parse(t);
-			if (m.v !== LSMap.VERSION || !Array.isArray(m.fixtures)) throw new Error('not a LiteShift map');
+			if (m.v !== LSMap.VERSION || !Array.isArray(m.fixtures)) throw new Error('not a LEDshift map');
 			M = m; M.density = M.density || 60; sel = null; fit(); changed();
 		}).catch(err => toast('Import failed: ' + err.message, true));
 		e.target.value = '';

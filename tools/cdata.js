@@ -36,7 +36,7 @@ const packageJson = require("../package.json");
 // Export functions for testing
 module.exports = { isFileNewerThan, isAnyFileInFolderNewerThan };
 
-const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_lsmap.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h", "wled00/json_ledtypes.h"]
+const output = ["wled00/html_ui.h", "wled00/html_pixart.h", "wled00/html_cpal.h", "wled00/html_edit.h", "wled00/html_pxmagic.h", "wled00/html_pixelforge.h", "wled00/html_lsmap.h", "wled00/html_lsnodes.h", "wled00/html_lsperform.h", "wled00/html_lshome.h", "wled00/html_settings.h", "wled00/html_other.h", "wled00/js_iro.h", "wled00/js_omggif.h", "wled00/json_ledtypes.h"]
 
 // \x1b[34m is blue, \x1b[36m is cyan, \x1b[0m is reset
 const wledBanner = `
@@ -274,7 +274,10 @@ writeHtmlGzipped("wled00/data/index.htm", "wled00/html_ui.h", 'index');
 writeHtmlGzipped("wled00/data/pixart/pixart.htm", "wled00/html_pixart.h", 'pixart');
 writeHtmlGzipped("wled00/data/pxmagic/pxmagic.htm", "wled00/html_pxmagic.h", 'pxmagic');
 writeHtmlGzipped("wled00/data/pixelforge/pixelforge.htm", "wled00/html_pixelforge.h", 'pixelforge', false); // do not inline css
-writeHtmlGzipped("wled00/data/lsmap/map.htm", "wled00/html_lsmap.h", 'lsmap'); // LiteShift map editor (inlines lsmap.js)
+writeHtmlGzipped("wled00/data/lsmap/map.htm", "wled00/html_lsmap.h", 'lsmap'); // LEDshift map editor (inlines lsmap.js)
+writeHtmlGzipped("wled00/data/lsmap/nodes.htm", "wled00/html_lsnodes.h", 'lsnodes'); // LEDshift node editor (inlines lsmap.js, lsgraph.js)
+writeHtmlGzipped("wled00/data/lsmap/perform.htm", "wled00/html_lsperform.h", 'lsperform'); // LEDshift XY pad / perform screen
+writeHtmlGzipped("wled00/data/lsmap/home.htm", "wled00/html_lshome.h", 'lshome'); // LEDshift home: lights, layers, colors, schedule
 //writeHtmlGzipped("wled00/data/edit.htm", "wled00/html_edit.h", 'edit');
 
 writeChunks(
