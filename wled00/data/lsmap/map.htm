@@ -612,7 +612,7 @@ function renderProps() {
 			<div class="mut">${esc(sc.host || 'no address')} · ${sc.outputs.length} output(s) · ${LSMap.controllerLength(sc)} LEDs · ${mine.length} fixture(s)</div>
 			${sc.outputs.map((o, i) => { const used = mine.filter(x => (x.out | 0) === i).reduce((n, x) => n + LSMap.fixtureCount(x), 0);
 				return `<div class="mut"><span class="dot" style="display:inline-block;background:${OUT_COLORS[i % OUT_COLORS.length]}"></span> Out ${i + 1}: ${o.len} LEDs, ${used} on the map</div>`; }).join('')}
-			<div class="btnrow"><button data-act="missing">Add strips for empty outputs</button></div>
+			<div class="btnrow"><button data-act="missing">Add strips for empty outputs</button><button data-act="ringlamp" title="Three nested rings on output 1, like a gyroscope lamp">Make ring lamp</button></div>
 			<p class="mut" style="margin:0">Drag the box anywhere. Dashed lines show the data wire from each output through its fixtures.</p></div>`;
 		return;
 	}
@@ -625,7 +625,16 @@ function renderProps() {
 	const c = ctlOf(f), n = LSMap.fixtureCount(f), p0 = LSMap.physIndex(M, f, 0);
 	const ctlOpts = M.controllers.map(x => `<option value="${x.id}"${x.id === f.ctrl ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
 	const outOpts = (c ? c.outputs : []).map((o, i) => `<option value="${i}"${i === (f.out | 0) ? ' selected' : ''}>Output ${i + 1} (${o.start}–${o.start + o.len - 1})</option>`).join('');
-	let h = `<div class="card"><label>Name<input data-k="name" value="${esc(f.name || '')}"></label>
+	let h = '';
+	if (f.lamp) {
+		const L = f.lamp, st = (L.start || [])[L.ring] || 0;
+		h += `<div class="card"><h2>Ring lamp</h2>
+			<label>View<select data-lamp="view">${Object.keys(LSMap.RING_VIEWS).map(v => `<option value="${v}"${(L.view || 'depth') === v ? ' selected' : ''}>${LSMap.RING_VIEWS[v]}</option>`).join('')}</select></label>
+			<div class="grid2"><label>Outer ring size (cm across)<input type="number" min="2" step="0.5" data-lamp="r" value="${r1((L.r || 15) * 2)}"></label>
+			<label>First LED of this ring at (°)<input type="number" step="15" data-lamp="start" value="${st}"></label></div>
+			<p class="mut" style="margin:0">The view changes all three rings. 0° is the top, going clockwise. Each ring's LED count is below; the rings stay one after another on the wire.</p></div>`;
+	}
+	h += `<div class="card"><label>Name<input data-k="name" value="${esc(f.name || '')}"></label>
 		<label>Controller<select data-k="ctrl"><option value="">—</option>${ctlOpts}</select></label>
 		<label>Output<select data-k="out">${outOpts || '<option>Add a controller first</option>'}</select></label>
 		<label>Group<select data-k="group"><option value="">No group</option>${(M.groups || []).map(g => `<option value="${g.id}"${g.id === f.group ? ' selected' : ''}>${esc(g.name)}</option>`).join('')}<option value="__new">+ New group…</option></select></label>
@@ -827,6 +836,52 @@ async function findControllers() {
 	output port so the data wires run straight. Controllers without any fixture are re-stacked
 	below the existing layout first, so new strips never land on top of placed ones.
 */
+// the three rings of a ring lamp, outer first
+function lampRings(id) { return M.fixtures.filter(f => f.lamp && f.lamp.id === id).sort((a, b) => a.lamp.ring - b.lamp.ring); }
+/*
+	Keeps the lamp where it was dragged: the outer ring's centre is compared with where the lamp's
+	settings put it, and the difference moves the lamp's centre. Call before changing the settings.
+*/
+function syncLampCentre(id) {
+	const rings = lampRings(id), outer = rings[0];
+	if (!outer || !outer.points || !outer.points.length) return;
+	const L = outer.lamp, was = LSMap.fixtureCenter({ points: LSMap.ringLampPoints(L, 0, outer.count) }), now = LSMap.fixtureCenter(outer);
+	rings.forEach(f => { f.lamp.cx = r1(L.cx + now[0] - was[0]); f.lamp.cy = r1(L.cy + now[1] - was[1]); });
+}
+// re-draws a ring lamp's rings from the outer ring's settings and keeps them one after another on the wire
+function relayLamp(id) {
+	const rings = lampRings(id);
+	if (!rings.length) return;
+	const L = rings[0].lamp, outer = rings[0];
+	let off = outer.offset | 0;
+	rings.forEach(f => {
+		Object.assign(f.lamp, { view: L.view, cx: L.cx, cy: L.cy, r: L.r, start: L.start });
+		f.points = LSMap.ringLampPoints(L, f.lamp.ring, f.count);
+		f.ctrl = outer.ctrl; f.out = outer.out; f.offset = off;
+		off += f.count;
+	});
+}
+// replaces the fixtures on a controller's first output with a ring lamp of the same LED count
+function makeRingLamp(c) {
+	if (!c) return;
+	const total = c.outputs[0] ? c.outputs[0].len : 0;
+	if (total < 6) { toast('Set the controller\'s LED count first'); return; }
+	const old = M.fixtures.filter(f => f.ctrl === c.id && (f.out | 0) === 0);
+	if (old.length && !confirm(`Replace the ${old.length} fixture(s) on output 1 of ${labelOf(c)} with a ring lamp?`)) return;
+	const counts = LSMap.ringLampCounts(total), u = unit(), b = ctlBox(c);
+	const r = r1(Math.max(5, counts[0] / M.density * 100 / (2 * Math.PI))); // outer ring at the map's LED spacing
+	let cx = b.x + b.w + 3 * u + r, cy = b.y + b.h / 2;
+	if (old.length) { const p = old.map(f => LSMap.fixtureCenter(f)); cx = r1(p.reduce((a, q) => a + q[0], 0) / p.length); cy = r1(p.reduce((a, q) => a + q[1], 0) / p.length); }
+	M.fixtures = M.fixtures.filter(f => !old.includes(f));
+	const id = newId('lamp'), names = ['outer', 'middle', 'inner'];
+	const lamp = { id, view: 'depth', cx, cy, r, start: [0, 0, 0] };
+	counts.forEach((n, k) => newFixture({ type: 'strip', name: `${labelOf(c)} · ${names[k]} ring`, ctrl: c.id, out: 0, count: n, lamp: Object.assign({}, lamp, { ring: k }), points: LSMap.ringLampPoints(lamp, k, n) }));
+	relayLamp(id);
+	M.stage.w = Math.max(M.stage.w, cx + 2 * r); M.stage.h = Math.max(M.stage.h, cy + 2 * r);
+	sel = lampRings(id)[0].id;
+	changed();
+	toast(`Ring lamp: ${counts.join(' + ')} LEDs. Change the counts on each ring if yours differ.`);
+}
 function addMissingStrips() {
 	let added = 0, bottom = 0;
 	const u = unit();
@@ -1035,6 +1090,7 @@ function bindUi() {
 		if (!t) return;
 		if (t.dataset.act === 'find') findControllers();
 		if (t.dataset.act === 'missing') addMissingStrips();
+		if (t.dataset.act === 'ringlamp') makeRingLamp(M.controllers.find(c => c.id === selCtl));
 		if (t.dataset.act === 'section') {
 			setTool('section');
 			if (document.body.classList.contains('p-list')) document.querySelector('#mtabs [data-panel=""]').click(); // phones: back to the canvas
@@ -1131,6 +1187,17 @@ function bindUi() {
 		const t = e.target, f = fixture(sel);
 		if (t.id === 'cellSize') { M.cell = Math.max(0, +t.value || 0); changed(); return; }
 		if (t.dataset.stage) { M.stage[t.dataset.stage] = Math.max(1, +t.value || 1); fit(); changed(); return; }
+		if (f && f.lamp) syncLampCentre(f.lamp.id); // before anything moves the rings
+		if (f && f.lamp && t.dataset.lamp) {
+			const L = f.lamp, v = t.dataset.lamp;
+			if (v === 'view') L.view = t.value;
+			if (v === 'r') L.r = Math.max(1, (+t.value || 30) / 2);
+			if (v === 'start') { L.start = (L.start || [0, 0, 0]).slice(); L.start[L.ring] = ((+t.value || 0) % 360 + 360) % 360; }
+			lampRings(L.id).forEach(x => Object.assign(x.lamp, { view: L.view, r: L.r, start: L.start }));
+			relayLamp(L.id);
+			changed();
+			return;
+		}
 		if (!f || !t.dataset.k) return;
 		const k = t.dataset.k;
 		if (k === 'group') {
@@ -1143,6 +1210,7 @@ function bindUi() {
 		else if (['offset', 'count', 'cols', 'rows', 'out'].includes(k)) f[k] = Math.max(k === 'offset' || k === 'out' ? 0 : 1, parseInt(t.value) || 0);
 		else f[k] = t.value;
 		if (k === 'ctrl' || k === 'out') { if (k === 'ctrl') f.out = 0; f.offset = nextOffset(f.ctrl, f.out, f); }
+		if (f.lamp && (k === 'count' || k === 'offset')) { if (k === 'offset' && f.lamp.ring === 0) lampRings(f.lamp.id)[0].offset = f.offset; relayLamp(f.lamp.id); }
 		changed();
 	});
 	gId('right').addEventListener('click', e => {

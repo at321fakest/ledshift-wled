@@ -305,4 +305,30 @@ describe('sectionStrip', () => {
 		assert.strictEqual(L.sectionStrip({ type: 'grid', cols: 2, rows: 2 }, 0, 1), null);
 	});
 });
+
+describe('ring lamp', () => {
+	const lamp = view => ({ view, cx: 50, cy: 40, r: 15, start: [0, 0, 0] });
+	it('splits the LEDs by ring size and keeps the total', () => {
+		assert.deepStrictEqual(L.ringLampCounts(230), [93, 76, 61]);
+		assert.strictEqual(L.ringLampCounts(101).reduce((a, b) => a + b, 0), 101);
+	});
+	it('puts the first LED at the top and spaces LEDs evenly round a flat ring', () => {
+		const leds = L.fixtureLeds({ type: 'strip', count: 8, points: L.ringLampPoints(lamp('flat'), 0, 8) });
+		assert.ok(Math.abs(leds[0][0] - 50) < 1e-3 && Math.abs(leds[0][1] - 25) < 1e-3);
+		leds.forEach(p => assert.ok(Math.abs(Math.hypot(p[0] - 50, p[1] - 40) - 15) < 0.2));
+		assert.ok(leds[2][0] > 64); // a quarter turn later: right side, so clockwise on screen
+	});
+	it('keeps a tilted ring the same size in 3D', () => {
+		const pts = L.ringLampPoints(lamp('gyro'), 1, 60);
+		pts.forEach(p => assert.ok(Math.abs(Math.hypot(p[0] - 50, p[1] - 40, p[2]) - 15 * 0.82) < 1e-2));
+	});
+	it('turns the first LED with the start angle', () => {
+		const l = lamp('flat'); l.start = [90, 0, 0];
+		const p = L.ringLampPoints(l, 0, 8)[0];
+		assert.ok(Math.abs(p[0] - 65) < 1e-3 && Math.abs(p[1] - 40) < 1e-3);
+	});
+	it('draws every view', () => {
+		Object.keys(L.RING_VIEWS).forEach(v => [0, 1, 2].forEach(k => assert.ok(L.ringLampPoints(lamp(v), k, 50).length >= 2, v)));
+	});
+});
 // AI: end

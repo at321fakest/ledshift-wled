@@ -491,8 +491,61 @@
 		return s + '}';
 	}
 
+	/*
+		Ring lamp: three nested rings (outer, middle, inner) on one wire, drawn in one of several
+		views. Each ring is a strip whose points are made here; lamp = {view, cx, cy, r, start}
+		with r the outer radius and start the angle of the first LED (degrees, 0 = top, clockwise).
+		Tilted views are real 3D rings seen from the front, so LEDs keep even spacing along the ring
+		and bunch up where a ring turns away; x/y is what the previz and 2D effects use.
+	*/
+	const RING_RATIO = [1, 0.82, 0.66];
+	const RING_VIEWS = {
+		depth: 'Front, with depth', gyro: 'Gyroscope', flat: 'Front, concentric', side: 'Side by side',
+		orbit: 'Orbits', unrolled: 'Unrolled', top: 'Top view'
+	};
+	const GYRO = [[0.12, 1.0, 0], [1.05, 0.35, 0.5], [0.45, -0.55, -0.2]];
+	function ringTilt(view, k) {
+		if (view === 'gyro') return GYRO[k];
+		if (view === 'depth') return [[0, 0, 0], [0.5, 0.35, 0], [0.9, -0.4, 0]][k];
+		if (view === 'orbit') return [1.15, 0, k * Math.PI / 3];
+		if (view === 'top') return [Math.PI / 2 - GYRO[k][0], GYRO[k][1], 0];
+		return [0, 0, 0];
+	}
+	// points of ring k (0 outer, 1 middle, 2 inner) with count LEDs
+	function ringLampPoints(lamp, k, count) {
+		const view = RING_VIEWS[lamp.view] ? lamp.view : 'depth', R = lamp.r || 15, cx = lamp.cx || 0, cy = lamp.cy || 0;
+		const rk = R * RING_RATIO[k] * (view === 'orbit' ? 1.02 : 1), a0 = ((lamp.start && lamp.start[k]) || 0) * Math.PI / 180;
+		if (view === 'unrolled') {
+			const len = 2.3 * R * RING_RATIO[k], y = cy + (k - 1) * 0.45 * R;
+			return [[round4(cx - 1.15 * R), round4(y), 0], [round4(cx - 1.15 * R + len), round4(y), 0]];
+		}
+		let ox = cx;
+		if (view === 'side') { // left to right, to scale, a small gap between rings
+			const rr = RING_RATIO.map(q => q * R * 0.6), gap = R * 0.12, total = 2 * rr.reduce((a, b) => a + b, 0) + 2 * gap;
+			ox = cx - total / 2 + rr[k];
+			for (let j = 0; j < k; j++) ox += 2 * rr[j] + gap;
+		}
+		const rad = view === 'side' ? R * RING_RATIO[k] * 0.6 : rk, [rx, ry, rz] = ringTilt(view, k);
+		const n = Math.max(2, count | 0), segs = 48, sweep = 2 * Math.PI * (n - 1) / n, pts = [];
+		for (let i = 0; i <= segs; i++) {
+			const a = a0 + sweep * i / segs - Math.PI / 2;
+			let x = rad * Math.cos(a), y = rad * Math.sin(a), z = 0;
+			[y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)];
+			[x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
+			[x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)];
+			pts.push([round4(ox + x), round4(cy + y), round4(z)]);
+		}
+		return pts;
+	}
+	// LED counts for the three rings from the lamp's total, in proportion to ring size
+	function ringLampCounts(total) {
+		const sum = RING_RATIO.reduce((a, b) => a + b, 0), c = RING_RATIO.map(q => Math.max(2, Math.round(total * q / sum)));
+		c[2] = Math.max(2, total - c[0] - c[1]);
+		return c;
+	}
+
 	return {
-		VERSION, MAX_DIM, MAX_CELLS,
+		VERSION, MAX_DIM, MAX_CELLS, RING_VIEWS, ringLampPoints, ringLampCounts,
 		newMap, samplePolyline, polyLength, fixtureCount, fixtureLeds, fixtureSpacing,
 		physIndex, controllerLength, validate, compile, ledmapToJson, groupsToJson, sectionStrip,
 		cutPolyline, splitStrip, transformFixture, insertPoint, fixtureCenter

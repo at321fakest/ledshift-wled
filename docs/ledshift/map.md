@@ -130,3 +130,16 @@ source as `/lsmap.json` on the controller serving the editor, and optionally res
 If a controller has a settings PIN, unlock its settings first, or the upload is refused (401).
 
 <!-- AI: end -->
+
+## Ring lamp
+
+For a lamp of three nested rings on one wire (a gyroscope lamp): select its controller and tap
+**Make ring lamp**. It replaces the fixtures on output 1 with three ring strips, outer, middle and
+inner, one after another on the wire, and splits the LED count by ring size (230 LEDs become
+93 + 76 + 61). Change a ring's LED count if yours differs: the rings behind it move along.
+
+Each ring's settings show a **View** dropdown that redraws all three rings: front with depth
+(default), gyroscope, front concentric, side by side, orbits, unrolled, top view. Tilted views
+are real 3D rings seen from the front, so LEDs stay evenly spaced along each ring. **First LED of
+this ring at** turns where a ring's first LED sits (0° is the top, clockwise). The view also sets
+where each LED falls on the 2D effect grid, so 2D effects follow the view.
