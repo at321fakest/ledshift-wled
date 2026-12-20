@@ -20,7 +20,36 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill' };
+	// logo: white fading into a gradient part way through, LED in white and SHIFT in the accent, SHIFT in a gradient, all gradient, or all white
+	const LOGOS = { fade: 'White into gradient', accent: 'White + accent', whitegrad: 'White + gradient', grad: 'Gradient', white: 'White' };
+	// how gradient choices are drawn in Settings: outlined pill with the gradient as a line on its bottom edge,
+	// thin strip over the name, swatch over the name, one per row, tiles, wide strip, or the whole button
+	const GCHIPS = { pill: 'Pill', strip: 'Strip', swatch: 'Swatch', list: 'List', tile: 'Tiles', wide: 'Wide', full: 'Filled' };
+	// built-in logo gradients (the controller's palettes can be picked too)
+	const LOGO_GRADS = {
+		aurora: { n: 'Aurora', stops: [[0, '#6EF2C3'], [128, '#58A6FF'], [255, '#B97CFF']] },
+		sunrise: { n: 'Sunrise', stops: [[0, '#FFD36E'], [128, '#FF7A5C'], [255, '#FF4FA3']] },
+		ice: { n: 'Ice', stops: [[0, '#E8F6FF'], [128, '#7FD4FF'], [255, '#5B7CFF']] },
+		neon: { n: 'Neon', stops: [[0, '#00F5D4'], [128, '#9B5DE5'], [255, '#F15BB5']] }
+	};
+	// white (or the text colour) for the first part of the word, then the gradient
+	function fadeCss(tx, stops) { return 'linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + stops.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ')'; }
+	function gradCss(stops, deg) { return 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')'; }
+	// gradient the logo uses: its own pick, else the gradient accent, else Aurora
+	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.aurora.stops; }
+	// inline styles for the logo under settings s: [LED part, SHIFT part, the whole logo]
+	function logoStyle(s) {
+		const t = THEMES[s.theme] || THEMES.graphite, acc = s.accent === 'grad' && s.grad ? s.grad.stops[0][1] : ACCENTS[s.accent] || ACCENTS.amber;
+		const clip = g => `background:${g};-webkit-background-clip:text;background-clip:text;color:transparent`;
+		const g = gradCss(logoGrad(s));
+		if (s.logo === 'white') return [`color:${t.tx}`, `color:${t.tx}`, ''];
+		if (s.logo === 'whitegrad') return [`color:${t.tx}`, clip(g), ''];
+		if (s.logo === 'fade') return ['color:transparent', 'color:transparent', clip(fadeCss(t.tx, logoGrad(s)))];
+		if (s.logo === 'grad') return ['color:transparent', 'color:transparent', clip(g)]; // one gradient across the whole word
+		return [`color:${t.tx}`, `color:${acc}`, ''];
+	}
+
 
 	function get() {
 		let s = {};
@@ -71,7 +100,7 @@
 
 	// changes some settings, applies them and keeps them (and on the home controller when given)
 	function set(patch, homeUrl) {
-		const s = Object.assign(get(), patch);
+		const s = Object.assign(get(), patch, { at: Date.now() }); // at: the newest copy wins (load(), the app's start screen)
 		try {
 			localStorage.setItem(KEY, JSON.stringify(s));
 			if (patch.pix) localStorage.setItem('lsmap-pix', patch.pix);
@@ -94,6 +123,7 @@
 			const r = await fetch(base + '/lsui.json', { cache: 'no-store' });
 			if (!r.ok) return false;
 			const remote = await r.json(), mine = get();
+			if ((remote.at || 0) < (mine.at || 0)) return false;
 			if (JSON.stringify(Object.assign({}, DEFAULTS, remote)) === JSON.stringify(mine)) return false;
 			try { localStorage.setItem(KEY, JSON.stringify(remote)); } catch (e) {}
 			apply();
@@ -138,6 +168,6 @@
 	}
 
 	apply();
-	root.LSUI = { THEMES, ACCENTS, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { upload, THEMES, ACCENTS, LOGOS, GCHIPS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

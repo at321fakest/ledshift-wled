@@ -7,7 +7,7 @@ Open `http://<controller>/ls` on a phone. WLED's own UI stays at `/`.
 | Tab | What it does | API used |
 |---|---|---|
 | Lights | one card per controller: on/off, brightness, layer count; the header switch turns all on or off | `/json/si`, `POST /json/state` |
-| Layers | the selected controller's segments: on, effect (from the effect gallery), palette, opacity, speed, intensity | `seg[]` in `/json/state` |
+| Layers | the selected controller's segments: on, effect (from the effect gallery), palette, opacity, speed (as tempo `tm`, see perform.md), intensity | `seg[]` in `/json/state` |
 | Colors | the three colour slots of a layer (picker, white channel, swatches) and the palette, with gradients from `/json/palx` | `seg.col`, `seg.pal` |
 | Schedule | WLED timers: time, sunrise or sunset ± minutes, weekdays, preset | `timers.ins` in `/json/cfg` |
 | Play | opens `/perform` | |
@@ -54,6 +54,23 @@ Theme (Graphite, Black, Slate, Ember), accent colour, pixel style, glow and live
 apply to every LEDshift page (`wled00/data/lsmap/lsui.js`). They are kept in the browser and in
 `/lsui.json` on the home controller, so a reinstalled app gets them back. Renaming a controller
 writes `{"id":{"name":...}}` to `/json/cfg` (WLED's server description).
+
+## Presets that set only part of the look
+
+**+ Save** at the end of the preset chips saves a preset with only the parts picked: gradient
+(palette), colours, brightness, effect (effect with its speed, intensity and settings), in any
+combination. It is a WLED API preset (`{"psave":id,"o":true,"lsp":["grad","bri"],"bri":200,"seg":{"pal":204}}`):
+playing it changes those parts and leaves the rest. Its segment part has no id, so WLED applies it
+to the selected segments; in Home a chosen group gets it, and its brightness becomes the group's
+opacity. A gradient preset shows its gradient as a bar under its chip. Long-press a chip to delete.
+
+## App start screen
+
+The Android app's start screen takes the theme, accent and logo from `/lsui.json` on the
+LEDshift controllers it finds (the newest copy, by its `at` time); Settings writes it to every
+controller. The logo can be white fading into a gradient (the default, with Aurora), white + accent, white + gradient, all gradient or all white; the
+gradient is the accent gradient, a built-in one (Aurora, Sunrise, Ice, Neon) or any of the
+controller's palettes. **Gradient style** in Settings sets how gradient choices are drawn: outlined pills with the gradient along the bottom edge (the default), strips, swatches, a list, tiles, wide strips or filled buttons. The start screen's palette button opens Settings on a controller (`/ls#settings`).
 
 Changes are merged and sent one request at a time per controller, at most every 60 ms.
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.

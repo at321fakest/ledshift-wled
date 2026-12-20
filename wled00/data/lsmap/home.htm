@@ -124,15 +124,53 @@ button.icon svg { width: 22px; height: 22px; }
 #fxGrid .live { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: var(--ok); }
 #fxGrid .t { font-size: 11px; color: var(--mut); }
 @media (min-width: 720px) { #fxGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } #fxSheet > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; } }
+/* save preset sheet */
+#saveSheet { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+#saveSheet[hidden] { display: none; }
+#saveSheet .card { width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; background: var(--bar); }
+#saveSheet input:not([type=checkbox]) { width: 100%; height: 44px; font-size: 15px; }
+#saveSheet label.line { min-height: 48px; }
 /* settings */
 .swrow { display: flex; flex-wrap: wrap; gap: 8px; }
 .swrow .acc { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; border-width: 3px; border-color: transparent; }
 .swrow .acc.on { border-color: var(--tx); }
 .swrow .thm { min-height: 44px; display: flex; align-items: center; gap: 8px; }
 .swrow .thm i { width: 18px; height: 18px; border-radius: 6px; border: 1px solid #fff3; }
-.swrow .grd { min-height: 40px; color: #111; font-weight: 600; text-shadow: 0 0 3px #fff9; border: 2px solid transparent; }
-.swrow .grd.on { outline: 2px solid var(--tx); outline-offset: 2px; }
+/* gradient choices, drawn in the style picked in Settings (.gs-<style> on the row) */
+.gsrow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gsrow.gs-list { grid-template-columns: 1fr; gap: 6px; }
+.gsrow.gs-tile { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.gsrow.gs-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gsrow.gs-full { display: flex; flex-wrap: wrap; }
+.gsrow .grd { position: relative; overflow: hidden; min-height: 0; min-width: 0; margin: 0; padding: 7px; border-radius: 10px; background: var(--s1); color: var(--tx); font-size: 12px; font-weight: 500; text-align: left; border: 1px solid color-mix(in srgb, var(--tx) 50%, transparent); }
+.gsrow .grd > i { display: block; }
+.gsrow .grd > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gsrow .grd.on { border-color: var(--tx); box-shadow: inset 0 0 0 1px var(--tx); font-weight: 650; }
+.gs-pill .grd { border-radius: 999px; padding: 7px 8px 9px; text-align: center; }
+.gs-pill .grd > i { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; }
+.gs-pill .grd.on { background: var(--s2); }
+.gs-strip .grd > i { height: 8px; border-radius: 4px; margin-bottom: 6px; }
+.gs-swatch .grd { padding: 0; }
+.gs-swatch .grd > i { height: 22px; }
+.gs-swatch .grd > span { padding: 5px 7px; }
+.gs-list .grd { display: flex; align-items: center; gap: 10px; padding: 9px 10px; }
+.gs-list .grd > span { order: -1; width: 104px; flex-shrink: 0; }
+.gs-list .grd > i { flex: 1; height: 6px; border-radius: 3px; }
+.gs-tile .grd { padding: 0; border: 0; background: none; box-shadow: none; text-align: center; }
+.gs-tile .grd > i { aspect-ratio: 1.6; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--tx) 60%, transparent); }
+.gs-tile .grd > span { font-size: 10.5px; margin-top: 4px; color: var(--mut); }
+.gs-tile .grd.on > i { border: 2px solid var(--tx); }
+.gs-tile .grd.on > span { color: var(--tx); }
+.gs-wide .grd { padding: 4px; }
+.gs-wide .grd > i { height: 28px; border-radius: 7px; }
+.gs-wide .grd > span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); max-width: calc(100% - 20px); background: rgba(10,10,12,.6); color: #fff; padding: 2px 6px; border-radius: 5px; font-size: 11px; }
+.gs-full .grd { min-height: 40px; padding: 0 14px; border: 2px solid transparent; }
+.gs-full .grd > i { position: absolute; inset: 0; }
+.gs-full .grd > span { position: relative; color: #111; font-weight: 600; text-shadow: 0 0 3px #fff9; line-height: 36px; }
+.gs-full .grd.on { outline: 2px solid var(--tx); outline-offset: 2px; box-shadow: none; }
 .swrow button.on:not(.acc):not(.grd) { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.logo { font-weight: 300; letter-spacing: .18em; font-size: 22px; padding: 4px 0; width: fit-content; }
+.logo b { font-weight: 700; }
 .prog { height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden; }
 .prog div { height: 100%; width: 0; background: var(--acc); }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
@@ -182,6 +220,7 @@ button.icon svg { width: 22px; height: 22px; }
 	<button data-tab="tSched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 </nav>
+<div id="saveSheet" hidden><div class="card"></div></div>
 <div id="fxSheet" hidden role="dialog" aria-label="Effects">
 	<div class="top">
 		<button class="icon" id="fxBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
@@ -385,25 +424,104 @@ function updPresets() {
 	const row = gId('psRow'), c = ctl[cur];
 	const ids = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length).sort((a, b) => a - b);
 	const act = c && c.state ? c.state.ps : -1;
-	row.style.display = ids.length ? '' : 'none';
-	if (row.dataset.ids !== ids.join(',')) {
-		row.dataset.ids = ids.join(',');
+	const key = ids.map(k => k + (presets[k].n || '')).join(',');
+	if (row.dataset.ids !== key) {
+		row.dataset.ids = key;
 		row.innerHTML = '';
 		ids.forEach(k => {
-			const b = el('button', '', esc(presets[k].n || 'Preset ' + k));
+			const p = presets[k], part = partOf(p);
+			const b = el('button', '', esc(p.n || 'Preset ' + k));
 			b.dataset.ps = k;
+			b.title = part ? 'Sets ' + part.map(x => PART_NAMES[x].toLowerCase()).join(' and ') : 'Sets the whole look';
+			// a gradient preset shows its gradient as a bar along the bottom of the chip
+			const pal = part && part.includes('grad') && p.seg ? p.seg.pal : null, grd = pal != null && palGradient(pal);
+			if (grd) { b.style.backgroundImage = grd; b.style.backgroundSize = '100% 3px'; b.style.backgroundPosition = 'bottom'; b.style.backgroundRepeat = 'no-repeat'; }
 			b.onclick = () => applyPreset(+k);
+			b.oncontextmenu = e => { e.preventDefault(); deletePreset(+k); };
 			row.appendChild(b);
 		});
+		const add = el('button', '', '+ Save');
+		add.style.borderStyle = 'dashed';
+		add.onclick = openSave;
+		row.appendChild(add);
 	}
-	row.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.ps === act));
+	row.querySelectorAll('button[data-ps]').forEach(b => b.classList.toggle('on', +b.dataset.ps === act));
+}
+
+// ---------- partial presets ----------
+// A preset saved here holds only the parts picked (WLED "API call" preset, "o":true): gradient =
+// palette, colours, brightness, effect = effect and its settings. Its segment part has no id, so
+// WLED applies it to the selected segments, i.e. the group chosen when it plays.
+const PART_NAMES = { grad: 'Gradient', col: 'Colours', bri: 'Brightness', fx: 'Effect' };
+const PART_KEYS = { grad: ['pal'], col: ['col'], fx: ['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'] };
+function partOf(p) { return p && Array.isArray(p.lsp) ? p.lsp.filter(x => PART_NAMES[x]) : null; }
+function partBody(p) {
+	const part = partOf(p), body = {};
+	if (part.includes('bri') && p.bri != null) body.bri = p.bri;
+	if (p.seg && !Array.isArray(p.seg)) body.seg = Object.assign({}, p.seg);
+	return body;
+}
+function openSave() {
+	const c = ctl[cur], g = curSegObj();
+	if (!c || !c.state || !g) { toast('Controller offline', true); return; }
+	const grp = curGroup(), sh = gId('saveSheet');
+	const def = ['grad', 'bri'];
+	sh.querySelector('.card').innerHTML = `<h2>Save a preset</h2>
+		<input id="psName" placeholder="Name" maxlength="32">
+		<div class="mut">What it sets (the rest stays as it is when you play it):</div>
+		${Object.keys(PART_NAMES).map(k => `<label class="line"><span class="grow">${PART_NAMES[k]}<span class="mut" style="display:block">${k === 'grad' ? esc(palNames[g.pal] || 'Palette ' + g.pal) : k === 'bri' ? (grp ? 'opacity of the group, now ' : 'now ') + Math.round((grp ? g.bri : c.state.bri) / 2.55) + '%' : k === 'fx' ? esc(fxNames[g.fx] || '') + ' with its speed and settings' : 'the three colour slots'}</span></span><label class="sw"><input type="checkbox" data-part="${k}"${def.includes(k) ? ' checked' : ''}><span></span></label></label>`).join('')}
+		<div class="mut">${grp ? 'Plays on the group chosen at the time (now ' + esc(grp) + ').' : 'Plays on all layers, or on the group chosen at the time.'}</div>
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="save">Save</button></div>`;
+	const name = gId('psName'), parts = () => [...sh.querySelectorAll('[data-part]')].filter(x => x.checked).map(x => x.dataset.part);
+	const suggest = () => { if (name.dataset.typed) return; const pp = parts(); name.value = [pp.includes('fx') ? fxNames[g.fx] : '', pp.includes('grad') ? palNames[g.pal] : '', pp.includes('bri') ? Math.round((grp ? g.bri : c.state.bri) / 2.55) + '%' : '', pp.includes('col') && !pp.includes('grad') ? 'Colours' : ''].filter(Boolean).join(' · '); };
+	name.oninput = () => { name.dataset.typed = 1; };
+	sh.querySelectorAll('[data-part]').forEach(x => x.onchange = suggest);
+	suggest();
+	sh.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	sh.querySelector('[data-a=save]').onclick = () => savePartial(parts(), name.value.trim(), grp, g);
+	sh.hidden = false;
+}
+async function savePartial(parts, name, grp, g) {
+	const c = ctl[cur];
+	if (!parts.length) { toast('Pick at least one part', true); return; }
+	let id = 1;
+	while (presets[id] && Object.keys(presets[id]).length && id < 250) id++;
+	const body = { psave: id, n: name || 'Preset ' + id, o: true, lsp: parts };
+	const seg = {};
+	parts.forEach(k => (PART_KEYS[k] || []).forEach(key => { if (g[key] !== undefined) seg[key] = g[key]; }));
+	if (parts.includes('bri')) { if (grp) seg.bri = g.bri; else body.bri = c.state.bri; }
+	if (Object.keys(seg).length) body.seg = seg;
+	try {
+		await postJson(cur, '/json/state', body);
+		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
+		presets = await fetchJson(cur, '/presets.json');
+		gId('saveSheet').hidden = true;
+		updPresets();
+		toast('Saved ' + body.n);
+	} catch (e) { toast('Save failed: ' + e.message, true); }
+}
+async function deletePreset(id) {
+	const p = presets[id];
+	if (!p || !confirm(`Delete preset "${p.n || id}"?`)) return;
+	try {
+		await postJson(cur, '/json/state', { pdel: id });
+		delete presets[id];
+		updPresets();
+	} catch (e) { toast('Delete failed: ' + e.message, true); }
 }
 function applyPreset(id) {
 	const c = ctl[cur];
 	if (!c) return;
-	const grp = curGroup();
-	if (grp) { // a preset sets the whole controller: with a group chosen only its look goes to the group
-		const p = presets[id] || {}, ps = p.seg, src = Array.isArray(ps) ? ps.find(x => x && x.fx != null) || ps[0] : ps;
+	const grp = curGroup(), p = presets[id] || {};
+	if (partOf(p)) { // partial preset: send its parts, brightness of a chosen group is the group's opacity
+		const body = partBody(p);
+		if (grp && body.bri != null) { body.seg = Object.assign(body.seg || {}, { bri: body.bri }); delete body.bri; }
+		send(cur, Object.assign({ on: true }, body.seg ? { seg: c.state.seg.filter(g => !grp || g.sel).map(g => Object.assign({ id: g.id }, body.seg)) } : {}, body.bri != null ? { bri: body.bri } : {}));
+		toast(`${p.n || 'Preset ' + id}${grp ? ' on ' + grp : ''}`);
+		return;
+	}
+	if (grp) { // a full preset sets the whole controller: with a group chosen only its look goes to the group
+		const ps = p.seg, src = Array.isArray(ps) ? ps.find(x => x && x.fx != null) || ps[0] : ps;
 		if (!src) { toast('This preset has no effect to copy', true); return; }
 		const look = {};
 		['fx', 'pal', 'col', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
@@ -438,14 +556,15 @@ function updLayers() {
 			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
 			<div class="pick"><span>Palette</span><select data-k="pal"></select></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
-			<div class="slider"><span>Speed</span><input type="range" min="0" max="255" data-k="sx"></div>
+			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>`;
 		const ps = card.querySelector('[data-k=pal]');
 		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
 		palo.forEach(o => ps.add(new Option(o.n, o.i)));
 		card.querySelectorAll('[data-k]').forEach(inp => {
 			const k = inp.dataset.k;
-			if (inp.type === 'checkbox') inp.checked = !!g[k]; else inp.value = g[k];
+			// speed is the segment tempo (tm, 128 = normal): the effect speeds up from where it is instead of jumping; 0 (off) is never sent
+			if (inp.type === 'checkbox') inp.checked = !!g[k]; else inp.value = k === 'tm' ? g.tm || 128 : g[k];
 			const ev = inp.type === 'range' ? 'input' : 'change';
 			inp.addEventListener(ev, () => {
 				const v = inp.type === 'checkbox' ? inp.checked : +inp.value;
@@ -764,11 +883,20 @@ function chipRow(items, on, pick, cls) {
 	});
 	return row;
 }
+// a row for gradient choices in the style picked in Settings
+function gradRow() { return el('div', 'gsrow gs-' + (LSUI.GCHIPS[LSUI.get().gchip] ? LSUI.get().gchip : 'pill')); }
+function gradBtn(gr, on, pick) {
+	const b = el('button', 'grd' + (on ? ' on' : ''), `<i style="background:${LSUI.gradCss(gr.stops)}"></i><span>${esc(gr.n)}</span>`);
+	b.title = gr.n;
+	b.onclick = pick;
+	return b;
+}
 function updSettings() {
 	const box = gId('tSet'), ui = LSUI.get();
 	if (rec) return; // keep the recording progress on screen
 	box.innerHTML = '';
-	const keep = patch => { LSUI.set(patch, homeHost ? '' : null); updSettings(); updLights(); };
+	// kept on every controller, so the app's start screen finds the newest look whichever it asks
+	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); };
 
 	// controllers: names
 	const cc = el('div', 'card', '<h2>Controllers</h2>');
@@ -800,24 +928,33 @@ function updSettings() {
 	lc.appendChild(chipRow(Object.keys(LSUI.ACCENTS).map(k => [k, k[0].toUpperCase() + k.slice(1), '']), ui.accent, v => keep({ accent: v }), 'acc'));
 	lc.lastChild.querySelectorAll('.acc').forEach((b, k) => { b.style.background = LSUI.ACCENTS[Object.keys(LSUI.ACCENTS)[k]]; });
 	// gradient accents: the controller's custom palettes (the Auragen gradients)
-	const cp = ctl[cur] && ctl[cur].info ? ctl[cur].info.cpalcount || 0 : 0, grow = el('div', 'swrow');
-	for (let j = 0; j < cp; j++) {
-		const id = 200 - j, p = palPrev[id];
-		if (!Array.isArray(p) || !Array.isArray(p[0])) continue;
-		const hex = q => '#' + [q[1], q[2], q[3]].map(v => v.toString(16).padStart(2, '0')).join('');
-		const stops = p.map(q => [q[0], hex(q)]), name = palNames[id] || 'Custom ' + j;
-		const b = el('button', 'grd' + (ui.accent === 'grad' && ui.grad && ui.grad.n === name ? ' on' : ''), esc(name));
-		b.style.background = 'linear-gradient(90deg,' + stops.map(([q, c]) => c + ' ' + (q / 2.55).toFixed(1) + '%').join(',') + ')';
-		b.onclick = () => keep({ accent: 'grad', grad: { n: name, stops } });
-		grow.appendChild(b);
-	}
+	const pgrads = palGrads(), grow = gradRow();
+	pgrads.forEach(gr => grow.appendChild(gradBtn(gr, ui.accent === 'grad' && ui.grad && ui.grad.n === gr.n, () => keep({ accent: 'grad', grad: gr }))));
 	if (grow.childElementCount) {
 		lc.appendChild(el('h2', '', 'Gradient accent'));
 		lc.lastChild.style.marginTop = '6px';
 		lc.appendChild(el('div', 'mut', 'Card borders, sliders and chosen buttons take their colour from where they sit on the screen, top to bottom.'));
 		lc.appendChild(grow);
+		lc.appendChild(el('h2', '', 'Gradient style'));
+		lc.lastChild.style.marginTop = '6px';
+		lc.appendChild(chipRow(Object.keys(LSUI.GCHIPS).map(k => [k, LSUI.GCHIPS[k]]), ui.gchip, v => keep({ gchip: v })));
 	}
 	box.appendChild(lc);
+
+	// logo (shown on the app's start screen)
+	const lg = el('div', 'card', '<h2>Logo</h2><div class="logo"><span>LED</span><b>SHIFT</b></div><div class="mut">On the app\'s start screen.</div>');
+	const [sa, sb, sw] = LSUI.logoStyle(ui), logo = lg.querySelector('.logo');
+	logo.style.cssText = sw; logo.firstChild.style.cssText = sa; logo.lastChild.style.cssText = sb;
+	lg.appendChild(chipRow(Object.keys(LSUI.LOGOS).map(k => [k, LSUI.LOGOS[k]]), ui.logo, v => keep({ logo: v })));
+	if (ui.logo === 'whitegrad' || ui.logo === 'grad' || ui.logo === 'fade') {
+		lg.appendChild(el('h2', '', 'Logo gradient'));
+		lg.lastChild.style.marginTop = '6px';
+		const row = gradRow(), mine = ui.logoGrad && ui.logoGrad.n;
+		if (ui.accent === 'grad' && ui.grad) row.appendChild(gradBtn({ n: 'Same as accent', stops: ui.grad.stops }, !mine, () => keep({ logoGrad: null })));
+		Object.values(LSUI.LOGO_GRADS).concat(pgrads).forEach(gr => row.appendChild(gradBtn(gr, mine === gr.n || (!mine && ui.accent !== 'grad' && gr.n === 'Aurora'), () => keep({ logoGrad: gr }))));
+		lg.appendChild(row);
+	}
+	box.appendChild(lg);
 
 	// previews
 	const pc = el('div', 'card', '<h2>Light previews</h2>');
@@ -826,7 +963,7 @@ function updSettings() {
 	pc.appendChild(el('div', 'mut', 'Glow'));
 	pc.appendChild(chipRow([[0, 'Off'], [0.5, 'Soft'], [1, 'Normal'], [1.6, 'Strong']], +ui.glow, v => keep({ glow: v })));
 	const lv = el('div', 'line', `<div class="grow">Live previews<div class="mut">Off saves the controllers' live stream for other apps.</div></div><label class="sw"><input type="checkbox"${ui.live ? ' checked' : ''}><span></span></label>`);
-	lv.querySelector('input').onchange = e => { LSUI.set({ live: e.target.checked }, homeHost ? '' : null); location.reload(); };
+	lv.querySelector('input').onchange = e => { keep({ live: e.target.checked }); setTimeout(() => location.reload(), 800); }; // let the uploads finish
 	pc.appendChild(lv);
 	box.appendChild(pc);
 
@@ -852,6 +989,16 @@ function updSettings() {
 	[['Map', '/map'], ['Nodes', '/nodes'], ['Perform', '/perform'], ['WLED settings', '/settings']].forEach(([n, u]) => { const b = el('button', '', n); b.onclick = () => location.href = u; links.appendChild(b); });
 	ac.appendChild(links);
 	box.appendChild(ac);
+}
+// the controller's custom palettes (IDs 200, 199, ...) as {n, stops: [[pos, '#rrggbb'], ...]}
+function palGrads() {
+	const cp = ctl[cur] && ctl[cur].info ? ctl[cur].info.cpalcount || 0 : 0, out = [];
+	const hex = q => '#' + [q[1], q[2], q[3]].map(v => v.toString(16).padStart(2, '0')).join('');
+	for (let j = 0; j < cp; j++) {
+		const p = palPrev[200 - j];
+		if (Array.isArray(p) && Array.isArray(p[0])) out.push({ n: palNames[200 - j] || 'Custom ' + j, stops: p.map(q => [q[0], hex(q)]) });
+	}
+	return out;
 }
 function recordFx(card) {
 	const host = cur;
@@ -906,7 +1053,7 @@ async function init() {
 	await Promise.all(hosts.map(refresh));
 	if (hosts.length) { cur = hosts[0]; await loadLists(cur); }
 	bindUi();
-	showTab('tLights');
+	showTab(location.hash === '#settings' ? 'tSet' : 'tLights');
 	setInterval(async () => {
 		if (document.hidden || tab !== 'tLights') return;
 		await Promise.all(hosts.map(h => ctl[h].busy ? null : refresh(h)));
