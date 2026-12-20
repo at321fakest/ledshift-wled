@@ -660,12 +660,13 @@ function palOrder() {
 function buildPals() {
 	const pals = gId('pals');
 	pals.innerHTML = '';
+	pals.className = gradRow().className; // drawn in the gradient style picked in Settings
+	const g0 = curSegObj();
 	palOrder().forEach(i => {
 		const n = palNames[i];
-		const b = el('button');
+		const b = el('button', 'grd' + (g0 && g0.pal === i ? ' on' : ''), `<i style="background:${palGradient(i) || 'var(--s2)'}"></i><span>${esc(n)}</span>`);
 		b.dataset.i = i;
-		b.textContent = n;
-		b.style.background = palGradient(i) || 'var(--s2)';
+		b.title = n;
 		b.onclick = () => {
 			const g = curSegObj(); if (!g) return;
 			g.pal = i; send(cur, { seg: { id: g.id, pal: i } });
@@ -753,6 +754,77 @@ function updSched() {
 // Every effect plays as a small dot strip, from recordings made on a controller (lsfx.js). A tap
 // cues an effect: the big strip plays it while the lights keep the live one until "Go live".
 const FX_CATS = ['All', '★', '1D', '2D', 'Audio'];
+/*
+	Preview colours for the layer the gallery is for. Recordings use palette 0 and an orange first
+	colour, so: effects drawing with a palette get the layer's palette, the place on it chosen by
+	where the dot's hue sits in the hues that effect's recording uses (its brightness when the
+	recording has one hue); effects drawing with colours get the layer's first colour where the
+	recording shows the orange. Brightness always stays as recorded. Returns null to keep a recording.
+*/
+const REC_HUE = 0.104; // hue of the orange first colour (255, 160, 0) the recorder sets
+let tintCache = new Map();
+function rgbHue(r, g, b) {
+	const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+	if (!d) return -1;
+	let h = mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+	return ((h / 6) % 1 + 1) % 1;
+}
+// 256 colours along the layer's palette, or null for palettes that cannot be drawn (random, default)
+function palLut(g) {
+	const p = palPrev[g.pal], cols = (g.col || []).map(c => Array.isArray(c) ? c : [0, 0, 0]);
+	if (!g.pal || !Array.isArray(p) || !p.length) return null;
+	let stops;
+	if (Array.isArray(p[0])) stops = p.map(s => [s[0], s[1], s[2], s[3]]);
+	else if (p.every(x => /^c[123]$/.test(x))) stops = p.map((x, k) => [p.length > 1 ? k * 255 / (p.length - 1) : 0, ...(cols[+x[1] - 1] || [0, 0, 0])]);
+	else return null;
+	if (stops.length === 1) stops.push([255, stops[0][1], stops[0][2], stops[0][3]]);
+	const lut = [];
+	for (let i = 0, k = 0; i < 256; i++) {
+		while (k < stops.length - 2 && i > stops[k + 1][0]) k++;
+		const a = stops[k], b = stops[k + 1], t = b[0] > a[0] ? Math.min(1, Math.max(0, (i - a[0]) / (b[0] - a[0]))) : 0;
+		lut.push([0, 1, 2].map(j => a[j + 1] + (b[j + 1] - a[j + 1]) * t));
+	}
+	return lut;
+}
+function fxTint(fxi) {
+	if (tintCache.has(fxi)) return tintCache.get(fxi);
+	const g = fxSegObj();
+	let fn = null;
+	if (g) {
+		const meta = String(fxMeta[fxi] || '').split(';'), usesPal = meta.length < 3 || meta[2] !== '';
+		const c0 = Array.isArray(g.col && g.col[0]) ? g.col[0] : [255, 160, 0];
+		if (usesPal) {
+			const lut = palLut(g);
+			if (lut) fn = (r, gg, b, data) => {
+				const mx = Math.max(r, gg, b);
+				if (mx < 6) return [r, gg, b];
+				if (!data._hr) data._hr = hueRange(data);
+				const [lo, hi] = data._hr, h = rgbHue(r, gg, b), pos = hi - lo > 0.05 && h >= 0 ? (h - lo) / (hi - lo) : mx / 255;
+				const c = lut[Math.max(0, Math.min(255, Math.round(pos * 255)))], v = mx / 255;
+				return [c[0] * v, c[1] * v, c[2] * v];
+			};
+		} else if (c0.join() !== '255,160,0') fn = (r, gg, b) => {
+			const mx = Math.max(r, gg, b), h = rgbHue(r, gg, b);
+			if (mx < 6 || h < 0 || Math.abs(h - REC_HUE) > 0.06) return [r, gg, b];
+			const v = mx / 255;
+			return [c0[0] * v, c0[1] * v, c0[2] * v];
+		};
+	}
+	tintCache.set(fxi, fn);
+	return fn;
+}
+// smallest and largest hue among a recording's coloured dots
+function hueRange(data) {
+	let lo = 1, hi = 0;
+	for (let i = 0; i + 2 < data.length; i += 3) {
+		const r = data[i], g = data[i + 1], b = data[i + 2], mx = Math.max(r, g, b);
+		if (mx < 40 || mx - Math.min(r, g, b) < mx * 0.3) continue;
+		const h = rgbHue(r, g, b);
+		if (h < lo) lo = h;
+		if (h > hi) hi = h;
+	}
+	return lo <= hi ? [lo, hi] : [0, 0];
+}
 function fxFlags(i) { const f = (String(fxMeta[i] || '').split(';')[3]) || ''; return { d2: f.includes('2'), audio: /[vf]/.test(f) }; }
 function fxFavs() { try { return JSON.parse(localStorage.getItem('ls-fxfav')) || []; } catch (e) { return []; } }
 function fxSegObj() { const c = ctl[cur]; return c && c.state ? c.state.seg.find(g => g.id === fxSeg) : null; }
@@ -760,7 +832,7 @@ function hostName(h) { const c = ctl[h]; return (c && c.info && c.info.name) || 
 function reducedMotion() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
 async function openFx(g) {
-	fxSeg = g.id; cueFx = g.fx; fxCat = 'All';
+	fxSeg = g.id; cueFx = g.fx; fxCat = 'All'; tintCache = new Map();
 	gId('fxSub').textContent = `${segName(g)} · ${hostName(cur)}`;
 	gId('fxQ').value = '';
 	gId('fxSheet').hidden = false;
@@ -818,7 +890,7 @@ function renderFxGrid() {
 		box.appendChild(b);
 		if (fxObs) fxObs.observe(b); else fxSeen.add(b);
 	});
-	requestAnimationFrame(() => fxSeen.forEach(b => LSFX.draw(b.firstChild, b._rec, fxData ? fxData.dots : 32, 0)));
+	requestAnimationFrame(() => fxSeen.forEach(b => LSFX.draw(b.firstChild, b._rec, fxData ? fxData.dots : 32, 0, fxTint(b._i))));
 }
 function updCue() {
 	const g = fxSegObj(), live = g ? g.fx : -1, isLive = cueFx === live, name = fxNames[cueFx] || 'Effect ' + cueFx;
@@ -838,15 +910,15 @@ function updCue() {
 	// the live layer shows the real lights; a cued effect plays its recording
 	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', style: 'dot', len: ledCount(ctl[cur]), stripH: 44 });
 	if (!isLive && cueLive) { cueLive.stop(); cueLive = null; }
-	if (!isLive) LSFX.draw(gId('fxCueCv'), recd || null, fxData ? fxData.dots : 32, 0);
+	if (!isLive) LSFX.draw(gId('fxCueCv'), recd || null, fxData ? fxData.dots : 32, 0, fxTint(cueFx));
 }
 function fxTick() {
 	if (document.hidden || !fxData) return;
 	fxFrame = reducedMotion() ? 0 : (fxFrame + 1) % fxData.frames;
-	fxSeen.forEach(b => { if (b._rec && b.isConnected) LSFX.draw(b.firstChild, b._rec, fxData.dots, fxFrame); });
+	fxSeen.forEach(b => { if (b._rec && b.isConnected) LSFX.draw(b.firstChild, b._rec, fxData.dots, fxFrame, fxTint(b._i)); });
 	if (!cueLive) {
 		const recd = fxData.fx.get(fxNames[cueFx]);
-		if (recd) LSFX.draw(gId('fxCueCv'), recd, fxData.dots, fxFrame);
+		if (recd) LSFX.draw(gId('fxCueCv'), recd, fxData.dots, fxFrame, fxTint(cueFx));
 	}
 }
 function bindFx() {
@@ -896,7 +968,7 @@ function updSettings() {
 	if (rec) return; // keep the recording progress on screen
 	box.innerHTML = '';
 	// kept on every controller, so the app's start screen finds the newest look whichever it asks
-	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); };
+	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); buildPals(); };
 
 	// controllers: names
 	const cc = el('div', 'card', '<h2>Controllers</h2>');
@@ -923,6 +995,9 @@ function updSettings() {
 	// look
 	const lc = el('div', 'card', '<h2>Theme</h2>');
 	lc.appendChild(chipRow(Object.keys(LSUI.THEMES).map(k => [k, LSUI.THEMES[k].n, `<i style="background:${LSUI.THEMES[k].s1}"></i>${LSUI.THEMES[k].n}`]), ui.theme, v => keep({ theme: v }), 'thm'));
+	lc.appendChild(el('h2', '', 'Corners'));
+	lc.lastChild.style.marginTop = '6px';
+	lc.appendChild(chipRow(Object.keys(LSUI.CORNERS).map(k => [k, LSUI.CORNERS[k]]), ui.corners, v => keep({ corners: v })));
 	lc.appendChild(el('h2', '', 'Accent'));
 	lc.lastChild.style.marginTop = '6px';
 	lc.appendChild(chipRow(Object.keys(LSUI.ACCENTS).map(k => [k, k[0].toUpperCase() + k.slice(1), '']), ui.accent, v => keep({ accent: v }), 'acc'));
@@ -940,6 +1015,24 @@ function updSettings() {
 		lc.appendChild(chipRow(Object.keys(LSUI.GCHIPS).map(k => [k, LSUI.GCHIPS[k]]), ui.gchip, v => keep({ gchip: v })));
 	}
 	box.appendChild(lc);
+
+	// borders, text colour and font
+	const tc = el('div', 'card', '<h2>Card borders</h2>');
+	tc.appendChild(chipRow(Object.keys(LSUI.BORDERS).map(k => [k, LSUI.BORDERS[k]]), ui.border || 'auto', v => keep({ border: v })));
+	tc.appendChild(el('div', 'mut', 'Automatic follows the accent: the gradient when one is chosen, otherwise a subtle line.'));
+	tc.appendChild(el('h2', '', 'Text colour'));
+	tc.lastChild.style.marginTop = '6px';
+	const txc = k => LSUI.TEXTS[k].c || (k === 'accent' ? 'var(--acc)' : LSUI.THEMES[ui.theme] ? LSUI.THEMES[ui.theme].tx : 'var(--tx)');
+	tc.appendChild(chipRow(Object.keys(LSUI.TEXTS).map(k => [k, LSUI.TEXTS[k].n, `<i style="background:${txc(k)}"></i>${LSUI.TEXTS[k].n}`]), ui.text || 'theme', v => keep({ text: v }), 'thm'));
+	tc.appendChild(el('h2', '', 'Font'));
+	tc.lastChild.style.marginTop = '6px';
+	tc.appendChild(chipRow(Object.keys(LSUI.FONTS).map(k => [k, LSUI.FONTS[k].n]), ui.font || 'system', v => keep({ font: v })));
+	// each font chip shows its own font
+	tc.lastChild.querySelectorAll('button').forEach((b, k) => {
+		const f = LSUI.FONTS[Object.keys(LSUI.FONTS)[k]];
+		if (f.f) b.style.cssText += `font-family:${f.f} !important;font-weight:${f.w || 'inherit'};letter-spacing:${f.ls || 'normal'}`;
+	});
+	box.appendChild(tc);
 
 	// logo (shown on the app's start screen)
 	const lg = el('div', 'card', '<h2>Logo</h2><div class="logo"><span>LED</span><b>SHIFT</b></div><div class="mut">On the app\'s start screen.</div>');

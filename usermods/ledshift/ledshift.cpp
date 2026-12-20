@@ -281,12 +281,72 @@ class LEDshiftUsermod : public Usermod {
       releaseJSONBufferLock();
     }
 
+    /*
+      Camera mapping code ({"ls":{"mc":{"on":true}}}): every LED blinks its own index on the wire
+      so a video of the fixtures tells which LED is where. The pattern repeats in slots of slotMs:
+      all on (2 slots), all off (2 slots), then for each bit of the index the bit and its inverse.
+      The pair lets the decoder compare an LED with itself instead of guessing a threshold, and
+      the long on/off at the start marks where a cycle begins. It runs in realtime mode with LED
+      maps ignored, so index i is the i-th LED on the wire whatever map is loaded.
+    */
+    struct MapCode {
+      bool on = false, respectMaps = true;
+      unsigned long t0 = 0, last = 0, until = 0;
+      uint16_t slotMs = 500;
+      uint8_t level = 140;
+    } mc;
+    static constexpr unsigned MC_FRAME_MS = 20;        // redraw interval while the code runs
+    static constexpr unsigned MC_LOCK_MS = 1500;       // realtime timeout, renewed every frame
+    static constexpr unsigned MC_MAX_MIN = 30;         // longest run before it stops by itself
+
+    void startMapCode(uint16_t slotMs, uint8_t level, uint16_t minutes) {
+      if (!mc.on) mc.respectMaps = realtimeRespectLedMaps;
+      realtimeRespectLedMaps = false;
+      mc.slotMs = constrain(slotMs, 100, 2000);
+      mc.level = level < 16 ? 16 : level;
+      mc.t0 = millis();
+      mc.until = mc.t0 + (unsigned long)constrain(minutes, 1, MC_MAX_MIN) * 60000UL;
+      mc.on = true;
+      realtimeLock(MC_LOCK_MS, REALTIME_MODE_GENERIC);
+    }
+
+    void stopMapCode() {
+      if (!mc.on) return;
+      mc.on = false;
+      realtimeRespectLedMaps = mc.respectMaps;
+      exitRealtime();
+    }
+
+    void drawMapCode(unsigned long now) {
+      const unsigned len = strip.getLengthPhysical();
+      unsigned bits = 1;
+      while ((1u << bits) < len) bits++;
+      const unsigned slots = 4 + 2 * bits;
+      const unsigned slot = ((now - mc.t0) / mc.slotMs) % slots;
+      const uint32_t white = RGBW32(mc.level, mc.level, mc.level, 0);
+      for (unsigned i = 0; i < len; i++) {
+        bool lit = slot < 2;
+        if (slot >= 4) {
+          const unsigned k = slot - 4;
+          const bool bit = (i >> (k >> 1)) & 1;
+          lit = (k & 1) ? !bit : bit;
+        }
+        strip.setPixelColor(i, lit ? white : BLACK);
+      }
+      realtimeLock(MC_LOCK_MS, REALTIME_MODE_GENERIC); // keeps realtime mode alive and shows the frame
+    }
+
   public:
     void setup() override {
       strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
     }
 
     void loop() override {
+      if (mc.on) {
+        const unsigned long now = millis();
+        if ((long)(now - mc.until) >= 0) stopMapCode();
+        else if (now - mc.last >= MC_FRAME_MS) { mc.last = now; drawMapCode(now); }
+      }
       if (reloadMap) { reloadMap = false; loadMapInfo(); }
       if (groupsPending && !strip.isUpdating()) applyGroups();
       if (requestedSlot >= 0) {
@@ -318,6 +378,11 @@ class LEDshiftUsermod : public Usermod {
     void readFromJsonState(JsonObject& root) override {
       JsonObject ls = root[F("ls")];
       if (ls.isNull()) return;
+      JsonObject code = ls[F("mc")]; // {"ls":{"mc":{"on":true,"ms":500,"lvl":140,"min":10}}}
+      if (!code.isNull()) {
+        if (code[F("on")] | false) startMapCode(code[F("ms")] | 500, code[F("lvl")] | 140, code[F("min")] | 10);
+        else stopMapCode();
+      }
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;
       for (CachedProgram &p : cache) { p.slot = -1; p.ok = false; }
@@ -335,6 +400,7 @@ class LEDshiftUsermod : public Usermod {
       else clk.add(F("own"));
       JsonObject ls = root.createNestedObject(F("ls"));
       ls[F("clk")] = (clockLeader && sendNotifications) ? 1 : (receiveNotificationEffects ? 2 : 0);
+      if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 
     uint16_t getId() override { return USERMOD_ID_LEDSHIFT; }

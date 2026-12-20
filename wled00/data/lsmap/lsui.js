@@ -20,7 +20,22 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill' };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system' };
+	// corners of cards, buttons and fields: as each page draws them, small, or square
+	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
+	// card borders: auto = the gradient when the accent is one, else the theme's line; or always one of these
+	const BORDERS = { auto: 'Automatic', accent: 'Accent', line: 'Subtle', white: 'White', none: 'None' };
+	// text colour; accent uses the accent (the first colour of a gradient accent)
+	const TEXTS = { theme: { n: 'Theme' }, white: { n: 'White', c: '#FFFFFF' }, warm: { n: 'Warm white', c: '#F4EADB' }, cool: { n: 'Cool white', c: '#E2ECFF' }, accent: { n: 'Accent' } };
+	// fonts the phone has built in (Android names first, then fallbacks for other systems)
+	const FONTS = {
+		system: { n: 'System' },
+		light: { n: 'Light', f: '"sans-serif-light", system-ui, sans-serif', w: 300 },
+		condensed: { n: 'Condensed', f: '"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", sans-serif' },
+		mono: { n: 'Mono', f: 'ui-monospace, "Roboto Mono", "Droid Sans Mono", Consolas, monospace' },
+		serif: { n: 'Serif', f: '"Noto Serif", Georgia, serif' },
+		wide: { n: 'Wide', f: 'system-ui, sans-serif', ls: '.06em' }
+	};
 	// logo: white fading into a gradient part way through, LED in white and SHIFT in the accent, SHIFT in a gradient, all gradient, or all white
 	const LOGOS = { fade: 'White into gradient', accent: 'White + accent', whitegrad: 'White + gradient', grad: 'Gradient', white: 'White' };
 	// how gradient choices are drawn in Settings: outlined pill with the gradient as a line on its bottom edge,
@@ -68,6 +83,20 @@
 		st.setProperty('--acc', grad ? grad.stops[0][1] : acc);
 		if (grad) st.setProperty('--acc-grad', 'linear-gradient(180deg,' + grad.stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')');
 		document.documentElement.classList.toggle('ls-grad', !!grad);
+		// gradient card borders only when borders follow the accent
+		const bd = BORDERS[s.border] ? s.border : 'auto', de = document.documentElement;
+		de.classList.toggle('ls-gb', !!grad && (bd === 'auto' || bd === 'accent'));
+		['accent', 'line', 'white', 'none'].forEach(k => de.classList.toggle('ls-bd-' + k, bd === k && !(grad && k === 'accent')));
+		const tx = TEXTS[s.text] || TEXTS.theme;
+		if (tx.c) st.setProperty('--tx', tx.c);
+		else if (s.text === 'accent') st.setProperty('--tx', grad ? grad.stops[0][1] : acc);
+		const fo = FONTS[s.font] || FONTS.system;
+		de.classList.toggle('ls-font', !!fo.f);
+		if (fo.f) { st.setProperty('--ls-font', fo.f); st.setProperty('--ls-fw', fo.w || 'inherit'); st.setProperty('--ls-ls', fo.ls || 'normal'); }
+		if (bd !== 'auto' || fo.f) lookStyle();
+		document.documentElement.classList.toggle('ls-soft', s.corners === 'soft');
+		document.documentElement.classList.toggle('ls-sq', s.corners === 'square');
+		if (s.corners === 'soft' || s.corners === 'square') cornerStyle();
 		if (grad) gradStyle();
 		st.setProperty('--on-acc', '#14110B');
 		const meta = document.querySelector('meta[name=theme-color]');
@@ -75,21 +104,54 @@
 	}
 
 	/*
+		Corners setting: every corner on the page becomes small (soft) or square, except shapes that
+		are round by nature: status dots, accent swatches, switches and slider knobs.
+	*/
+	function cornerStyle() {
+		if (document.getElementById('ls-corner-css')) return;
+		const css = document.createElement('style');
+		css.id = 'ls-corner-css';
+		css.textContent = `
+html.ls-soft *, html.ls-soft *::before, html.ls-soft *::after { border-radius: 4px !important; }
+html.ls-sq *, html.ls-sq *::before, html.ls-sq *::after { border-radius: 0 !important; }
+html.ls-soft .dot, html.ls-soft .swrow .acc, html.ls-soft .sw span, html.ls-soft .sw span::after,
+html.ls-sq .dot, html.ls-sq .swrow .acc, html.ls-sq .sw span, html.ls-sq .sw span::after { border-radius: 999px !important; }
+html.ls-soft input[type=range]::-webkit-slider-thumb, html.ls-sq input[type=range]::-webkit-slider-thumb { border-radius: 50% !important; }`;
+		document.head.appendChild(css);
+	}
+	/*
 		Gradient accent: the gradient runs down the whole screen (background-attachment: fixed), and
 		card borders, slider tracks and chosen buttons show the part of it where they sit. A border is
 		the gradient behind a padding-box layer of the card's own colour (--cbg). Where a browser
 		does not fix backgrounds to the screen, each element shows the whole gradient instead.
 	*/
+	// borders and font settings
+	function lookStyle() {
+		if (document.getElementById('ls-look-css')) return;
+		const css = document.createElement('style');
+		css.id = 'ls-look-css';
+		const cards = k => ['.card', '.w', '#pad', '#fxCue', '#fxGrid button'].map(x => `html.ls-bd-${k} ${x}`).join(', ');
+		css.textContent = `
+${cards('accent')} { border-color: var(--acc) !important; }
+${cards('line')} { border-color: var(--line) !important; }
+${cards('white')} { border-color: rgba(255,255,255,.75) !important; }
+${cards('none')} { border-color: transparent !important; }
+html.ls-font, html.ls-font body, html.ls-font button, html.ls-font input, html.ls-font select, html.ls-font textarea { font-family: var(--ls-font) !important; letter-spacing: var(--ls-ls); }
+html.ls-font body { font-weight: var(--ls-fw); }`;
+		document.head.appendChild(css);
+	}
 	function gradStyle() {
 		if (document.getElementById('ls-grad-css')) return;
 		const css = document.createElement('style');
 		css.id = 'ls-grad-css';
 		css.textContent = `
-.ls-grad .card, .ls-grad .w, .ls-grad #pad, .ls-grad #fxCue, .ls-grad #fxGrid button { --cbg: var(--s1); border-color: transparent !important; background: linear-gradient(var(--cbg), var(--cbg)) padding-box, var(--acc-grad) border-box fixed !important; }
+.ls-gb .card, .ls-gb .w, .ls-gb #pad, .ls-gb #fxCue, .ls-gb #fxGrid button { --cbg: var(--s1); border-color: transparent !important; background: linear-gradient(var(--cbg), var(--cbg)) padding-box, var(--acc-grad) border-box fixed !important; }
 .ls-grad .sheet .card { --cbg: var(--bar); }
 .ls-grad #fxGrid button.on, .ls-grad .item.sel { --cbg: var(--s2); }
 .ls-grad .card.sel, .ls-grad #fxGrid button.on, .ls-grad #fxCue.cue { border-width: 2px; }
 .ls-grad button.on:not(.grd):not(.acc), .ls-grad button.pri, .ls-grad .w.btn.on, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
+/* the chosen card in the effect gallery keeps its dark face (the border rule above wins), so its text stays light */
+.ls-grad #fxGrid button.on { color: var(--tx) !important; }
 .ls-grad .w .fill, .ls-grad .prog div { background: var(--acc-grad) fixed; }
 .ls-grad input[type=range]::-webkit-slider-runnable-track { background: var(--acc-grad) fixed; opacity: .85; }
 .ls-grad input[type=range]::-moz-range-progress { background: var(--acc-grad) fixed; }
@@ -168,6 +230,6 @@
 	}
 
 	apply();
-	root.LSUI = { upload, THEMES, ACCENTS, LOGOS, GCHIPS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

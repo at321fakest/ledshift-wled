@@ -143,3 +143,24 @@ Each ring's settings show a **View** dropdown that redraws all three rings: fron
 are real 3D rings seen from the front, so LEDs stay evenly spaced along each ring. **First LED of
 this ring at** turns where a ring's first LED sits (0° is the top, clockwise). The view also sets
 where each LED falls on the 2D effect grid, so 2D effects follow the view.
+
+## Map with camera
+
+Finds where every LED is from a video. Select a controller and tap **Map with camera**:
+
+1. **Start the code**: the controller (LEDshift usermod, `{"ls":{"mc":{"on":true,"ms":500}}}`)
+   makes every LED blink its own index. A round is all on (2 slots), all off (2 slots), then for
+   each bit of the index the bit and its inverse; a slot is 500 ms (800 ms on Slow). It runs in
+   realtime mode with LED maps ignored, so index *i* is the *i*-th LED on the wire, and stops by
+   itself after 10 minutes or on **Stop** (`{"ls":{"mc":{"on":false}}}`).
+2. Film it with the phone held still for at least two rounds, then **Pick the video**.
+3. The page reads the video itself (nothing is uploaded): the overall brightness finds the start
+   of a round, frames from the middle of each slot (averaged over up to three rounds) give every
+   pixel the index it blinks, and each LED is the centre of its pixels. Pixels where two blurred
+   LEDs mix are dropped.
+4. The LEDs are split into pieces where the next LED jumps away, a long stretch was not seen, or a
+   ring comes back to its start. **Use these shapes on the map** replaces the controller's fixtures
+   with one strip per piece, every LED where the camera saw it, optionally with a group per piece.
+   For a ring lamp with three pieces, **Only set the ring lamp's LED counts** keeps the lamp.
+
+LEDs hidden from the camera are filled in from their neighbours when the gap is short.

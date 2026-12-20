@@ -66,7 +66,8 @@
 		Draws frame f of a recording as a dot strip, in the same look as the live previews: a glow that
 		grows with brightness under each dot. data = null draws dark dots.
 	*/
-	function draw(cv, data, dots, f) {
+	// tint: optional (r, g, b, data) => [r, g, b] that re-colours a recorded dot (see home.htm fxTint)
+	function draw(cv, data, dots, f, tint) {
 		const W = cv.clientWidth, H = cv.clientHeight;
 		if (!W || !H) return;
 		const dpr = window.devicePixelRatio || 1;
@@ -77,7 +78,7 @@
 		const ui = root.LSUI ? root.LSUI.get() : { glow: 1 }, glow = +ui.glow;
 		const pad = Math.min(8, W / dots), pitch = (W - 2 * pad) / Math.max(1, dots - 1), y = H / 2;
 		const r = Math.max(1, Math.min(pitch * 0.3, H * 0.22));
-		const col = i => { const at = (f * dots + i) * 3; return data ? [data[at], data[at + 1], data[at + 2]] : null; };
+		const col = i => { const at = (f * dots + i) * 3; return data ? (tint ? tint(data[at], data[at + 1], data[at + 2], data) : [data[at], data[at + 1], data[at + 2]]) : null; };
 		if (data && glow) {
 			g.globalCompositeOperation = 'lighter';
 			for (let i = 0; i < dots; i++) {

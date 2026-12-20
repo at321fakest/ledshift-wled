@@ -116,6 +116,8 @@
 				const cr = gridCell(f, k);
 				pos.push([o[0] + (cr[0] + 0.5) * s[0] / f.cols, o[1] + (cr[1] + 0.5) * s[1] / f.rows, o[2] || 0]);
 			}
+		} else if (f.exact && f.points && f.points.length === n) {
+			pos = f.points.map(p => [p[0], p[1], p[2] || 0]); // one point per LED, as a camera saw them
 		} else {
 			pos = samplePolyline(f.points || [], n);
 		}
@@ -544,8 +546,110 @@
 		return c;
 	}
 
+	/*
+		Camera mapping. The LEDshift usermod makes every LED blink its index on the wire: per cycle
+		all on (2 slots), all off (2 slots), then for each bit of the index the bit and its inverse.
+		A video of that is sampled into luminance frames (Float32Array of w*h): on, off and one
+		[bit, inverse] pair per bit. Each pixel lit by an LED reads its index from the pairs; pixels
+		that blur two LEDs together read a weak difference in some bit and are dropped.
+	*/
+	function mapCodeBits(n) { let b = 1; while ((1 << b) < n) b++; return b; }
+	function mapCodeSlots(n) { return 4 + 2 * mapCodeBits(n); }
+
+	// LED positions in frame pixels: array of n, each [x, y, weight] or null when not seen
+	function decodeMapCode(fr, w, h, n, opt) {
+		opt = opt || {};
+		const minContrast = opt.minContrast || 30, minConf = opt.minConf || 0.3, bits = fr.bits.length;
+		const idxOf = new Int32Array(w * h).fill(-1), wt = new Float32Array(w * h);
+		const sx = new Float64Array(n), sy = new Float64Array(n), sw = new Float64Array(n);
+		for (let p = 0; p < w * h; p++) {
+			const c = fr.on[p] - fr.off[p];
+			if (c < minContrast) continue;
+			let idx = 0, ok = true;
+			for (let b = 0; b < bits; b++) {
+				const d = fr.bits[b][0][p] - fr.bits[b][1][p];
+				if (Math.abs(d) < minConf * c) { ok = false; break; }
+				if (d > 0) idx |= 1 << b;
+			}
+			if (!ok || idx >= n) continue;
+			idxOf[p] = idx; wt[p] = c;
+			const x = p % w, y = (p / w) | 0;
+			sx[idx] += x * c; sy[idx] += y * c; sw[idx] += c;
+		}
+		// second pass: only pixels near each LED's first centre, so stray misread pixels elsewhere drop out
+		const c1 = Array.from({ length: n }, (_, i) => sw[i] ? [sx[i] / sw[i], sy[i] / sw[i]] : null);
+		const gaps = [];
+		for (let i = 1; i < n; i++) if (c1[i] && c1[i - 1]) gaps.push(Math.hypot(c1[i][0] - c1[i - 1][0], c1[i][1] - c1[i - 1][1]));
+		gaps.sort((a, b) => a - b);
+		const r = Math.max(3, 2 * (gaps.length ? gaps[gaps.length >> 1] : 6));
+		sx.fill(0); sy.fill(0); sw.fill(0);
+		for (let p = 0; p < w * h; p++) {
+			const i = idxOf[p];
+			if (i < 0) continue;
+			const x = p % w, y = (p / w) | 0;
+			if (Math.hypot(x - c1[i][0], y - c1[i][1]) > r) continue;
+			sx[i] += x * wt[p]; sy[i] += y * wt[p]; sw[i] += wt[p];
+		}
+		return Array.from({ length: n }, (_, i) => sw[i] ? [sx[i] / sw[i], sy[i] / sw[i], sw[i]] : null);
+	}
+
+	// median distance between neighbouring LEDs that were both seen
+	function medianStep(pos) {
+		const d = [];
+		for (let i = 1; i < pos.length; i++) if (pos[i] && pos[i - 1]) d.push(Math.hypot(pos[i][0] - pos[i - 1][0], pos[i][1] - pos[i - 1][1]));
+		d.sort((a, b) => a - b);
+		return d.length ? d[d.length >> 1] : 0;
+	}
+
+	/*
+		Splits decoded positions into runs, one per piece of the fixture: a run ends where the next
+		LED jumps far away, where a long stretch was not seen, or where it comes back round to its
+		own start (a closed ring). Short unseen stretches inside a run are filled in straight lines.
+		Returns [{from, to, points:[[x,y],...], seen}] with one point per LED.
+	*/
+	function splitRuns(pos, opt) {
+		opt = opt || {};
+		const n = pos.length, m = medianStep(pos) || 1, maxGap = opt.maxGap || 6, jump = opt.jump || 4, minRun = opt.minRun || 3;
+		const runs = [];
+		let start = -1, last = -1, seen = 0;
+		const close = to => {
+			if (start < 0) return;
+			if (to - start + 1 >= minRun) {
+				const pts = [];
+				for (let i = start; i <= to; i++) pts.push(pos[i] ? [pos[i][0], pos[i][1]] : null);
+				for (let i = 0; i < pts.length; i++) if (!pts[i]) { // fill from the seen neighbours
+					let a = i - 1, b = i + 1;
+					while (b < pts.length && !pts[b]) b++;
+					const pa = pts[a], pb = b < pts.length ? pts[b] : pa;
+					for (let k = i; k < b; k++) { const t = (k - a) / (b - a); pts[k] = [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t]; }
+				}
+				runs.push({ from: start, to, points: pts, seen });
+			}
+			start = -1; seen = 0;
+		};
+		for (let i = 0; i < n; i++) {
+			const p = pos[i];
+			if (!p) continue;
+			if (start >= 0) {
+				const q = pos[last], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+				let closed = false;
+				// back at its own start after going round: the previous LED was the nearest to the start
+				if (last - start >= 12) {
+					const s = pos[start], dl = Math.hypot(q[0] - s[0], q[1] - s[1]), dp = Math.hypot(p[0] - s[0], p[1] - s[1]);
+					closed = dl < 1.5 * m && dp > dl;
+				}
+				if (i - last - 1 > maxGap || d > jump * m * (i - last) || closed) close(last);
+			}
+			if (start < 0) start = i;
+			last = i; seen++;
+		}
+		close(last);
+		return runs;
+	}
+
 	return {
 		VERSION, MAX_DIM, MAX_CELLS, RING_VIEWS, ringLampPoints, ringLampCounts,
+		mapCodeBits, mapCodeSlots, decodeMapCode, splitRuns,
 		newMap, samplePolyline, polyLength, fixtureCount, fixtureLeds, fixtureSpacing,
 		physIndex, controllerLength, validate, compile, ledmapToJson, groupsToJson, sectionStrip,
 		cutPolyline, splitStrip, transformFixture, insertPoint, fixtureCenter

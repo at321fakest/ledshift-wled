@@ -72,6 +72,20 @@ controller. The logo can be white fading into a gradient (the default, with Auro
 gradient is the accent gradient, a built-in one (Aurora, Sunrise, Ice, Neon) or any of the
 controller's palettes. **Gradient style** in Settings sets how gradient choices are drawn: outlined pills with the gradient along the bottom edge (the default), strips, swatches, a list, tiles, wide strips or filled buttons. The start screen's palette button opens Settings on a controller (`/ls#settings`).
 
+Settings also has:
+
+- **Corners**: rounded, soft (4 px) or square. Status dots, accent swatches, switches and slider
+  knobs stay round.
+- **Card borders**: automatic (the gradient when a gradient accent is chosen, otherwise a subtle
+  line), accent, subtle, white or none.
+- **Text colour**: the theme's, white, warm white, cool white or the accent.
+- **Font**: system, light, condensed, mono, serif or wide. These are fonts the phone already has,
+  so nothing is downloaded.
+
+The start screen follows all four. The Colors tab lists palettes in the gradient style, and effect
+previews in the gallery are coloured with the gradient or colours that are playing: a palette
+effect maps its recorded hue range onto the palette, a colour effect takes the first colour.
+
 Changes are merged and sent one request at a time per controller, at most every 60 ms.
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
 

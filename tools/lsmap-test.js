@@ -331,4 +331,53 @@ describe('ring lamp', () => {
 		Object.keys(L.RING_VIEWS).forEach(v => [0, 1, 2].forEach(k => assert.ok(L.ringLampPoints(lamp(v), k, 50).length >= 2, v)));
 	});
 });
+
+describe('camera mapping', () => {
+	// renders the blink code of LEDs at the given positions into blurred luminance frames
+	function frames(leds, w, h, blur) {
+		const n = leds.length, bits = L.mapCodeBits(n);
+		const draw = litFn => {
+			const img = new Float32Array(w * h);
+			leds.forEach((q, i) => {
+				if (!q || !litFn(i)) return;
+				for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+					const d2 = (x - q[0]) ** 2 + (y - q[1]) ** 2;
+					img[y * w + x] += 200 * Math.exp(-d2 / (2 * blur * blur));
+				}
+			});
+			return img;
+		};
+		return { on: draw(() => true), off: draw(() => false),
+			bits: Array.from({ length: bits }, (_, b) => [draw(i => (i >> b) & 1), draw(i => !((i >> b) & 1))]) };
+	}
+	it('finds every LED of two rings and splits them', () => {
+		const leds = [];
+		for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * Math.PI; leds.push([40 + 30 * Math.cos(a), 40 + 30 * Math.sin(a)]); }
+		for (let i = 0; i < 30; i++) { const a = i / 30 * 2 * Math.PI; leds.push([110 + 20 * Math.cos(a), 40 + 20 * Math.sin(a)]); }
+		const w = 140, h = 80, pos = L.decodeMapCode(frames(leds, w, h, 0.9), w, h, leds.length);
+		const found = pos.filter(Boolean).length;
+		assert.ok(found >= 66, 'found ' + found);
+		pos.forEach((p, i) => { if (p) assert.ok(Math.hypot(p[0] - leds[i][0], p[1] - leds[i][1]) < 1.2, 'LED ' + i); });
+		const runs = L.splitRuns(pos);
+		assert.deepStrictEqual(runs.map(r => [r.from, r.to]), [[0, 39], [40, 69]]);
+	});
+	it('ends a closed ring where it comes back to its start even when the next ring starts beside it', () => {
+		const pos = [];
+		for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * Math.PI; pos.push([50 + 20 * Math.cos(a), 50 + 20 * Math.sin(a), 1]); }
+		for (let i = 0; i < 30; i++) { const a = i / 30 * 2 * Math.PI; pos.push([68 + 14 * Math.cos(a + Math.PI), 50 + 14 * Math.sin(a + Math.PI), 1]); }
+		assert.deepStrictEqual(L.splitRuns(pos).map(r => r.to - r.from + 1), [40, 30]);
+	});
+	it('fills a short unseen stretch and keeps one point per LED', () => {
+		const pos = Array.from({ length: 20 }, (_, i) => [i * 3, 0, 1]);
+		pos[7] = pos[8] = null;
+		const r = L.splitRuns(pos);
+		assert.strictEqual(r.length, 1);
+		assert.strictEqual(r[0].points.length, 20);
+		assert.ok(Math.abs(r[0].points[8][0] - 24) < 1e-9);
+	});
+	it('places exact fixtures LED by LED', () => {
+		const f = { type: 'strip', exact: true, count: 3, points: [[0, 0, 0], [1, 0, 0], [5, 0, 0]] };
+		assert.deepStrictEqual(L.fixtureLeds(f).map(p => p[0]), [0, 1, 5]);
+	});
+});
 // AI: end
