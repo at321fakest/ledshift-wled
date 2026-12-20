@@ -431,7 +431,8 @@ function playScene(s) {
 // resized and remapped to what it controls; the layout is kept on the home controller
 // (/lsboard.json) so every phone sees the same board, with localStorage as the fallback.
 const COLS = 4, GAP = 8, MAX_ROW_H = 104;
-let board = null, editing = false, lastState = null, palCount = 72, fxCount = 200, psIds = [];
+let board = null, editing = false, lastState = null, fxCount = 200, psIds = [];
+let palIds = [], palNames = []; // palette IDs a palette knob steps through (custom palettes first), names by ID
 const wv = {}, wGrab = {}, wPrev = {};
 let previews = [];
 
@@ -457,7 +458,8 @@ const TARGETS = {
 	c2: segT('Custom 2', 'c2'),
 	c3: segT('Custom 3', 'c3', 31),
 	hue: { n: 'Colour hue', lo: 0, hi: 359, msg: v => ({ seg: { col: [hueRgb(v)] } }), read: (s, g) => g && g.col && rgbHue(g.col[0]) },
-	pal: { n: 'Palette', lo: 0, hi: () => palCount - 1, msg: v => ({ seg: { pal: v } }), read: (s, g) => g && g.pal },
+	pal: { n: 'Palette', lo: 0, hi: () => Math.max(1, palIds.length) - 1, msg: v => ({ seg: { pal: palIds.length ? palIds[clamp(v, 0, palIds.length - 1)] : v } }),
+		read: (s, g) => g && (palIds.length ? Math.max(0, palIds.indexOf(g.pal)) : g.pal), show: v => palNames[palIds[v]] },
 	fx: { n: 'Effect', lo: 0, hi: () => fxCount - 1, msg: v => ({ seg: { fx: v } }), read: (s, g) => g && g.fx }
 };
 // what a button does on press (down) and release (up)
@@ -508,7 +510,7 @@ function saveBoard(remote) {
 	localStorage.setItem('lsboard', JSON.stringify(board));
 	if (!remote || !homeHost) return;
 	const fd = new FormData();
-	fd.append('data', new Blob([JSON.stringify(board)], { type: 'application/json' }), '/lsboard.json');
+	fd.append('data', new Blob([JSON.stringify(board)], { type: 'application/json' }), 'lsboard.json'); // WLED adds the leading slash
 	fetch(url(homeHost, '/upload'), { method: 'POST', body: fd })
 		.then(r => { if (!r.ok) throw new Error(r.status === 401 ? 'settings are locked' : 'HTTP ' + r.status); })
 		.catch(e => toast('Board kept on this device only: ' + e.message, true));
@@ -620,7 +622,8 @@ function drawW(w) {
 		x.fillStyle = '#ECEDEF'; x.beginPath(); x.arc(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, x.lineWidth * .7, 0, 7); x.fill();
 		x.fillStyle = '#ECEDEF'; x.font = '600 13px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
 		x.fillText(toVal(w, w.target, n), cx, cy);
-		el.querySelector('.wv').textContent = '';
+		const t = TARGETS[w.target];
+		el.querySelector('.wv').textContent = t && t.show ? t.show(toVal(w, w.target, n)) || '' : '';
 	} else if (w.type === 'pad') {
 		const p = wv[w.id] || { x: .5, y: .5 }, px = p.x * W, py = (1 - p.y) * H;
 		x.strokeStyle = '#22252C'; x.lineWidth = 1;
@@ -799,6 +802,22 @@ function openWidget(w) {
 	gId('wsheet').classList.add('open');
 }
 
+// built-in palettes come from /json/palettes; custom ones (IDs 200, 199, ...) are counted in
+// info.cpalcount and named in /lspalnames.json when the palettes came from LEDshift
+async function loadPalettes(h) {
+	try {
+		const names = await fetchJson(h, '/json/palettes'), info = await fetchJson(h, '/json/info');
+		let custom = [];
+		if (info.cpalcount) { try { custom = (await fetchJson(h, '/lspalnames.json')).names || []; } catch (e) {} }
+		palNames = names.slice();
+		const ids = [];
+		for (let j = 0; j < (info.cpalcount || 0); j++) { palNames[200 - j] = custom[j] || 'Custom ' + j; ids.push(200 - j); }
+		names.forEach((n, i) => { if (n && n !== '-' && !n.startsWith('RSVD')) ids.push(i); });
+		palIds = ids;
+		boardSync();
+	} catch (e) {}
+}
+
 function setView(v) {
 	document.body.classList.toggle('board', v === 'board');
 	document.querySelectorAll('#viewTgl button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -875,7 +894,7 @@ async function init() {
 	bindUi();
 	bindBoard();
 	drawPad();
-	if (hosts[0]) fetchJson(hosts[0], '/json/palettes').then(p => { palCount = p.length || palCount; }).catch(() => {});
+	if (hosts[0]) loadPalettes(hosts[0]);
 	loadBoard().then(() => setView(localStorage.getItem('lsperform-view') === 'board' ? 'board' : 'pad'));
 	if (hosts[0]) fetchJson(hosts[0], '/json/state').then(applyState).catch(() => {});
 	loadScenes();

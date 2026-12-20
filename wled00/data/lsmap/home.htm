@@ -222,6 +222,13 @@ async function loadLists(host) {
 		fxNames = await fetchJson(host, '/json/effects');
 		palNames = await fetchJson(host, '/json/palettes');
 	} catch (e) { fxNames = []; palNames = []; }
+	// custom palettes (IDs 200, 199, ...) get their names from /lspalnames.json when it is there
+	const cp = ctl[host] && ctl[host].info ? ctl[host].info.cpalcount || 0 : 0;
+	if (cp) {
+		let names = [];
+		try { names = (await fetchJson(host, '/lspalnames.json')).names || []; } catch (e) {}
+		for (let j = 0; j < cp; j++) palNames[200 - j] = names[j] || 'Custom ' + j;
+	}
 	palPrev = {};
 	try {
 		for (let page = 0, max = 0; page <= max && page < 20; page++) {
@@ -321,7 +328,7 @@ function updLayers() {
 	const box = gId('tLayers'), c = ctl[cur];
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
-	const fxo = fxOptions(), palo = palNames.map((n, i) => ({ n, i })).sort((a, b) => a.i < 6 || b.i < 6 ? a.i - b.i : a.n.localeCompare(b.n));
+	const fxo = fxOptions(), palo = palOrder().map(i => ({ n: palNames[i], i }));
 	c.state.seg.forEach(g => {
 		const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
 		card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
@@ -425,11 +432,17 @@ function palGradient(i) {
 	if (!Array.isArray(p) || !p.length || !Array.isArray(p[0])) return null;
 	return 'linear-gradient(90deg,' + p.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${(s[0] / 2.55).toFixed(1)}%`).join(',') + ')';
 }
+// palette IDs in menu order: the first six built-ins, then custom palettes, then the rest by name
+function palOrder() {
+	const rank = i => i < 6 ? 0 : i > 100 ? 1 : 2;
+	return Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD'))
+		.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? palNames[a].localeCompare(palNames[b]) : rank(a) === 1 ? b - a : a - b));
+}
 function buildPals() {
 	const pals = gId('pals');
 	pals.innerHTML = '';
-	palNames.forEach((n, i) => {
-		if (!n || n === '-' || n.startsWith('RSVD')) return;
+	palOrder().forEach(i => {
+		const n = palNames[i];
 		const b = el('button');
 		b.dataset.i = i;
 		b.textContent = n;
