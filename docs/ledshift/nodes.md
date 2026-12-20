@@ -32,8 +32,9 @@ graph keeps running with the phone or laptop off.
 ## On a phone
 
 Below 700 px wide the canvas takes the whole screen: **+ Node** opens the node library, the
-**Node settings** drawer opens when a node is chosen, and the map preview floats in the corner.
-Drag with one finger, pinch to zoom.
+**Node settings** drawer opens when a node is tapped, and the map preview floats in the corner.
+Drag a node by its title or body to move it (the drawer stays shut), drag empty canvas to pan,
+pinch to zoom. A side of a node without ports has no port strip, so nodes stay short.
 
 **Flow** switches between top to bottom (inputs on a node's top edge, outputs on its bottom
 edge; the default on phones) and left to right. Each node keeps a position for each direction,

@@ -63,12 +63,12 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .node .frame .br { fill: none; stroke: var(--fam); stroke-width: 1.5; stroke-linejoin: miter; }
 .node.sel .frame .hair { stroke: var(--fam); stroke-opacity: .7; }
 .node.sel .slab { background: linear-gradient(rgba(255,255,255,.08), rgba(255,255,255,0) 40%), #181818; }
-.node .hd { position: relative; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; font-size: 11px; font-weight: 500; color: var(--fam); cursor: grab;
+.node .hd { position: relative; height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; font-size: 11px; font-weight: 500; color: var(--fam); cursor: grab;
 	background: rgba(255,255,255,.03); box-shadow: 0 1px 0 rgba(0,0,0,.45), 0 2px 0 rgba(255,255,255,.06); clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%, 0 8px); }
 .node .hd span { flex-grow: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .node .hb { width: 13px; height: 13px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid currentColor; background: transparent; color: var(--fam); opacity: .62; font: bold 8px/11px Inter, system-ui, sans-serif; text-align: center; }
 .node .hb.on { background: var(--fam); color: var(--slab); opacity: 1; }
-.node .rows { position: relative; display: flex; justify-content: space-between; padding: 8px 0 12px; }
+.node .rows { position: relative; display: flex; justify-content: space-between; padding: 4px 0 6px; }
 .node .p { height: 20px; display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: rgba(232,234,240,.6); }
 .node .p.in { margin-left: -5px; }
 .node .p.out { margin-right: -5px; justify-content: flex-end; }
@@ -79,13 +79,13 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .node canvas.pv { position: relative; display: block; margin: 0 4px 6px; width: 152px; background: #000; }
 /* top-to-bottom flow: inputs on the top edge, outputs on the bottom edge */
 .node.v .hd { clip-path: none; }
-.node .pt { position: relative; height: 26px; }
+.node .pt { position: relative; height: 16px; }
 .node .pt.bot { position: absolute; left: 0; right: 0; bottom: 0; }
 .node .pt .dot { position: absolute; top: -5px; }
 .node .pt.bot .dot { top: auto; bottom: -5px; }
-.node .pt .lb { position: absolute; top: 8px; transform: translateX(-50%); max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
-.node .pt.bot .lb { top: auto; bottom: 8px; }
-.node.v canvas.pv { margin: 6px auto; }
+.node .pt .lb { position: absolute; top: 6px; line-height: 10px; transform: translateX(-50%); max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
+.node .pt.bot .lb { top: auto; bottom: 6px; }
+.node.v canvas.pv { margin: 4px auto; }
 #addBtn, #sideBar { display: none; }
 #side { width: 300px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--bar); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 #prev { width: 100%; aspect-ratio: 4 / 3; background: #000; border: 1px solid var(--line); display: block; }
@@ -168,10 +168,10 @@ const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', W
 // generators read the LED position on an unconnected x or y
 const posIn = (t, name) => t.group === 'Generate' && (name === 'x' || name === 'y');
 const INT_OPTS = ['octaves', 'repeat', 'seed'];
-const NODE_W = 160, HEAD = 32, ROW = 20, PAD_TOP = 8, PAD_BOT = 12, CHAMFER = 8, BRACKET = 16;
+const NODE_W = 160, HEAD = 24, ROW = 20, PAD_TOP = 4, PAD_BOT = 6, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
 let probes = {}, pvLast = 0, fbField = null, fbLast = 0;
-const PORT_V = 26, PORT_GAP = 34; // top-to-bottom: height of a port strip, room per port along an edge
+const PORT_V = 16, PORT_GAP = 34; // top-to-bottom: height of a port strip, room per port along an edge
 const phone = () => matchMedia('(max-width: 700px)').matches;
 // flow direction: top to bottom on phones unless chosen otherwise; each node keeps a position per direction (x/y, vx/vy)
 let vert = (() => { const f = localStorage.getItem('ls-nodes-flow'); return f ? f === 'v' : phone(); })();
@@ -183,7 +183,7 @@ function nodeW(n) {
 }
 function nodeH(n) {
 	const t = LSGraph.TYPES[n.type], pv = n.pv !== false, pvH = pvHeight();
-	if (vert) return PORT_V + HEAD + (pv ? pvH + 12 : 6) + PORT_V;
+	if (vert) return (t.in.length ? PORT_V : 0) + HEAD + (pv ? pvH + 8 : 2) + (t.out.length ? PORT_V : 4); // no strip for a side without ports
 	return HEAD + PAD_TOP + Math.max(t.in.length, t.out.length, 1) * ROW + PAD_BOT + (pv ? pvH + 6 : 0);
 }
 /*
@@ -411,7 +411,7 @@ function vertNode(n, t, col, pvH) {
 	}).join('');
 	return `<div class="node v${n.id === sel ? ' sel' : ''}" data-node="${n.id}" style="left:${n.vx}px;top:${n.vy}px;width:${w}px;height:${hgt}px;--fam:${col}">
 		<div class="slab"></div>
-		<div class="pt">${ports(t.in.map(p => p[0]), false)}</div>
+		${t.in.length ? `<div class="pt">${ports(t.in.map(p => p[0]), false)}</div>` : ''}
 		<div class="hd" data-head="${n.id}"><span>${esc(t.label)}</span><button class="hb${pv ? ' on' : ''}" data-pv="${n.id}" title="Preview">V</button></div>
 		${pv ? `<canvas class="pv" data-pvc="${n.id}" width="${PV_W}" height="${pvH}" style="height:${pvH}px"></canvas>` : ''}
 		<div class="pt bot">${ports(t.out, true)}</div>
@@ -474,7 +474,7 @@ function removeNode(id) {
 
 let propsFor = null;
 function renderProps() {
-	if (sel !== propsFor) { propsFor = sel; if (phone()) gId('side').classList.toggle('open', !!sel); }
+	if (sel !== propsFor) { propsFor = sel; if (phone() && !sel) gId('side').classList.remove('open'); }
 	const p = gId('props');
 	let h = '';
 	compiled.errors.forEach(e => { h += `<div class="err">${esc(e)}</div>`; });
@@ -719,15 +719,13 @@ function bindUi() {
 		} else if (link) {
 			G.links.splice(+link.dataset.link, 1);
 			changed();
-		} else if (head) {
-			sel = head.dataset.head;
+		} else if (head || e.target.closest('.node')) {
+			// a node moves by dragging its title or body; a tap without moving opens its settings (phone drawer)
+			sel = head ? head.dataset.head : e.target.closest('.node').dataset.node;
 			const n = nodeById(sel), p = toContent(e);
-			drag = { type: 'node', n, dx: p.x - nx(n), dy: p.y - ny(n), moved: false };
+			drag = { type: 'node', n, dx: p.x - nx(n), dy: p.y - ny(n), moved: false, cx: e.clientX, cy: e.clientY };
 			document.querySelectorAll('.node').forEach(el => el.classList.toggle('sel', el.dataset.node === sel));
 			renderProps();
-		} else if (e.target.closest('.node')) {
-			sel = e.target.closest('.node').dataset.node;
-			renderNodes(); renderProps();
 		} else {
 			if (sel) { sel = null; renderNodes(); renderProps(); }
 			drag = { type: 'pan', sx: e.clientX - pan.x, sy: e.clientY - pan.y };
@@ -746,6 +744,8 @@ function bindUi() {
 		}
 		if (drag.type === 'pan') { pan.x = e.clientX - drag.sx; pan.y = e.clientY - drag.sy; applyPan(); }
 		else if (drag.type === 'node') {
+			if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 6) return; // a tap, not a drag yet
+			if (!drag.moved && phone()) gId('side').classList.remove('open');
 			const p = toContent(e);
 			setXY(drag.n, Math.round(p.x - drag.dx), Math.round(p.y - drag.dy)); drag.moved = true;
 			const el = document.querySelector(`[data-node="${drag.n.id}"]`);
@@ -761,6 +761,7 @@ function bindUi() {
 		drag = null;
 		if (!d) return;
 		if (d.type === 'node' && d.moved) changed();
+		if (d.type === 'node' && !d.moved && phone()) gId('side').classList.add('open');
 		if (d.type === 'wire') {
 			const el = document.elementFromPoint(e.clientX, e.clientY), inDot = el && el.closest('[data-in]');
 			if (inDot) {
