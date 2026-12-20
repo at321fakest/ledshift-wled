@@ -197,9 +197,26 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	const segName = g => g.n || ('Layer ' + (g.id + 1));
 	// group names of a controller's segments; empty when it has only one segment
 	function groupsOf(segs) {
-		segs = (segs || []).filter(g => g.stop > g.start);
-		return segs.length > 1 ? segs.map(segName) : [];
+		const names = [...new Set((segs || []).filter(g => g.stop > g.start).map(segName))];
+		return names.length > 1 ? names : [];
 	}
+
+	// ---------- masks ----------
+	/*
+		A mask is a second segment over the same LEDs as a layer, above it (higher id), with a blend
+		mode: it plays an effect in white only, and the blend (Multiply by default) lets the layer's
+		colours through where the mask is bright. It carries the layer's name, so choosing the group
+		chooses both.
+	*/
+	const MASK_BLENDS = { 6: 'Multiply', 10: 'Screen', 11: 'Overlay', 8: 'Lighten', 9: 'Darken', 16: 'Stencil' };
+	// palette "* Color Gradient" runs colour 3 → 2 → 1: white, black, white gives palette effects
+	// the whole range from black to white, and effects that paint a background use black (colour 2)
+	const MASK_WHITE = { pal: 4, col: [[255, 255, 255], [0, 0, 0], [255, 255, 255]] };
+	const sameLeds = (a, b) => a.start === b.start && a.stop === b.stop && (a.startY || 0) === (b.startY || 0) && (a.stopY || 1) === (b.stopY || 1);
+	// is segment m the mask of a layer below it
+	function isMask(m, segs) { return !!m && m.bm > 0 && m.stop > m.start && (segs || []).some(g => g.id < m.id && sameLeds(g, m)); }
+	// the mask of layer g, or null
+	function maskOf(g, segs) { return g && !isMask(g, segs) ? (segs || []).find(m => m.id > g.id && sameLeds(g, m) && isMask(m, segs)) || null : null; }
 	// the chosen group: '' when every segment (or none) is selected, else the name of the selected ones
 	function activeGroup(segs) {
 		segs = (segs || []).filter(g => g.stop > g.start);
@@ -230,6 +247,6 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	}
 
 	apply();
-	root.LSUI = { upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { MASK_BLENDS, MASK_WHITE, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

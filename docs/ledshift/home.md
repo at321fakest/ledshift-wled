@@ -64,6 +64,20 @@ playing it changes those parts and leaves the rest. Its segment part has no id, 
 to the selected segments; in Home a chosen group gets it, and its brightness becomes the group's
 opacity. A gradient preset shows its gradient as a bar under its chip. Long-press a chip to delete.
 
+## Masks
+
+**+ Add a mask** on a layer in Layers puts a second segment over the same LEDs, above it, with
+the same name (so choosing the group chooses both). The mask plays an effect in black and white:
+palette "* Color Gradient" with the colours white, black, white. Its blend mode (Multiply by
+default; also Screen, Overlay, Lighten, Darken, Stencil) mixes it with the layer below, so with
+Multiply the layer's colours show where the mask is bright. The mask's opacity is **Amount**. A
+plain colour layer becomes the Palette effect when a mask is added.
+
+**Save mask** and **Save colour** save presets (`"lsp":["mask"]` / `["colour"]`) that set only
+the masks or only the layers under masks, so any mask goes with any colours. They list every mask
+(or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
+from Home they play on the chosen group. Partial presets, Colors and Perform leave masks alone.
+
 ## App start screen
 
 The Android app's start screen takes the theme, accent and logo from `/lsui.json` on the

@@ -294,11 +294,20 @@ function scoped(m) {
 	if (!Array.isArray(m.seg)) m.seg = seg;
 	return m;
 }
+// A segment command without an id would reach the selected masks too (they share the layer's name);
+// on a controller with masks it goes to the selected layers below them instead.
+function maskSafe(c, msg) {
+	const segs = c.segs || [];
+	if (!msg.seg || Array.isArray(msg.seg) || msg.seg.id != null || !segs.some(g => LSUI.isMask(g, segs))) return msg;
+	const sel = segs.filter(g => g.sel && g.stop > g.start && !LSUI.isMask(g, segs)), to = sel.length ? sel : segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs));
+	msg.seg = to.map(g => Object.assign({ id: g.id }, msg.seg));
+	return msg;
+}
 function flush(c) {
 	if (!c.pending || c.timer) return;
 	const wait = SEND_MS - (Date.now() - c.last);
 	if (wait > 0) { c.timer = setTimeout(() => { c.timer = 0; flush(c); }, wait); return; }
-	const msg = c.pending;
+	const msg = maskSafe(c, c.pending);
 	if (c.ws && c.ws.readyState === 1 && c.ws.bufferedAmount < 1024) {
 		c.pending = null;
 		c.last = Date.now();

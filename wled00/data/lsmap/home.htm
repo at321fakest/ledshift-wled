@@ -127,6 +127,17 @@ button.icon svg { width: 22px; height: 22px; }
 /* save preset sheet */
 #saveSheet { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
 #saveSheet[hidden] { display: none; }
+#saveSheet .card { max-height: 85vh; overflow-y: auto; }
+/* mask + colour layer pair: two inner cards with the blend between them */
+.lyr { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }
+.lyr .head { display: flex; align-items: center; gap: 8px; }
+.lyr .head b { flex: 1; }
+.lyr .head button { min-height: 32px; border-radius: 16px; font-size: 12px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyr .gbar { height: 10px; border-radius: 5px; }
+.blendrow { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--mut); font-size: 12px; }
+.blendrow select { min-height: 32px; border-radius: 16px; padding: 0 10px; }
+.pairbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.pairbtns button { flex: 1; min-height: 36px; font-size: 12px; }
 #saveSheet .card { width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; background: var(--bar); }
 #saveSheet input:not([type=checkbox]) { width: 100%; height: 44px; font-size: 15px; }
 #saveSheet label.line { min-height: 48px; }
@@ -432,9 +443,11 @@ function updPresets() {
 			const p = presets[k], part = partOf(p);
 			const b = el('button', '', esc(p.n || 'Preset ' + k));
 			b.dataset.ps = k;
-			b.title = part ? 'Sets ' + part.map(x => PART_NAMES[x].toLowerCase()).join(' and ') : 'Sets the whole look';
+			const lk = layerKind(p), ls = lk && Array.isArray(p.seg) ? p.seg[0] || {} : null;
+			b.title = lk ? 'Sets the ' + lk : part ? 'Sets ' + part.map(x => PART_NAMES[x].toLowerCase()).join(' and ') : 'Sets the whole look';
+			if (lk === 'mask') b.innerHTML = '◐ ' + b.innerHTML;
 			// a gradient preset shows its gradient as a bar along the bottom of the chip
-			const pal = part && part.includes('grad') && p.seg ? p.seg.pal : null, grd = pal != null && palGradient(pal);
+			const pal = ls ? (lk === 'colour' ? ls.pal : null) : part && part.includes('grad') && p.seg ? p.seg.pal : null, grd = pal != null && palGradient(pal);
 			if (grd) { b.style.backgroundImage = grd; b.style.backgroundSize = '100% 3px'; b.style.backgroundPosition = 'bottom'; b.style.backgroundRepeat = 'no-repeat'; }
 			b.onclick = () => applyPreset(+k);
 			b.oncontextmenu = e => { e.preventDefault(); deletePreset(+k); };
@@ -454,7 +467,11 @@ function updPresets() {
 // WLED applies it to the selected segments, i.e. the group chosen when it plays.
 const PART_NAMES = { grad: 'Gradient', col: 'Colours', bri: 'Brightness', fx: 'Effect' };
 const PART_KEYS = { grad: ['pal'], col: ['col'], fx: ['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'] };
-function partOf(p) { return p && Array.isArray(p.lsp) ? p.lsp.filter(x => PART_NAMES[x]) : null; }
+function partOf(p) { return p && Array.isArray(p.lsp) && !layerKind(p) ? p.lsp.filter(x => PART_NAMES[x]) : null; }
+// 'mask' or 'colour' for a mask or colour preset (saved from a mask + colour pair), else ''
+function layerKind(p) { return p && Array.isArray(p.lsp) ? p.lsp.find(x => x === 'mask' || x === 'colour') || '' : ''; }
+// the layers (not masks) the controls work on: the chosen group's, or all
+function looks(c, grp) { const segs = c.state.seg; return segs.filter(g => (!grp || g.sel) && !LSUI.isMask(g, segs)); }
 function partBody(p) {
 	const part = partOf(p), body = {};
 	if (part.includes('bri') && p.bri != null) body.bri = p.bri;
@@ -513,10 +530,11 @@ function applyPreset(id) {
 	const c = ctl[cur];
 	if (!c) return;
 	const grp = curGroup(), p = presets[id] || {};
+	if (layerKind(p)) { applyLayerPreset(p); return; }
 	if (partOf(p)) { // partial preset: send its parts, brightness of a chosen group is the group's opacity
 		const body = partBody(p);
 		if (grp && body.bri != null) { body.seg = Object.assign(body.seg || {}, { bri: body.bri }); delete body.bri; }
-		send(cur, Object.assign({ on: true }, body.seg ? { seg: c.state.seg.filter(g => !grp || g.sel).map(g => Object.assign({ id: g.id }, body.seg)) } : {}, body.bri != null ? { bri: body.bri } : {}));
+		send(cur, Object.assign({ on: true }, body.seg ? { seg: looks(c, grp).map(g => Object.assign({ id: g.id }, body.seg)) } : {}, body.bri != null ? { bri: body.bri } : {}));
 		toast(`${p.n || 'Preset ' + id}${grp ? ' on ' + grp : ''}`);
 		return;
 	}
@@ -525,7 +543,7 @@ function applyPreset(id) {
 		if (!src) { toast('This preset has no effect to copy', true); return; }
 		const look = {};
 		['fx', 'pal', 'col', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
-		send(cur, { on: true, seg: c.state.seg.filter(g => g.sel).map(g => Object.assign({ id: g.id, on: true }, look)) });
+		send(cur, { on: true, seg: looks(c, grp).map(g => Object.assign({ id: g.id, on: true }, look)) });
 		toast(`${p.n || 'Preset ' + id} on ${grp}`);
 		return;
 	}
@@ -547,7 +565,9 @@ function updLayers() {
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const palo = palOrder().map(i => ({ n: palNames[i], i })), grp = curGroup();
-	c.state.seg.filter(g => !grp || g.sel).forEach(g => {
+	looks(c, grp).forEach(g => {
+		const m = LSUI.maskOf(g, c.state.seg);
+		if (m) { box.appendChild(pairCard(g, m)); return; }
 		const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
 		card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
 			<div class="mut">LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}</div></div>
@@ -557,7 +577,9 @@ function updLayers() {
 			<div class="pick"><span>Palette</span><select data-k="pal"></select></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
 			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
-			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>`;
+			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
+			<button class="ghost" data-a="mask" style="justify-self:start;padding:0">+ Add a mask</button>`;
+		card.querySelector('[data-a=mask]').onclick = () => addMask(g);
 		const ps = card.querySelector('[data-k=pal]');
 		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
 		palo.forEach(o => ps.add(new Option(o.n, o.i)));
@@ -582,6 +604,160 @@ function updLayers() {
 	});
 	box.appendChild(links);
 }
+
+// AI: below section was generated by an AI
+// ---------- mask + colour ----------
+/*
+	A layer with a mask shows as one card: the mask (an effect in white), the blend, and the colour
+	layer under it (a gradient, or any effect). The mask's opacity is how much of it applies.
+	Mask presets and colour presets each set only their half, so any mask goes with any colours.
+*/
+const MASK_KEYS = ['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm', 'bm', 'bri'];
+const COLOUR_KEYS = ['pal', 'col', 'fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'];
+function fxIndex(name) { return fxNames.indexOf(name); }
+// slider names of effect i (from /json/fxdata), '!' = WLED's default name
+function sliderNames(i) {
+	const s = String(fxMeta[i] || '').split(';')[0].split(',');
+	return [s[0] && s[0] !== '!' ? s[0] : 'Speed', s[1] && s[1] !== '!' ? s[1] : 'Intensity'];
+}
+// sends a segment change, then redraws the Layers tab from the controller's answer
+async function segChange(segs) {
+	const c = ctl[cur];
+	try {
+		const s = await postJson(cur, '/json/state', { seg: segs, v: true });
+		if (s && s.seg) { c.state = s; updLayers(); updGroups(); }
+	} catch (e) { toast('Could not reach the controller', true); }
+}
+function addMask(g) {
+	const c = ctl[cur];
+	if (!c || !c.state) return;
+	const id = Math.max(...c.state.seg.map(x => x.id)) + 1, noise = fxIndex('Noise 1');
+	const mask = Object.assign({ id, start: g.start, stop: g.stop, n: segName(g), on: true, bri: 255, bm: 6, sel: !!g.sel, fx: noise >= 0 ? noise : 2, fxdef: true }, LSUI.MASK_WHITE);
+	if (g.stopY > 1) Object.assign(mask, { startY: g.startY, stopY: g.stopY });
+	const segs = [mask], gc = { id: g.id };
+	if (!g.n) gc.n = segName(g); // same name: choosing the group chooses both
+	const pal = fxIndex('Palette'); // a plain colour layer becomes its palette drawn along the LEDs
+	// (a palette made from its colours draws no gradient: those take the first custom one, else Party)
+	if (g.fx === 0 && pal >= 0) Object.assign(gc, { fx: pal, fxdef: true, pal: g.pal > 5 ? g.pal : palNames[200] ? 200 : 6 });
+	if (Object.keys(gc).length > 1) segs.unshift(gc);
+	segChange(segs);
+}
+function removeMask(m) {
+	if (confirm('Remove the mask? The colour layer stays.')) segChange([{ id: m.id, stop: 0 }]);
+}
+function pairCard(g, m) {
+	const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
+	const [ms, mi] = sliderNames(m.fx), [cs, ci] = sliderNames(g.fx);
+	const blends = Object.keys(LSUI.MASK_BLENDS).map(k => `<option value="${k}"${+k === m.bm ? ' selected' : ''}>${LSUI.MASK_BLENDS[k]}</option>`).join('');
+	card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
+			<div class="mut">LEDs ${g.start}–${g.stop - 1} · mask + colour</div></div>
+			<label class="sw"><input type="checkbox" data-s="g" data-k="on"><span></span></label></div>
+		<div class="lyr"><div class="head"><b>Mask</b><button data-a="mfx">${esc(fxNames[m.fx] || 'Effect ' + m.fx)} ▾</button></div>
+			<div class="slider"><span>${esc(ms)}</span><input type="range" min="1" max="255" data-s="m" data-k="tm"></div>
+			<div class="slider"><span>${esc(mi)}</span><input type="range" min="0" max="255" data-s="m" data-k="ix"></div>
+			<div class="slider"><span>Amount</span><input type="range" min="0" max="255" data-s="m" data-k="bri"></div></div>
+		<div class="blendrow">× <select data-s="m" data-k="bm">${blends}</select></div>
+		<div class="lyr"><div class="head"><b>Colour</b><button data-a="cpal">${esc(palNames[g.pal] || 'Palette ' + g.pal)} ▾</button></div>
+			<div class="gbar" style="background:${palGradient(g.pal) || 'var(--s1)'}"></div>
+			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
+			<div class="slider"><span>${esc(cs)}</span><input type="range" min="0" max="255" data-s="g" data-k="sx"></div>
+			<div class="slider"><span>${esc(ci)}</span><input type="range" min="0" max="255" data-s="g" data-k="ix"></div>
+			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-s="g" data-k="bri"></div></div>
+		<div class="pairbtns"><button data-a="smask">Save mask</button><button data-a="scol">Save colour</button><button class="ghost" data-a="rm">Remove mask</button></div>`;
+	card.querySelectorAll('[data-k]').forEach(inp => {
+		const seg = inp.dataset.s === 'm' ? m : g, k = inp.dataset.k;
+		if (inp.type === 'checkbox') inp.checked = !!seg[k]; else inp.value = k === 'tm' ? seg.tm || 128 : seg[k];
+		inp.addEventListener(inp.type === 'range' ? 'input' : 'change', () => {
+			const v = inp.type === 'checkbox' ? inp.checked : +inp.value;
+			seg[k] = v;
+			send(cur, { seg: k === 'on' ? [{ id: g.id, on: v }, { id: m.id, on: v }] : { id: seg.id, [k]: v } });
+		});
+	});
+	card.querySelector('[data-a=mfx]').onclick = () => openLayerPick('mask', g, m);
+	card.querySelector('[data-a=cpal]').onclick = () => openLayerPick('colour', g, m);
+	card.querySelector('[data-a=cfx]').onclick = () => openFx(g);
+	card.querySelector('[data-a=smask]').onclick = () => openLayerSave('mask', m);
+	card.querySelector('[data-a=scol]').onclick = () => openLayerSave('colour', g);
+	card.querySelector('[data-a=rm]').onclick = () => removeMask(m);
+	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
+	return card;
+}
+// presets of one kind, as [id, preset]
+function layerPresets(kind) { return Object.keys(presets).filter(k => layerKind(presets[k]) === kind).map(k => [+k, presets[k]]); }
+// the mask picker (saved masks, then every effect) or the colour picker (saved colours, then gradients)
+function openLayerPick(kind, g, m) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), saved = layerPresets(kind);
+	card.innerHTML = `<h2>${kind === 'mask' ? 'Mask' : 'Colour'}</h2>` + (saved.length ? `<div class="mut">Saved ${kind === 'mask' ? 'masks' : 'colours'}</div><div class="chips" id="lpSaved"></div>` : '')
+		+ `<div id="lpMore" style="display:grid;gap:8px"></div><button data-a="close">Close</button>`;
+	const row = card.querySelector('#lpSaved');
+	saved.forEach(([id, p]) => {
+		const b = el('button', '', esc(p.n || 'Preset ' + id)), v = Array.isArray(p.seg) ? p.seg[0] || {} : {}, grd = kind === 'colour' && palGradient(v.pal);
+		if (grd) Object.assign(b.style, { backgroundImage: grd, backgroundSize: '100% 3px', backgroundPosition: 'bottom', backgroundRepeat: 'no-repeat' });
+		b.onclick = () => { applyLayerPreset(p, kind === 'mask' ? [m] : [g]); sh.hidden = true; };
+		b.oncontextmenu = e => { e.preventDefault(); sh.hidden = true; deletePreset(id); };
+		row.appendChild(b);
+	});
+	const more = card.querySelector('#lpMore');
+	if (kind === 'mask') {
+		const b = el('button', 'fxbtn', '<span>All effects, with previews</span><span>Open ›</span>');
+		b.onclick = () => { sh.hidden = true; openFx(m); };
+		more.appendChild(b);
+	} else {
+		more.appendChild(el('div', 'mut', 'Gradients'));
+		const pr = gradRow();
+		palOrder().forEach(i => {
+			const b = el('button', 'grd' + (g.pal === i ? ' on' : ''), `<i style="background:${palGradient(i) || 'var(--s2)'}"></i><span>${esc(palNames[i])}</span>`);
+			b.onclick = () => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); };
+			pr.appendChild(b);
+		});
+		more.appendChild(pr);
+	}
+	card.querySelector('[data-a=close]').onclick = () => sh.hidden = true;
+	sh.hidden = false;
+}
+function openLayerSave(kind, seg) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	const def = kind === 'mask' ? fxNames[seg.fx] || 'Mask' : palNames[seg.pal] || 'Colour';
+	card.innerHTML = `<h2>Save the ${kind}</h2><input id="psName" maxlength="32" value="${esc(def)}">
+		<div class="mut">${kind === 'mask' ? 'The mask effect with its speed, settings, blend and amount. Playing it changes only masks.' : 'The gradient, colours and colour effect. Playing it changes only the layers under masks.'}</div>
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="save">Save</button></div>`;
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	card.querySelector('[data-a=save]').onclick = () => saveLayerPreset(kind, seg, gId('psName').value.trim());
+	sh.hidden = false;
+}
+// saved for every pair on the controller, so it also plays from Perform or a schedule ({"ps":id})
+async function saveLayerPreset(kind, seg, name) {
+	const c = ctl[cur], segs = c.state.seg;
+	let id = 1;
+	while (presets[id] && Object.keys(presets[id]).length && id < 250) id++;
+	const v = {};
+	(kind === 'mask' ? MASK_KEYS : COLOUR_KEYS).forEach(k => { if (seg[k] !== undefined) v[k] = seg[k]; });
+	if (kind === 'mask') Object.assign(v, LSUI.MASK_WHITE);
+	const targets = segs.filter(x => kind === 'mask' ? LSUI.isMask(x, segs) : LSUI.maskOf(x, segs));
+	const body = { psave: id, n: name || kind + ' ' + id, o: true, lsp: [kind], seg: targets.map(x => Object.assign({ id: x.id }, v)) };
+	try {
+		await postJson(cur, '/json/state', body);
+		await new Promise(r => setTimeout(r, 300));
+		presets = await fetchJson(cur, '/presets.json');
+		gId('saveSheet').hidden = true;
+		updPresets();
+		toast('Saved ' + body.n);
+	} catch (e) { toast('Save failed: ' + e.message, true); }
+}
+// plays a mask or colour preset on the given segments, else on the chosen group's masks or colour layers
+function applyLayerPreset(p, to) {
+	const c = ctl[cur], kind = layerKind(p), v = Object.assign({}, Array.isArray(p.seg) ? p.seg[0] || {} : p.seg || {});
+	if (!c || !c.state) return;
+	delete v.id;
+	const segs = c.state.seg, grp = curGroup();
+	to = to || looks(c, grp).map(g => kind === 'mask' ? LSUI.maskOf(g, segs) : LSUI.maskOf(g, segs) && g).filter(Boolean);
+	if (!to.length) { toast('No mask here: add one in Layers', true); return; }
+	to.forEach(x => Object.assign(x, v));
+	send(cur, { on: true, seg: to.map(x => Object.assign({ id: x.id }, v)) });
+	toast(`${p.n || kind}${grp ? ' on ' + grp : ''}`);
+	if (tab === 'tLayers') updLayers();
+}
+// AI: end
 
 // ---------- colors ----------
 function curSegObj() { const c = ctl[cur]; return c && c.state ? c.state.seg.find(g => g.id === curSeg) || c.state.seg[0] : null; }
@@ -928,7 +1104,8 @@ function bindFx() {
 		const g = fxSegObj();
 		if (!g) return;
 		// fxdef: the effect starts with its own default settings, as in the preview
-		send(cur, { on: true, seg: { id: g.id, fx: cueFx, fxdef: true } });
+		// a mask stays white: the effect's own default palette would colour it
+		send(cur, { on: true, seg: Object.assign({ id: g.id, fx: cueFx, fxdef: true }, LSUI.isMask(g, ctl[cur].state.seg) ? LSUI.MASK_WHITE : {}) });
 		g.fx = cueFx;
 		toast(`${fxNames[cueFx]} is live`);
 		renderFxGrid(); updCue();
