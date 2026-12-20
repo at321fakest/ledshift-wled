@@ -77,6 +77,16 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .pals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pals button { height: 52px; padding: 6px 8px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; font-size: 11px; text-shadow: 0 1px 2px #000; border-width: 2px; overflow: hidden; }
 .pals button.on { border-color: var(--tx); }
+/* live preview */
+canvas.live { display: block; width: 100%; height: 30px; background: #07080A; border-radius: 10px; }
+#pin { flex-shrink: 0; padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
+#pin.off { display: none; }
+#pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
+#psRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+#psRow::-webkit-scrollbar { display: none; }
+#psRow button { flex-shrink: 0; min-height: 34px; padding: 0 12px; font-size: 12px; border-radius: 17px; }
+#psRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+@media (min-width: 720px) { #pin { max-width: 680px; width: 100%; margin: 0 auto; } }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
 #toast.err { border-color: var(--err); }
 @media (min-width: 720px) { main { max-width: 680px; width: 100%; margin: 0 auto; } }
@@ -91,6 +101,10 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 	<div class="sp"></div>
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
+<div id="pin" class="off">
+	<div class="bar"><canvas class="live" id="pinCv"></canvas></div>
+	<div id="psRow"></div>
+</div>
 <main>
 	<section class="tab on" id="tLights"></section>
 	<section class="tab" id="tLayers"></section>
@@ -119,6 +133,8 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 </nav>
 <div id="toast"></div>
 
+<script src="lsmap.js"></script>
+<script src="lslive.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -128,6 +144,7 @@ const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8FF', '#5A3CFF', '#FF2D9A'];
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLights';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
+let pinLive = null; // live preview of the selected controller, pinned under the header
 
 (function loadCommon() {
 	const s = document.createElement('script');
@@ -228,12 +245,15 @@ function updLights() {
 			card.dataset.h = h;
 			card.innerHTML = `<div class="line"><div class="dot"></div><div class="grow"><div class="name"></div><div class="mut"></div></div>
 				<label class="sw"><input type="checkbox"><span></span></label></div>
+				<canvas class="live"></canvas>
 				<input type="range" min="1" max="255">`;
 			card.querySelector('input[type=checkbox]').onchange = e => { send(h, { on: e.target.checked }); };
 			card.querySelector('input[type=range]').oninput = e => { send(h, { on: true, bri: +e.target.value }); };
 			card.querySelector('.grow').onclick = () => { selectHost(h); showTab('tLayers'); };
 			box.appendChild(card);
+			card._live = LSLive.attach(card.querySelector('canvas'), h, { style: 'dot', len: ledCount(c) });
 		}
+		card._live.setLen(ledCount(c));
 		const s = c.state || {}, seg = (s.seg || [])[0];
 		card.classList.toggle('sel', h === cur && hosts.length > 1);
 		card.querySelector('.dot').classList.toggle('ok', !!c.ok);
@@ -245,6 +265,50 @@ function updLights() {
 		if (document.activeElement !== rg && s.bri != null) rg.value = s.bri;
 	});
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
+}
+
+function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
+
+// ---------- pinned preview + presets ----------
+// The selected controller's live preview stays under the header on every tab but Lights (where
+// each controller card has its own), with its presets underneath to watch them as you pick.
+function updPin() {
+	const pin = gId('pin'), c = ctl[cur];
+	const show = !!c && !!c.ok && tab !== 'tLights';
+	pin.classList.toggle('off', !show);
+	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
+	if (!pinLive || pinLive.host !== cur) {
+		if (pinLive) pinLive.stop();
+		pinLive = LSLive.attach(gId('pinCv'), cur, { style: 'dot', len: ledCount(c), maxH: 120 });
+	}
+	pinLive.setLen(ledCount(c));
+	updPresets();
+}
+function updPresets() {
+	const row = gId('psRow'), c = ctl[cur];
+	const ids = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length).sort((a, b) => a - b);
+	const act = c && c.state ? c.state.ps : -1;
+	row.style.display = ids.length ? '' : 'none';
+	if (row.dataset.ids !== ids.join(',')) {
+		row.dataset.ids = ids.join(',');
+		row.innerHTML = '';
+		ids.forEach(k => {
+			const b = el('button', '', esc(presets[k].n || 'Preset ' + k));
+			b.dataset.ps = k;
+			b.onclick = () => applyPreset(+k);
+			row.appendChild(b);
+		});
+	}
+	row.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.ps === act));
+}
+function applyPreset(id) {
+	const c = ctl[cur];
+	if (!c) return;
+	if (c.state) c.state.ps = id;
+	updPresets();
+	postJson(cur, '/json/state', { ps: id, v: true })
+		.then(s => { c.ok = true; if (s && s.seg) { c.state = s; updPresets(); if (tab === 'tLayers') updLayers(); } })
+		.catch(() => toast('Could not reach the controller', true));
 }
 
 // ---------- layers ----------
@@ -461,6 +525,7 @@ async function selectHost(h) {
 	await loadLists(h);
 	gId('pals').innerHTML = '';
 	updLights();
+	updPin();
 }
 function showTab(id) {
 	tab = id;
@@ -470,6 +535,7 @@ function showTab(id) {
 	gId('title').textContent = { tLights: 'Lights', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule' }[id];
 	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : name || '';
 	if (id === 'tLights') updLights();
+	updPin();
 	if (id === 'tLayers') updLayers();
 	if (id === 'tColors') { const g = curSegObj(); if (g) pickFrom(g); updColors(); }
 	if (id === 'tSched') loadSched();
@@ -481,6 +547,7 @@ async function init() {
 	let list = map && map.controllers ? map.controllers.map(c => c.host).filter(Boolean) : [];
 	try { const saved = JSON.parse(localStorage.getItem('lsperform-hosts')); if (Array.isArray(saved) && saved.length) list = saved; } catch (e) {}
 	if (homeHost && !list.includes(homeHost)) list.unshift(homeHost);
+	LSLive.setMap(map);
 	hosts = list;
 	hosts.forEach(h => ctl[h] = { host: h });
 	await Promise.all(hosts.map(refresh));

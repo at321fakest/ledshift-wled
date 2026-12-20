@@ -167,4 +167,61 @@ describe('shared cells', () => {
 		r.controllers.forEach(c => assert.deepStrictEqual(c.ledmap.ls.mb, [0, 0, 200]));
 	});
 });
+
+// every LED of the fixtures as "phys@x,y", to compare layouts regardless of how they are split
+function ledSet(map, fixtures) {
+	const out = [];
+	fixtures.forEach(f => L.fixtureLeds(f).forEach((p, i) => out.push(`${L.physIndex(map, f, i)}@${p[0].toFixed(4)},${p[1].toFixed(4)}`)));
+	return out.sort();
+}
+
+describe('previz editing', () => {
+	const map = { controllers: [ctrl('a', [[0, 100], [100, 60]])], fixtures: [] };
+	const bent = { id: 'f', type: 'strip', ctrl: 'a', out: 1, offset: 3, count: 21, points: [[0, 0, 0], [60, 0, 0], [60, 40, 0]] };
+
+	it('splitStrip keeps every LED in place and on its physical index', () => {
+		[false, true].forEach(reverse => [1, 7, 10, 20].forEach(k => {
+			const f = Object.assign({}, bent, { reverse });
+			const parts = L.splitStrip(f, k);
+			assert.strictEqual(parts[0].count + parts[1].count, 21);
+			assert.deepStrictEqual(ledSet(map, parts), ledSet(map, [f]), `reverse=${reverse} k=${k}`);
+		}));
+	});
+
+	it('splitStrip refuses grids and out-of-range splits', () => {
+		assert.strictEqual(L.splitStrip(bent, 0), null);
+		assert.strictEqual(L.splitStrip(bent, 21), null);
+		assert.strictEqual(L.splitStrip({ type: 'grid', cols: 2, rows: 2 }, 1), null);
+	});
+
+	it('rotating a grid by 90° turns every LED with it and keeps its index', () => {
+		['tl', 'tr', 'bl', 'br'].forEach(start => ['rows', 'cols'].forEach(order => {
+			const g = { type: 'grid', ctrl: 'a', out: 0, offset: 0, origin: [10, 20, 0], size: [40, 20], cols: 4, rows: 2, order, serpentine: true, start };
+			const before = L.fixtureLeds(g), [cx, cy] = L.fixtureCenter(g);
+			L.transformFixture(g, 'rot', 90);
+			const after = L.fixtureLeds(g);
+			before.forEach((p, i) => {
+				const want = [cx - (p[1] - cy), cy + (p[0] - cx)]; // clockwise on screen (y down)
+				assert.ok(Math.abs(after[i][0] - want[0]) < 1e-9 && Math.abs(after[i][1] - want[1]) < 1e-9, `${start}/${order} LED ${i}`);
+			});
+		}));
+	});
+
+	it('flipping a grid mirrors every LED and keeps its index', () => {
+		const g = { type: 'grid', origin: [0, 0, 0], size: [30, 20], cols: 3, rows: 2, order: 'rows', serpentine: true, start: 'tl' };
+		const before = L.fixtureLeds(g);
+		L.transformFixture(g, 'flipH');
+		L.fixtureLeds(g).forEach((p, i) => assert.deepStrictEqual([p[0], p[1]], [30 - before[i][0], before[i][1]]));
+		L.transformFixture(g, 'flipV');
+		L.fixtureLeds(g).forEach((p, i) => assert.deepStrictEqual([p[0], p[1]], [30 - before[i][0], 20 - before[i][1]]));
+	});
+
+	it('insertPoint adds a bend on the nearest segment without moving the LEDs of a straight run', () => {
+		const f = { type: 'strip', count: 5, points: [[0, 0, 0], [100, 0, 0]] };
+		const before = L.fixtureLeds(f);
+		assert.strictEqual(L.insertPoint(f, [30, 5]), 1);
+		assert.deepStrictEqual(f.points[1], [30, 0, 0]);
+		assert.deepStrictEqual(L.fixtureLeds(f), before);
+	});
+});
 // AI: end

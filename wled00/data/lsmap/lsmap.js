@@ -298,6 +298,110 @@
 
 	function round4(v) { return Math.round(v * 1e4) / 1e4; }
 
+	// ---------- editing helpers (previz) ----------
+
+	// the part of a polyline between arc lengths d0 and d1, keeping the corners in between
+	function cutPolyline(pts, d0, d1) {
+		const at = d => samplePoint(pts, d);
+		const out = [at(d0)];
+		let acc = 0;
+		for (let i = 1; i < pts.length; i++) {
+			acc += dist(pts[i - 1], pts[i]);
+			if (acc > d0 + 1e-9 && acc < d1 - 1e-9) out.push(pts[i].slice());
+		}
+		out.push(at(d1));
+		return out;
+	}
+
+	// the point at arc length d along a polyline
+	function samplePoint(pts, d) {
+		let acc = 0;
+		for (let i = 1; i < pts.length; i++) {
+			const len = dist(pts[i - 1], pts[i]);
+			if (acc + len >= d || i === pts.length - 1) {
+				const t = len > 0 ? Math.min(1, Math.max(0, (d - acc) / len)) : 0;
+				const a = pts[i - 1], b = pts[i];
+				return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (a[2] || 0) + ((b[2] || 0) - (a[2] || 0)) * t];
+			}
+			acc += len;
+		}
+		return pts[0].slice();
+	}
+
+	/*
+		Splits a strip after its k-th LED on the wire (1 <= k < count) into two strips that keep
+		every LED where it was and on the same physical index: the first part keeps the offset,
+		the second continues at offset + k. Returns [first, second] without ids.
+	*/
+	function splitStrip(f, k) {
+		const n = fixtureCount(f);
+		if (f.type === 'grid' || k < 1 || k >= n) return null;
+		const L = polyLength(f.points), s = n > 1 ? L / (n - 1) : 0;
+		// arc ranges in polyline direction; a reversed strip is wired from the far end
+		let ra = [0, (k - 1) * s], rb = [k * s, L];
+		if (f.reverse) { ra = [L - (k - 1) * s, L]; rb = [0, L - k * s]; }
+		const a = JSON.parse(JSON.stringify(f)), b = JSON.parse(JSON.stringify(f));
+		delete a.id; delete b.id;
+		a.count = k; a.points = cutPolyline(f.points, ra[0], ra[1]);
+		b.count = n - k; b.points = cutPolyline(f.points, rb[0], rb[1]);
+		b.offset = (f.offset | 0) + k;
+		return [a, b];
+	}
+
+	// centre of a fixture's outline
+	function fixtureCenter(f) {
+		if (f.type === 'grid') return [f.origin[0] + f.size[0] / 2, f.origin[1] + f.size[1] / 2];
+		const b = boundsOf((f.points || []).map(p => ({ x: p[0], y: p[1] })));
+		return [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
+	}
+
+	/*
+		Rotates (degrees, clockwise on screen since y points down) or mirrors a fixture around its
+		centre, in place. kind: 'rot' with deg, 'flipH' or 'flipV'. Grids only turn in 90° steps;
+		their start corner and wiring direction turn with them so every LED keeps its index.
+	*/
+	function transformFixture(f, kind, deg) {
+		const [cx, cy] = fixtureCenter(f);
+		if (f.type === 'grid') {
+			const swap = { l: 'r', r: 'l', t: 'b', b: 't' };
+			const st = f.start || 'tl';
+			if (kind === 'flipH') f.start = st[0] + swap[st[1]];
+			else if (kind === 'flipV') f.start = swap[st[0]] + st[1];
+			else if (kind === 'rot') {
+				const turns = ((Math.round(deg / 90) % 4) + 4) % 4;
+				for (let t = 0; t < turns; t++) {
+					f.start = { tl: 'tr', tr: 'br', br: 'bl', bl: 'tl' }[f.start || 'tl'];
+					f.order = f.order === 'cols' ? 'rows' : 'cols';
+					[f.cols, f.rows] = [f.rows, f.cols];
+					f.size = [f.size[1], f.size[0]];
+				}
+				f.origin = [cx - f.size[0] / 2, cy - f.size[1] / 2, f.origin[2] || 0];
+			}
+			return f;
+		}
+		const a = (deg || 0) * Math.PI / 180, cos = Math.cos(a), sin = Math.sin(a);
+		f.points = f.points.map(p => {
+			const x = p[0] - cx, y = p[1] - cy;
+			if (kind === 'flipH') return [cx - x, p[1], p[2] || 0];
+			if (kind === 'flipV') return [p[0], cy - y, p[2] || 0];
+			return [cx + x * cos - y * sin, cy + x * sin + y * cos, p[2] || 0];
+		});
+		return f;
+	}
+
+	// inserts a bend point on the strip segment nearest to q; returns its index
+	function insertPoint(f, q) {
+		let best = 1, bestD = Infinity, bestP = null;
+		for (let i = 1; i < f.points.length; i++) {
+			const a = f.points[i - 1], b = f.points[i], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+			const t = l2 > 0 ? Math.min(1, Math.max(0, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / l2)) : 0;
+			const p = [a[0] + dx * t, a[1] + dy * t, 0], d = dist(p, q);
+			if (d < bestD) { bestD = d; best = i; bestP = p; }
+		}
+		f.points.splice(best, 0, bestP);
+		return best;
+	}
+
 	// the ledmap reader jumps to the first "map" key, so a name must never serialise to "map"
 	function safeName(n) {
 		n = String(n || '').slice(0, 32);
@@ -321,7 +425,8 @@
 	return {
 		VERSION, MAX_DIM, MAX_CELLS,
 		newMap, samplePolyline, polyLength, fixtureCount, fixtureLeds, fixtureSpacing,
-		physIndex, controllerLength, validate, compile, ledmapToJson
+		physIndex, controllerLength, validate, compile, ledmapToJson,
+		cutPolyline, splitStrip, transformFixture, insertPoint, fixtureCenter
 	};
 });
 // AI: end

@@ -8,7 +8,7 @@ Open `http://<controller>/perform` on a phone (add it to the home screen for ful
 
 | Control | Sent to every controller as |
 |---|---|
-| XY pad | `seg.c1` (X) and `seg.c2` (Y), 0–255, Y up |
+| XY pad | while a LEDshift Graph plays: `seg.c1` (X) and `seg.c2` (Y), 0–255, Y up; on any other effect `seg.sx` (speed, X) and `seg.ix` (intensity, Y), which nearly every effect uses |
 | Macro A / Macro B | `seg.sx` / `seg.ix` |
 | Bright | `bri` |
 | Off / On | `on` |
@@ -26,6 +26,33 @@ Controllers come from the map (`/lsmap.json`) on the controller serving the page
 ⋯ sheet can override the list; the override is kept in the browser.
 
 Graph scene names come from `/lsgindex.json`, which the node editor writes when it saves.
+
+## Board
+
+**Board** (top left) swaps the pad for a grid of widgets: buttons, sliders, knobs, XY pads
+and live previews. ✎ turns on editing: drag a widget to move it, drag its bottom-right
+corner to resize it, tap it to set what it does. **+ Add** adds a widget, **Reset** brings
+back the default board.
+
+| Widget | Settings |
+|---|---|
+| Slider, knob | what it controls (brightness, speed, intensity, custom 1–3, colour hue, palette, effect, or "graph X/Y, else speed/intensity" like the pad) and the range it sends, which can be reversed (from 255 to 0) |
+| XY pad | one target for X and one for Y; the range applies to both |
+| Button | power, play preset, play graph, next preset, next/previous/random effect, next palette, flash or blackout while held, or set any target to a value (optionally only while held) |
+| Live preview | which controller it shows |
+
+Each widget sends to all controllers or to one. A slider is vertical when it is taller
+than wide; knobs turn by dragging up or right. Next effect and next palette use WLED's
+`"~"` increment, next preset cycles `"ps":"<first>~<last>~"` over the saved presets, and
+the held buttons send `"tt":0` so they cut without a transition.
+
+The board is saved as `/lsboard.json` on the controller serving the page when editing ends,
+so every phone sees the same board; it is also kept in the browser, which is the only copy
+when the page is not served by a controller or the upload is refused (settings PIN).
+
+Live previews (here and on the home screen) use WLED's live LED stream (`{"lv":true}` over
+the WebSocket). A controller streams to one viewer at a time, so a preview open on two
+devices, or next to the map editor's Live view, takes the stream from the other.
 
 ## Clock sync
 

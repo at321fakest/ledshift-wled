@@ -68,6 +68,31 @@ The photo stays in the browser (localStorage) and is never uploaded.
   first moves a colliding LED up to 2 cells, then lists the rest in `"dup"` so they share
   their neighbour's colour. On stock WLED those shared LEDs stay dark.
 
+## Previz
+
+The editor doubles as a previz of the installation:
+
+- **Controllers on the canvas.** Each controller is a box with one port per output; dashed lines
+  show the data wire from each port through its fixtures in wiring order. Boxes can be dragged;
+  their position is stored as `pos` (cm) on the controller in `lsmap.json`, along with `ctlUnit`
+  (box size) on the map. The compiler ignores both.
+- **Quick start.** *Find controllers on this network* asks every address of the serving
+  controller's /24 for `/json/info`. *Add strips for empty outputs* creates one straight strip per
+  output that has no fixture yet, level with its port.
+- **Split** (tool or the Edit panel) cuts a strip in two at an LED; each LED keeps its position and
+  physical index (`LSMap.splitStrip`). **Add bend / Straighten**, double-click to add or remove a
+  corner, and **rotate / flip** (`LSMap.transformFixture`; grids turn in 90° steps, their start
+  corner and wiring direction turn with them).
+- **Live** colours every LED with what the controller shows right now. It sends `{"lv":true}` on
+  the controller's WebSocket (`ws.cpp`, `sendLiveLedsWs`), which streams `"L", 1, RGB…` per LED, or
+  `"L", 2, w, h, RGB…` per cell of the 2D grid when a ledmap with width/height is loaded, thinned to
+  every n-th LED above 1024. The stream is in logical order, so the editor reads the controller's
+  current `/ledmap.json` (`map` and `dup`) and inverts it to find each physical LED's colour.
+  A controller serves one live viewer at a time; WLED's own peek view takes it over.
+- **Pixels** draws LEDs as dots, as a continuous line (each LED colours its own slice), or as
+  squares one LED pitch wide with a black gap. It is a browser setting (`lsmap-pix`).
+- Undo keeps the last 50 changes in memory.
+
 ## Applying to controllers
 
 `Apply to controllers` uploads `/ledmap.json` to each controller through `/upload`, saves the

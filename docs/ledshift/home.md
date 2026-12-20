@@ -15,6 +15,13 @@ Open `http://<controller>/ls` on a phone. WLED's own UI stays at `/`.
 Controllers are the ones in the map, or the list set in the perform screen. Tap a
 controller's name to edit its layers.
 
+Each controller card shows a live dot strip of what its LEDs show now. Neighbouring LEDs
+share a dot when they would sit closer than 8 px; a dot shows their average colour at the
+brightness of the brightest, and glows more the brighter it is. With a map the dots sit
+where the map puts them. On the other tabs the selected controller's preview stays under
+the header, with its presets as chips: tap one to play it (`{"ps":<id>}`) and watch it on
+the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perform board.
+
 Changes are merged and sent one request at a time per controller, at most every 60 ms.
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
 
