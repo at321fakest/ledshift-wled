@@ -72,10 +72,21 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .node .p { height: 20px; display: flex; align-items: center; gap: 4px; font-size: 9.5px; color: rgba(232,234,240,.6); }
 .node .p.in { margin-left: -5px; }
 .node .p.out { margin-right: -5px; justify-content: flex-end; }
-.node .dot { width: 10px; height: 10px; border-radius: 5px; background: var(--fam); cursor: crosshair; flex-shrink: 0; }
+.node .dot { position: relative; width: 10px; height: 10px; border-radius: 5px; background: var(--fam); cursor: crosshair; flex-shrink: 0; }
+.node .dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; } /* bigger touch target */
 .node .dot:hover { box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
 .node .p .v { color: rgba(232,234,240,.32); }
 .node canvas.pv { position: relative; display: block; margin: 0 4px 6px; width: 152px; background: #000; }
+/* top-to-bottom flow: inputs on the top edge, outputs on the bottom edge */
+.node.v .hd { clip-path: none; }
+.node .pt { position: relative; height: 26px; }
+.node .pt.bot { position: absolute; left: 0; right: 0; bottom: 0; }
+.node .pt .dot { position: absolute; top: -5px; }
+.node .pt.bot .dot { top: auto; bottom: -5px; }
+.node .pt .lb { position: absolute; top: 8px; transform: translateX(-50%); max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
+.node .pt.bot .lb { top: auto; bottom: 8px; }
+.node.v canvas.pv { margin: 6px auto; }
+#addBtn, #sideBar { display: none; }
 #side { width: 300px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--bar); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 #prev { width: 100%; aspect-ratio: 4 / 3; background: #000; border: 1px solid var(--line); display: block; }
 .card { padding: 10px; border-radius: 4px; background: var(--bg); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
@@ -87,6 +98,24 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 4px; background: var(--s2); border: 1px solid var(--line); display: none; z-index: 10; max-width: 80vw; }
 #toast.err { color: var(--err); border-color: var(--err); }
 @media (max-width: 900px) { #lib { width: 150px; } #side { width: 240px; } }
+/* phone: the canvas gets the whole width; library and settings are sheets, the map preview floats */
+@media (max-width: 700px) {
+	header .brand, #cost { display: none; }
+	header .name { width: 110px; }
+	header button { white-space: nowrap; }
+	#lib { position: fixed; left: 0; right: 0; bottom: 0; width: auto; height: 60vh; z-index: 20; border-right: 0; border-top: 1px solid var(--line); box-shadow: 0 -10px 30px rgba(0,0,0,.6); display: none; }
+	#lib.open { display: block; }
+	#lib .items { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; }
+	#lib button { min-height: 40px; background: var(--s2); border-radius: 4px; }
+	#side { position: fixed; left: 0; right: 0; width: auto; height: 55vh; bottom: calc(46px - 55vh); z-index: 15; border-left: 0; border-top: 1px solid var(--line); padding-top: 0; transition: bottom .2s; box-shadow: 0 -10px 30px rgba(0,0,0,.6); }
+	#side.open { bottom: 0; }
+	#sideBar { order: -2; }
+	#props { order: -1; } /* the chosen node first, then the preview sliders */
+	#sideBar { display: flex; position: sticky; top: 0; z-index: 1; min-height: 46px; margin: 0 -12px; padding: 0 16px; border: 0; border-radius: 0; background: var(--bar); align-items: center; justify-content: space-between; font-weight: 600; }
+	#side .pvbox { position: fixed; top: 56px; right: 8px; width: 150px; z-index: 12; padding: 4px; background: var(--bar); border: 1px solid var(--line); }
+	#side .pvbox h2, #prevNote { display: none; }
+	#addBtn { display: block; position: fixed; left: 12px; bottom: 58px; z-index: 14; min-height: 40px; }
+}
 </style>
 </head>
 <body>
@@ -96,6 +125,8 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 	<label style="flex-direction:row;align-items:center;gap:6px">Slot <select id="slot" style="width:70px"></select></label>
 	<div class="sp"></div>
 	<span class="mut" id="cost"></span>
+	<button id="btnFlow" title="Which way nodes flow"></button>
+	<button id="btnTidy" title="Arrange the nodes in order">Tidy</button>
 	<button id="btnNew">New</button>
 	<button id="btnFile">Import / export</button>
 	<button id="btnSave">Save to controllers</button>
@@ -107,7 +138,8 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 		<div id="content"><svg id="wires" width="1" height="1"></svg><div id="nodes"></div></div>
 	</section>
 	<aside id="side">
-		<div>
+		<button id="sideBar">Node settings<span id="sideArrow">▴</span></button>
+		<div class="pvbox">
 			<h2>Preview on map</h2>
 			<canvas id="prev" width="560" height="420"></canvas>
 			<p class="mut" id="prevNote" style="margin:6px 0 0"></p>
@@ -122,6 +154,7 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 		<div class="card" id="props"></div>
 	</aside>
 </main>
+<button id="addBtn" class="pri">+ Node</button>
 <div id="toast" role="status"></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script src="lsmap.js"></script>
@@ -138,6 +171,61 @@ const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 32, ROW = 20, PAD_TOP = 8, PAD_BOT = 12, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
 let probes = {}, pvLast = 0, fbField = null, fbLast = 0;
+const PORT_V = 26, PORT_GAP = 34; // top-to-bottom: height of a port strip, room per port along an edge
+const phone = () => matchMedia('(max-width: 700px)').matches;
+// flow direction: top to bottom on phones unless chosen otherwise; each node keeps a position per direction (x/y, vx/vy)
+let vert = (() => { const f = localStorage.getItem('ls-nodes-flow'); return f ? f === 'v' : phone(); })();
+const nx = n => vert ? n.vx : n.x, ny = n => vert ? n.vy : n.y;
+function setXY(n, x, y) { if (vert) { n.vx = x; n.vy = y; } else { n.x = x; n.y = y; } }
+function nodeW(n) {
+	const t = LSGraph.TYPES[n.type];
+	return vert && t ? Math.max(NODE_W, Math.max(t.in.length, t.out.length) * PORT_GAP) : NODE_W;
+}
+function nodeH(n) {
+	const t = LSGraph.TYPES[n.type], pv = n.pv !== false, pvH = pvHeight();
+	if (vert) return PORT_V + HEAD + (pv ? pvH + 12 : 6) + PORT_V;
+	return HEAD + PAD_TOP + Math.max(t.in.length, t.out.length, 1) * ROW + PAD_BOT + (pv ? pvH + 6 : 0);
+}
+/*
+	Arranges the graph for the current direction: each node goes one step past the deepest node
+	feeding it, so wires run one way; within a step nodes keep their order from the other direction.
+*/
+function layout() {
+	const ins = {}, depth = {};
+	G.links.forEach(l => (ins[l.to[0]] = ins[l.to[0]] || []).push(l.from[0]));
+	const deep = (id, seen) => {
+		if (depth[id] != null) return depth[id];
+		if (seen.has(id)) return 0;
+		seen.add(id);
+		const src = ins[id] || [];
+		return (depth[id] = src.length ? 1 + Math.max(...src.map(x => deep(x, seen))) : 0);
+	};
+	G.nodes.forEach(n => deep(n.id, new Set()));
+	const rows = [];
+	G.nodes.forEach(n => (rows[depth[n.id]] = rows[depth[n.id]] || []).push(n));
+	let pos = 0;
+	rows.forEach(row => {
+		if (!row) return;
+		row.sort((a, b) => vert ? (a.y || 0) - (b.y || 0) : (a.vx || 0) - (b.vx || 0));
+		let c = 0;
+		row.forEach(n => { if (vert) { n.vx = c; n.vy = pos; c += nodeW(n) + 30; } else { n.x = pos; n.y = c; c += nodeH(n) + 30; } });
+		row.forEach(n => { if (vert) n.vx = Math.round(n.vx - c / 2); else n.y = Math.round(n.y - c / 2); });
+		pos += vert ? Math.max(...row.map(nodeH)) + 70 : NODE_W + 70;
+	});
+}
+// lays the graph out when a node has no position yet for this direction
+function ensureLayout() { if (G.nodes.some(n => typeof nx(n) !== 'number' || typeof ny(n) !== 'number')) { layout(); fitView(); } }
+// zooms and pans so the whole graph shows
+function fitView() {
+	if (!G.nodes.length) return;
+	const r = gId('wrap').getBoundingClientRect();
+	let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+	G.nodes.forEach(n => { x0 = Math.min(x0, nx(n)); y0 = Math.min(y0, ny(n)); x1 = Math.max(x1, nx(n) + nodeW(n)); y1 = Math.max(y1, ny(n) + nodeH(n)); });
+	const k = Math.max(0.4, Math.min(1, (r.width - 40) / (x1 - x0), (r.height - 40) / (y1 - y0)));
+	pan = { k, x: Math.round((r.width - (x1 - x0) * k) / 2 - x0 * k), y: Math.round(20 - y0 * k) };
+	applyPan();
+}
+function flowLabel() { gId('btnFlow').textContent = vert ? '↓ Flow' : '→ Flow'; }
 let G, slot = 1, sel = null, pan = { x: 40, y: 30, k: 1 }, drag = null, compiled = { code: [], errors: [], ops: 0 };
 let leds = [], hosts = [], sim = { padX: .5, padY: .5, speed: .5, intensity: .5, audio: 0 }, t0 = performance.now(), saveTimer = 0;
 
@@ -179,6 +267,7 @@ async function init() {
 	setupLeds(map);
 	hosts = map && map.controllers ? map.controllers.map(c => c.host).filter(Boolean) : [];
 	if (homeHost && !hosts.includes(homeHost)) hosts.unshift(homeHost);
+	flowLabel();
 	const sel = gId('slot');
 	for (let i = 1; i <= 31; i++) sel.add(new Option(i, i));
 	sel.onchange = () => openSlot(+sel.value);
@@ -215,7 +304,9 @@ async function openSlot(n) {
 	if (!g || (local && (local.saved || 0) > (g.saved || 0))) g = local || g;
 	G = g && g.nodes ? g : LSGraph.newGraph(n === 1 ? 'Rainbow drift' : 'Graph ' + n);
 	sel = null;
+	ensureLayout();
 	changed(false);
+	fitView();
 }
 
 // compile the graph and every node's preview probe
@@ -260,6 +351,7 @@ function portPos(n, port, isOut) {
 	const t = LSGraph.TYPES[n.type];
 	const list = isOut ? t.out : t.in.map(p => p[0]);
 	const i = list.indexOf(port);
+	if (vert) return { x: n.vx + nodeW(n) * (i + 0.5) / list.length, y: n.vy + (isOut ? nodeH(n) : 0) };
 	return { x: n.x + (isOut ? NODE_W : 0), y: n.y + HEAD + PAD_TOP + ROW / 2 + i * ROW };
 }
 function linkInto(id, port) { return G.links.find(l => l.to[0] === id && l.to[1] === port); }
@@ -284,6 +376,7 @@ function renderNodes() {
 		const t = LSGraph.TYPES[n.type];
 		if (!t) return;
 		const col = GROUP_COLOR[t.group];
+		if (vert) { h += vertNode(n, t, col, pvH); return; }
 		let ins = '', outs = '';
 		t.in.forEach(([name, d]) => {
 			const linked = linkInto(n.id, name);
@@ -307,7 +400,28 @@ function renderNodes() {
 	applyPan();
 }
 
+// one node for top-to-bottom flow: input dots on the top edge, output dots on the bottom edge
+function vertNode(n, t, col, pvH) {
+	const w = nodeW(n), hgt = nodeH(n), pv = n.pv !== false;
+	const ports = (list, isOut) => list.map((name, i) => {
+		const x = w * (i + 0.5) / list.length, linked = !isOut && linkInto(n.id, name);
+		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : (t.in.find(p => p[0] === name) || [])[1];
+		const tip = isOut ? 'Drag to an input' : linked ? 'Click to disconnect' : `${name} = ${posIn(t, name) ? 'LED position' : fmt(v)} · drop a wire here`;
+		return `<span class="dot" data-${isOut ? 'out' : 'in'}="${n.id}:${name}" title="${tip}" style="left:${x - 5}px"></span><span class="lb" style="left:${x}px">${name}</span>`;
+	}).join('');
+	return `<div class="node v${n.id === sel ? ' sel' : ''}" data-node="${n.id}" style="left:${n.vx}px;top:${n.vy}px;width:${w}px;height:${hgt}px;--fam:${col}">
+		<div class="slab"></div>
+		<div class="pt">${ports(t.in.map(p => p[0]), false)}</div>
+		<div class="hd" data-head="${n.id}"><span>${esc(t.label)}</span><button class="hb${pv ? ' on' : ''}" data-pv="${n.id}" title="Preview">V</button></div>
+		${pv ? `<canvas class="pv" data-pvc="${n.id}" width="${PV_W}" height="${pvH}" style="height:${pvH}px"></canvas>` : ''}
+		<div class="pt bot">${ports(t.out, true)}</div>
+		${frameSvg(w, hgt)}</div>`;
+}
 function wirePath(a, b) {
+	if (vert) {
+		const dy = Math.max(40, Math.abs(b.y - a.y) / 2);
+		return `M${a.x} ${a.y} C${a.x} ${a.y + dy} ${b.x} ${b.y - dy} ${b.x} ${b.y}`;
+	}
 	const dx = Math.max(40, Math.abs(b.x - a.x) / 2);
 	return `M${a.x} ${a.y} C${a.x + dx} ${a.y} ${b.x - dx} ${b.y} ${b.x} ${b.y}`;
 }
@@ -342,7 +456,10 @@ function buildLibrary() {
 function addNode(type) {
 	const r = gId('wrap').getBoundingClientRect();
 	const id = 'n' + Date.now().toString(36);
-	const n = { id, type, x: Math.round((r.width / 2 - pan.x) / pan.k - NODE_W / 2), y: Math.round((r.height / 3 - pan.y) / pan.k), params: {} };
+	const n = { id, type, params: {} };
+	const cx = Math.round((r.width / 2 - pan.x) / pan.k - NODE_W / 2), cy = Math.round((r.height / 3 - pan.y) / pan.k);
+	setXY(n, cx, cy);
+	if (vert) { n.x = cy; n.y = cx; } else { n.vx = cy; n.vy = cx; } // the other direction: same spot, axes swapped
 	if (type === 'out' && G.nodes.some(x => x.type === 'out')) { toast('A graph has one Pixel out'); return; }
 	G.nodes.push(n);
 	sel = id;
@@ -355,13 +472,15 @@ function removeNode(id) {
 	changed();
 }
 
+let propsFor = null;
 function renderProps() {
+	if (sel !== propsFor) { propsFor = sel; if (phone()) gId('side').classList.toggle('open', !!sel); }
 	const p = gId('props');
 	let h = '';
 	compiled.errors.forEach(e => { h += `<div class="err">${esc(e)}</div>`; });
 	const n = nodeById(sel);
 	if (!n) {
-		h += '<p class="mut" style="margin:0">Add nodes from the left, drag from an output dot to an input dot to connect, click a wire to remove it. Select a node to set its values.</p>';
+		h += '<p class="mut" style="margin:0">Add nodes from the left (on a phone: + Node), drag from an output dot to an input dot to connect, click a wire to remove it. Select a node to set its values.</p>';
 		p.innerHTML = h;
 		return;
 	}
@@ -529,10 +648,21 @@ function bindUi() {
 	};
 	gId('importFile').onchange = e => {
 		const f = e.target.files[0];
-		if (f) f.text().then(t => { const g = JSON.parse(t); if (!g.nodes || !g.links) throw new Error('not a graph'); G = g; sel = null; changed(); }).catch(err => toast('Import failed: ' + err.message, true));
+		if (f) f.text().then(t => { const g = JSON.parse(t); if (!g.nodes || !g.links) throw new Error('not a graph'); G = g; sel = null; ensureLayout(); changed(); }).catch(err => toast('Import failed: ' + err.message, true));
 		e.target.value = '';
 	};
-	gId('lib').onclick = e => { const b = e.target.closest('[data-add]'); if (b) addNode(b.dataset.add); };
+	gId('lib').onclick = e => { const b = e.target.closest('[data-add]'); if (b) { addNode(b.dataset.add); gId('lib').classList.remove('open'); } };
+	gId('addBtn').onclick = () => gId('lib').classList.toggle('open');
+	gId('sideBar').onclick = () => gId('side').classList.toggle('open');
+	gId('btnFlow').onclick = () => {
+		vert = !vert;
+		localStorage.setItem('ls-nodes-flow', vert ? 'v' : 'h');
+		flowLabel();
+		ensureLayout();
+		renderNodes();
+		fitView();
+	};
+	gId('btnTidy').onclick = () => { layout(); changed(); fitView(); };
 	gId('sim').oninput = e => {
 		const k = e.target.dataset.sim;
 		if (!k) return;
@@ -560,7 +690,19 @@ function bindUi() {
 	});
 	gId('props').addEventListener('click', e => { if (e.target.id === 'btnDelNode') removeNode(sel); });
 
+	// two fingers zoom around their middle (whatever the first finger started is dropped)
+	const touches = new Map();
+	const mid = () => { const [a, b] = [...touches.values()], r = wrap.getBoundingClientRect(); return { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
 	wrap.addEventListener('pointerdown', e => {
+		touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (touches.size === 2) {
+			const m = mid();
+			drag = { type: 'pinch', d0: m.d, k0: pan.k, cx: (m.x - pan.x) / pan.k, cy: (m.y - pan.y) / pan.k };
+			renderWires();
+			return;
+		}
+		if (touches.size > 2) return;
+		if (phone()) gId('lib').classList.remove('open');
 		const outDot = e.target.closest('[data-out]'), inDot = e.target.closest('[data-in]');
 		const head = e.target.closest('[data-head]'), link = e.target.closest('[data-link]');
 		const pvBtn = e.target.closest('[data-pv]');
@@ -580,7 +722,7 @@ function bindUi() {
 		} else if (head) {
 			sel = head.dataset.head;
 			const n = nodeById(sel), p = toContent(e);
-			drag = { type: 'node', n, dx: p.x - n.x, dy: p.y - n.y, moved: false };
+			drag = { type: 'node', n, dx: p.x - nx(n), dy: p.y - ny(n), moved: false };
 			document.querySelectorAll('.node').forEach(el => el.classList.toggle('sel', el.dataset.node === sel));
 			renderProps();
 		} else if (e.target.closest('.node')) {
@@ -592,18 +734,30 @@ function bindUi() {
 		}
 	});
 	wrap.addEventListener('pointermove', e => {
+		if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (!drag) return;
+		if (drag.type === 'pinch') {
+			if (touches.size < 2) return;
+			const m = mid();
+			pan.k = Math.min(2, Math.max(0.3, drag.k0 * m.d / drag.d0));
+			pan.x = m.x - drag.cx * pan.k; pan.y = m.y - drag.cy * pan.k;
+			applyPan();
+			return;
+		}
 		if (drag.type === 'pan') { pan.x = e.clientX - drag.sx; pan.y = e.clientY - drag.sy; applyPan(); }
 		else if (drag.type === 'node') {
 			const p = toContent(e);
-			drag.n.x = Math.round(p.x - drag.dx); drag.n.y = Math.round(p.y - drag.dy); drag.moved = true;
+			setXY(drag.n, Math.round(p.x - drag.dx), Math.round(p.y - drag.dy)); drag.moved = true;
 			const el = document.querySelector(`[data-node="${drag.n.id}"]`);
-			el.style.left = drag.n.x + 'px'; el.style.top = drag.n.y + 'px';
+			el.style.left = nx(drag.n) + 'px'; el.style.top = ny(drag.n) + 'px';
 			renderWires();
 		} else if (drag.type === 'wire') { drag.b = toContent(e); renderWires(); }
 	});
+	wrap.addEventListener('pointercancel', e => { touches.delete(e.pointerId); if (drag && drag.type === 'pinch') drag = null; });
 	wrap.addEventListener('pointerup', e => {
+		touches.delete(e.pointerId);
 		const d = drag;
+		if (d && d.type === 'pinch') { if (!touches.size) drag = null; return; }
 		drag = null;
 		if (!d) return;
 		if (d.type === 'node' && d.moved) changed();
