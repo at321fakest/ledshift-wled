@@ -42,7 +42,7 @@
 	}
 
 	function openWs(c) {
-		if (!c || c.ws || document.hidden) return;
+		if (!c || c.ws || document.hidden || !liveOn()) return;
 		const ws = new WebSocket('ws://' + (c.host || location.host) + '/ws');
 		ws.binaryType = 'arraybuffer';
 		c.ws = ws;
@@ -123,6 +123,10 @@
 		return { pts, len, kind: 'strip', per, w: W };
 	}
 
+	// settings from lsui.js when the page has it: live previews on/off and glow strength
+	function ui() { return root.LSUI ? root.LSUI.get() : { live: true, glow: 1 }; }
+	function liveOn() { return ui().live !== false; }
+
 	function style() { try { return localStorage.getItem('lsmap-pix') || 'dot'; } catch (e) { return 'dot'; } }
 
 	function draw(sub) {
@@ -148,16 +152,17 @@
 		const pitchPx = p => Math.max(1.2, Math.min((lay.kind === 'strip' ? (W - 2 * pad) / Math.max(1, n - 1) : p.pitch * k), 14));
 		const pos = p => [ox + (p.x - minX) * k, lay.kind === 'strip' ? H / 2 : oy + (p.y - minY) * k];
 		// glow underneath: it grows with the LED's brightness, so dim LEDs stay tight and bright ones bloom
+		const glow = +ui().glow;
 		g.globalCompositeOperation = 'lighter';
 		lay.pts.forEach(p => {
 			const col = c && (p.phs ? groupColor(c, p.phs, lay.len) : colorOf(c, p.ph, lay.len));
 			p.col = col;
 			if (!col) return;
 			const lum = Math.max(col[0], col[1], col[2]) / 255;
-			if (lum < 0.08) return;
+			if (lum < 0.08 || !glow) return;
 			const [x, y] = pos(p), r = pitchPx(p) * (0.6 + 0.8 * lum);
 			const grd = g.createRadialGradient(x, y, 0, x, y, r);
-			grd.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${(0.03 + 0.13 * lum).toFixed(2)})`);
+			grd.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${Math.min(0.6, (0.03 + 0.13 * lum) * glow).toFixed(2)})`);
 			grd.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
 			g.fillStyle = grd;
 			g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();

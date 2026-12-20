@@ -8,12 +8,26 @@ Open `http://<controller>/perform` on a phone (add it to the home screen for ful
 
 | Control | Sent to every controller as |
 |---|---|
-| XY pad | while a LEDshift Graph plays: `seg.c1` (X) and `seg.c2` (Y), 0–255, Y up; on any other effect `seg.sx` (speed, X) and `seg.ix` (intensity, Y), which nearly every effect uses |
-| Macro A / Macro B | `seg.sx` / `seg.ix` |
+| XY pad | while a LEDshift Graph plays: `seg.c1` (X) and `seg.c2` (Y), 0–255, Y up; on any other effect tempo (`seg.tm`, X) and `seg.ix` (intensity, Y) |
+| Macro A / Macro B | while a graph plays `seg.sx` / `seg.ix`; otherwise tempo (`seg.tm`) / `seg.ix` |
 | Bright | `bri` |
 | Off / On | `on` |
 | Graph scene | `{"on":true,"seg":{"fx":<LEDshift Graph id>,"c3":<slot>}}` |
 | Preset scene | `{"on":true,"ps":<id>}` (the preset must exist on each controller) |
+
+Speed is sent as **tempo** (`seg.tm`, LEDshift firmware). Most WLED effects compute their position
+as time × speed, so changing `sx` makes them jump. With a tempo the segment runs on its own
+clock that advances by elapsed time × (tm/128)² (`Segment::effectClock()` in FX.h, called
+from `WS2812FX::service()`): 128 is normal speed, 255 about four times, 1 nearly stopped, and
+changing it only changes how fast the effect moves on from where it is. 0 (the default) keeps
+the shared clock; the page never sends 0, because switching back to the shared clock is one jump.
+A segment on its own clock is no longer aligned with the clock sync below; controllers that
+get the same tempo moves stay close. On the board, "Speed (smooth)" is the tempo and "Effect
+speed setting" is the effect's own `sx`.
+
+When the controllers have groups (named segments), chips under the header choose what
+everything drives: All, or one group by name on every controller. Choosing selects those
+segments; power and brightness then set the group's own on and opacity (`seg.on`, `seg.bri`).
 
 `seg` without an `id` applies to the selected segments. **Latch** keeps the pad where you
 let go; with Latch off the pad springs back to the centre.

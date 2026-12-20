@@ -274,4 +274,35 @@ describe('groups', () => {
 		assert.ok(r.issues.some(i => i.level === 'warn' && /Corner covers LEDs of Top/.test(i.msg)));
 	});
 });
+
+describe('sectionStrip', () => {
+	const strip = extra => Object.assign({ id: 's', type: 'strip', ctrl: 'a', out: 0, offset: 5, count: 10, points: [[0, 0, 0], [90, 0, 0]] }, extra);
+
+	it('cuts a middle section into three strips that keep the wiring', () => {
+		const r = L.sectionStrip(strip(), 3, 6);
+		assert.deepStrictEqual([r.before.count, r.mid.count, r.after.count], [3, 4, 3]);
+		assert.deepStrictEqual([r.before.offset, r.mid.offset, r.after.offset], [5, 8, 12]);
+		assert.deepStrictEqual(L.fixtureLeds(r.mid).map(p => Math.round(p[0])), [30, 40, 50, 60]);
+		assert.ok(!r.mid.id);
+	});
+
+	it('takes the end points in either order and leaves out empty pieces', () => {
+		const r = L.sectionStrip(strip(), 9, 4);
+		assert.strictEqual(r.after, null);
+		assert.deepStrictEqual([r.before.count, r.mid.count], [4, 6]);
+		const all = L.sectionStrip(strip(), 0, 9);
+		assert.strictEqual(all.before, null); assert.strictEqual(all.after, null);
+		assert.strictEqual(all.mid.count, 10);
+	});
+
+	it('follows the wire on a reversed strip', () => {
+		const r = L.sectionStrip(strip({ reverse: true }), 0, 1);
+		assert.deepStrictEqual(L.fixtureLeds(r.mid).map(p => Math.round(p[0])), [90, 80]);
+		assert.strictEqual(r.after.offset, 7);
+	});
+
+	it('does not cut grids', () => {
+		assert.strictEqual(L.sectionStrip({ type: 'grid', cols: 2, rows: 2 }, 0, 1), null);
+	});
+});
 // AI: end

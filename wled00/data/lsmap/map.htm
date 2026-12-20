@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LEDshift Map</title>
+<script src="lsui.js"></script>
 <style>
 :root {
 	--bg: #0B0C0F; --bar: #0E0F13; --s1: #16181D; --s2: #1F2228; --line: #2A2E36; --soft: #22252C;
@@ -58,6 +59,11 @@ th, td { text-align: right; padding: 4px 2px; border-bottom: 1px solid var(--sof
 th:first-child, td:first-child { text-align: left; }
 th { color: var(--mut); font-weight: 500; }
 #hint { position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 180px); padding: 6px 10px; border-radius: 8px; background: #000a; color: var(--mut); font-size: 12px; pointer-events: none; }
+#secBar { position: absolute; left: 8px; right: 8px; top: 8px; display: none; flex-direction: column; gap: 8px; padding: 12px; border-radius: 14px; background: var(--bar); border: 1px solid var(--acc); box-shadow: 0 8px 24px #000a; z-index: 2; max-width: 460px; }
+#secBar.on { display: flex; }
+#secBar .r { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#secBar input { flex: 1 1 140px; height: 44px; }
+#secBar button { min-height: 40px; }
 #zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; }
 #zoom button { width: 40px; padding: 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); display: none; z-index: 10; max-width: 80vw; }
@@ -92,6 +98,7 @@ header button, header label, header input { white-space: nowrap; flex-shrink: 0;
 		<button data-tool="grid" title="Draw a grid: drag a rectangle (G)">Grid</button>
 		<button data-tool="scale" title="Set the real size: click two points and enter their distance (M)">Set scale</button>
 		<button data-tool="split" title="Split a strip: tap the LED that should start the new piece (C)">Split</button>
+		<button data-tool="section" title="Make a group from part of a strip: tap its first and last LED (E)">Section</button>
 	</div>
 	<button id="btnUndo" title="Undo (Ctrl+Z)" disabled>Undo</button>
 	<button id="btnLive" title="Show what every LED is showing right now">Live</button>
@@ -124,6 +131,7 @@ header button, header label, header input { white-space: nowrap; flex-shrink: 0;
 	<section id="stage">
 		<svg id="svg" xmlns="http://www.w3.org/2000/svg" aria-label="Map canvas"></svg>
 		<div id="hint"></div>
+		<div id="secBar" role="dialog" aria-label="New section"></div>
 		<div id="zoom"><button id="zOut" aria-label="Zoom out">−</button><button id="zFit" aria-label="Fit">Fit</button><button id="zIn" aria-label="Zoom in">+</button></div>
 	</section>
 	<aside id="right">
@@ -413,6 +421,18 @@ function render() {
 			const a = pts[0], b = pts[pts.length - 1];
 			h += `<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="#FFB54714" stroke="#FFB547" stroke-width="${2 * p}" stroke-dasharray="${5 * p} ${4 * p}"/>`;
 		}
+		if (draft.type === 'section') {
+			const f = fixture(draft.f);
+			if (f) {
+				const leds = LSMap.fixtureLeds(f), a = draft.a, b = draft.b == null ? draft.a : draft.b;
+				const r = Math.max(Math.min(LSMap.fixtureSpacing(f) * 0.42, 6), 3 * p);
+				leds.forEach((q, i) => {
+					if (i < a || i > b) return;
+					const end = i === a || i === b;
+					h += `<circle cx="${q[0]}" cy="${q[1]}" r="${end ? r * 1.25 : r}" fill="#FFB547"${end ? ` stroke="#fff" stroke-width="${1.5 * p}"` : ''} pointer-events="none"/>`;
+				});
+			}
+		}
 		if (draft.type === 'scale') {
 			h += `<polyline points="${pts.map(q => q[0] + ',' + q[1]).join(' ')}" fill="none" stroke="#3DDC84" stroke-width="${2 * p}"/>`;
 			pts.forEach(q => { h += `<circle cx="${q[0]}" cy="${q[1]}" r="${4 * p}" fill="#3DDC84"/>`; });
@@ -533,12 +553,13 @@ function hint() {
 	const t = {
 		select: 'Drag fixtures or controllers to move them, drag the round handles to reshape, double-click a strip to add a bend (double-click a handle to remove it). Drag empty space to pan, pinch or scroll to zoom.',
 		split: 'Tap the LED that should start a new piece. Both pieces keep their LEDs and wiring.',
-		strip: draft ? `${draft.points.length} point(s), ${r1(LSMap.polyLength(draft.points.concat(draft.hover ? [draft.hover] : [])))} cm. Double-click or Enter to finish, Esc to cancel, Shift for 45° steps.` : 'Click to place the first LED, then click along the strip.',
+		section: draft && draft.type === 'section' && draft.b == null ? 'Now tap the last LED of the section, on the same strip.' : 'Tap the first LED of a section, then its last LED. The section becomes a group.',
+		strip: draft && draft.type === 'strip' ? `${draft.points.length} point(s), ${r1(LSMap.polyLength(draft.points.concat(draft.hover ? [draft.hover] : [])))} cm. Double-click or Enter to finish, Esc to cancel, Shift for 45° steps.` : 'Click to place the first LED, then click along the strip.',
 		grid: 'Drag a rectangle over the panel.',
-		scale: draft ? 'Click the second point.' : 'Click two points whose real distance you know.'
+		scale: draft && draft.type === 'scale' ? 'Click the second point.' : 'Click two points whose real distance you know.'
 	};
 	const small = window.innerWidth < 700; // keep the canvas visible on phones
-	gId('hint').textContent = small && tool === 'select' ? 'Drag to move · handles reshape · tap an LED for its number · pinch to zoom' : t[tool];
+	gId('hint').textContent = small && tool === 'select' && !draft ? 'Drag to move · handles reshape · tap an LED for its number · pinch to zoom' : t[tool];
 }
 
 function renderLists() {
@@ -569,7 +590,7 @@ function renderLists() {
 		<button data-act="missing">Add strips for empty outputs</button></div>`;
 	gId('ctlList').innerHTML = h;
 
-	h = `<p class="mut" style="margin:0 0 8px">A group is a section of LEDs you control as one: it becomes a WLED segment with its name on every controller it reaches, so effects, colours and presets can differ per group. Split strips to section them, then pick a group for each piece in its settings.</p>`;
+	h = `<p class="mut" style="margin:0 0 8px">A group is a section of LEDs you control as one: it becomes a WLED segment with its name on every controller it reaches, so effects, colours and presets can differ per group. Use Section to tap the first and last LED of a run, or pick a group for a whole fixture in its settings.</p><button data-act="section" style="width:100%;margin-bottom:8px">Section LEDs by tapping</button>`;
 	(M.groups || []).forEach(g => {
 		const fx = M.fixtures.filter(f => f.group === g.id), n = fx.reduce((a, f) => a + LSMap.fixtureCount(f), 0);
 		h += `<div class="card${selGrp === g.id ? ' sel' : ''}" style="gap:6px"><div style="display:flex;gap:8px;align-items:center"><span class="dot" style="background:${groupColor(g)}"></span>
@@ -910,6 +931,7 @@ function rescale(k) {
 // ---------- tools ----------
 function setTool(t) {
 	tool = t; draft = null;
+	renderSecBar();
 	document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
 	svgEl().style.cursor = t === 'select' ? 'default' : 'crosshair';
 	render();
@@ -939,6 +961,44 @@ function doSplit(f, k) {
 	toast(`Split into ${parts[0].count} + ${parts[1].count} LEDs`);
 }
 
+// Section tool: the first tap marks an LED, the second the other end of the section (same strip).
+function sectionTap(e, p) {
+	const g = e.target.closest('[data-f]'), f = g && fixture(g.dataset.f);
+	if (!f || f.type === 'grid') { toast(f ? 'Grids are sectioned as a whole: pick a group in their settings' : 'Tap an LED of a strip', true); return; }
+	let k = 0, bd = Infinity;
+	LSMap.fixtureLeds(f).forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; k = i; } });
+	if (draft && draft.type === 'section' && draft.f === f.id && draft.b == null) { draft.b = Math.max(draft.a, k); draft.a = Math.min(draft.a, k); }
+	else draft = { type: 'section', f: f.id, a: k, b: null };
+	render(); renderSecBar();
+}
+function renderSecBar() {
+	const bar = gId('secBar'), f = draft && draft.type === 'section' && draft.b != null ? fixture(draft.f) : null;
+	bar.classList.toggle('on', !!f);
+	if (!f) { bar.innerHTML = ''; return; }
+	const n = draft.b - draft.a + 1;
+	bar.innerHTML = `<div class="r"><b style="flex-grow:1">${esc(f.name || 'Strip')} · LEDs ${draft.a + 1}–${draft.b + 1}</b><span class="mut">${n} LED${n === 1 ? '' : 's'}</span></div>
+		<div class="r"><input id="secName" placeholder="New group name" maxlength="32"><button class="pri" data-sec="new">Make group</button></div>
+		${(M.groups || []).length ? `<div class="r"><span class="mut">or add to</span>${M.groups.map(g => `<button data-sec="${g.id}"><span class="dot" style="display:inline-block;margin-right:6px;background:${groupColor(g)}"></span>${esc(g.name)}</button>`).join('')}</div>` : ''}
+		<div class="r"><button class="ghost" data-sec="cancel">Cancel</button><span class="mut" style="flex-grow:1;text-align:right">Then Apply to controllers</span></div>`;
+}
+// Splits the strip so the section is a strip of its own in group gid (wiring stays the same).
+function commitSection(gid) {
+	const f = fixture(draft.f), r = f && LSMap.sectionStrip(f, draft.a, draft.b);
+	if (!r) return;
+	const g = M.groups.find(x => x.id === gid), base = f.name || 'Strip';
+	const pieces = [r.before, r.mid, r.after].filter(Boolean);
+	pieces.forEach((q, k) => { q.id = k === 0 ? f.id : newId('f'); });
+	r.mid.group = gid;
+	r.mid.name = base + ' · ' + g.name;
+	if (r.before) r.before.name = base;
+	if (r.after) r.after.name = base + (r.before ? ' (2)' : '');
+	M.fixtures.splice(M.fixtures.indexOf(f), 1, ...pieces);
+	draft = null; selGrp = gid;
+	renderSecBar();
+	changed();
+	toast(`${r.mid.count} LEDs in ${g.name}. Apply to controllers to use the group.`);
+}
+
 function addBend(f) {
 	let best = 1, len = -1;
 	for (let i = 1; i < f.points.length; i++) {
@@ -961,8 +1021,8 @@ function bindUi() {
 	const s = svgEl();
 	document.querySelectorAll('[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 	gId('btnUndo').onclick = undo;
-	try { gId('pixStyle').value = localStorage.getItem('lsmap-pix') || 'dot'; } catch (e) {}
-	gId('pixStyle').onchange = e => { try { localStorage.setItem('lsmap-pix', e.target.value); } catch (er) {} render(); };
+	gId('pixStyle').value = LSUI.get().pix;
+	gId('pixStyle').onchange = e => { LSUI.set({ pix: e.target.value }); render(); };
 	gId('btnLive').onclick = toggleLive;
 	document.querySelectorAll('#mtabs button').forEach(b => b.onclick = () => {
 		document.body.classList.remove('p-list', 'p-edit');
@@ -975,6 +1035,10 @@ function bindUi() {
 		if (!t) return;
 		if (t.dataset.act === 'find') findControllers();
 		if (t.dataset.act === 'missing') addMissingStrips();
+		if (t.dataset.act === 'section') {
+			setTool('section');
+			if (document.body.classList.contains('p-list')) document.querySelector('#mtabs [data-panel=""]').click(); // phones: back to the canvas
+		}
 		if (t.dataset.act === 'newgroup') {
 			const f = fixture(sel), name = prompt('Group name', f ? f.name || '' : '');
 			if (name === null) return;
@@ -1009,6 +1073,13 @@ function bindUi() {
 		e.target.value = '';
 	};
 	gId('btnApply').onclick = applyToControllers;
+	gId('secBar').addEventListener('click', e => {
+		const t = e.target.closest('[data-sec]');
+		if (!t || !draft || draft.type !== 'section') return;
+		if (t.dataset.sec === 'cancel') { draft = null; renderSecBar(); render(); return; }
+		if (t.dataset.sec === 'new') commitSection(addGroup(gId('secName').value.trim()).id);
+		else commitSection(t.dataset.sec);
+	});
 	gId('tabFx').onclick = () => switchTab('fx');
 	gId('tabCtl').onclick = () => switchTab('ctl');
 	gId('tabGrp').onclick = () => switchTab('grp');
@@ -1096,7 +1167,7 @@ function bindUi() {
 	// canvas
 	s.addEventListener('pointerdown', e => {
 		pointers.set(e.pointerId, [e.clientX, e.clientY]);
-		if (pointers.size === 2 && (tool === 'select' || tool === 'split')) { // second finger: pinch zoom
+		if (pointers.size === 2 && (tool === 'select' || tool === 'split' || tool === 'section')) { // second finger: pinch zoom
 			const [a, b] = [...pointers.values()], r = s.getBoundingClientRect();
 			if (drag && drag.type === 'move' && drag.moved) changed();
 			drag = { type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v: { ...view }, mx: ((a[0] + b[0]) / 2 - r.left) / r.width, my: ((a[1] + b[1]) / 2 - r.top) / r.height };
@@ -1131,6 +1202,8 @@ function bindUi() {
 			let k = 0, bd = Infinity;
 			LSMap.fixtureLeds(f).forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < bd) { bd = d; k = i; } });
 			doSplit(f, k);
+		} else if (tool === 'section') {
+			sectionTap(e, p);
 		} else if (tool === 'strip') {
 			let q = p;
 			if (draft && e.shiftKey) q = constrain(draft.points[draft.points.length - 1], p);
@@ -1232,11 +1305,11 @@ function bindUi() {
 	document.addEventListener('keydown', e => {
 		if (e.target.matches('input, select, textarea')) return;
 		if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-		if (e.key === 'Escape') { draft = null; render(); }
+		if (e.key === 'Escape') { draft = null; renderSecBar(); render(); }
 		else if (e.key === 'Enter') finishStrip();
 		else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { M.fixtures = M.fixtures.filter(f => f.id !== sel); sel = null; changed(); }
 		else if (!e.ctrlKey && !e.metaKey) {
-			const t = { v: 'select', s: 'strip', g: 'grid', m: 'scale', c: 'split' }[e.key.toLowerCase()];
+			const t = { v: 'select', s: 'strip', g: 'grid', m: 'scale', c: 'split', e: 'section' }[e.key.toLowerCase()];
 			if (t) setTool(t);
 		}
 	});

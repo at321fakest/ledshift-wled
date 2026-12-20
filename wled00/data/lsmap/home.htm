@@ -8,6 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>LEDshift</title>
+<script src="lsui.js"></script>
 <style>
 :root {
 	--bg: #0B0C0F; --bar: #0E0F13; --s1: #16181D; --s2: #1F2228; --line: #2A2E36;
@@ -87,6 +88,53 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #psRow button { flex-shrink: 0; min-height: 34px; padding: 0 12px; font-size: 12px; border-radius: 17px; }
 #psRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 @media (min-width: 720px) { #pin { max-width: 680px; width: 100%; margin: 0 auto; } }
+#grpRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+#grpRow[hidden] { display: none; }
+#grpRow::-webkit-scrollbar { display: none; }
+#grpRow button { flex-shrink: 0; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: 18px; }
+#grpRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+button.icon { width: 44px; min-height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
+button.icon svg { width: 22px; height: 22px; }
+.fxbtn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.fxbtn span:last-child { color: var(--acc); font-size: 12px; flex-shrink: 0; }
+/* effect gallery */
+#fxSheet { position: fixed; inset: 0; z-index: 15; background: var(--bg); display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#fxSheet[hidden] { display: none; }
+#fxSheet .top { display: flex; align-items: center; gap: 10px; padding: 12px 16px 8px; }
+#fxCue { margin: 0 16px; background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+#fxCue.cue { border-color: var(--acc); }
+#fxTag { font-size: 11px; font-weight: 700; letter-spacing: .8px; color: var(--ok); }
+#fxCue.cue #fxTag { color: var(--acc); }
+#fxGo { white-space: nowrap; flex-shrink: 0; }
+#fxCueCv { display: block; width: 100%; height: 44px; background: #07080A; border-radius: 10px; }
+#fxFav { width: 40px; min-height: 40px; padding: 0; border-color: transparent; background: transparent; font-size: 20px; color: var(--mut); }
+#fxFav.on { color: var(--acc); }
+#fxFilt { padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 10px; }
+#fxFilt input { width: 100%; height: 44px; font-size: 15px; }
+#fxCats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+#fxCats::-webkit-scrollbar { display: none; }
+#fxCats button { flex-shrink: 0; min-height: 34px; font-size: 13px; }
+#fxGrid { flex-grow: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-content: start; }
+#fxGrid button { height: auto; min-height: 76px; padding: 10px; border-radius: 14px; border-color: var(--s2); display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; }
+#fxGrid button.on { border-color: var(--acc); background: var(--s2); }
+#fxGrid button > * { flex-shrink: 0; }
+#fxGrid canvas { display: block; width: 100%; height: 22px; background: #07080A; border-radius: 8px; }
+#fxGrid .n { display: flex; gap: 6px; align-items: center; font-weight: 600; min-width: 0; }
+#fxGrid .n span:first-child { flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#fxGrid .live { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: var(--ok); }
+#fxGrid .t { font-size: 11px; color: var(--mut); }
+@media (min-width: 720px) { #fxGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } #fxSheet > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; } }
+/* settings */
+.swrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.swrow .acc { width: 40px; height: 40px; min-height: 0; padding: 0; border-radius: 50%; border-width: 3px; border-color: transparent; }
+.swrow .acc.on { border-color: var(--tx); }
+.swrow .thm { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.swrow .thm i { width: 18px; height: 18px; border-radius: 6px; border: 1px solid #fff3; }
+.swrow .grd { min-height: 40px; color: #111; font-weight: 600; text-shadow: 0 0 3px #fff9; border: 2px solid transparent; }
+.swrow .grd.on { outline: 2px solid var(--tx); outline-offset: 2px; }
+.swrow button.on:not(.acc):not(.grd) { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.prog { height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden; }
+.prog div { height: 100%; width: 0; background: var(--acc); }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
 #toast.err { border-color: var(--err); }
 @media (min-width: 720px) { main { max-width: 680px; width: 100%; margin: 0 auto; } }
@@ -99,10 +147,12 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 		<div class="sub" id="sub"></div>
 	</div>
 	<div class="sp"></div>
+	<button class="icon ghost" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
 <div id="pin" class="off">
 	<div class="bar"><canvas class="live" id="pinCv"></canvas></div>
+	<div id="grpRow" aria-label="Controls drive" hidden></div>
 	<div id="psRow"></div>
 </div>
 <main>
@@ -123,6 +173,7 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 		</div>
 	</section>
 	<section class="tab" id="tSched"></section>
+	<section class="tab" id="tSet"></section>
 </main>
 <nav>
 	<button data-tab="tLights" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>Lights</button>
@@ -131,10 +182,27 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 	<button data-tab="tSched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 </nav>
+<div id="fxSheet" hidden role="dialog" aria-label="Effects">
+	<div class="top">
+		<button class="icon" id="fxBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
+		<div style="min-width:0"><h1>Effect</h1><div class="mut" id="fxSub"></div></div>
+	</div>
+	<div id="fxCue">
+		<div class="line"><span id="fxTag">LIVE</span><span class="grow name" id="fxName"></span><button id="fxFav" aria-label="Favourite">☆</button></div>
+		<canvas id="fxCueCv"></canvas>
+		<div class="line"><div class="grow mut" id="fxNote"></div><button class="pri" id="fxGo">Go live</button></div>
+	</div>
+	<div id="fxFilt">
+		<input type="search" id="fxQ" placeholder="Search effects" aria-label="Search effects" autocomplete="off">
+		<div class="chips" id="fxCats"></div>
+	</div>
+	<div id="fxGrid"></div>
+</div>
 <div id="toast"></div>
 
 <script src="lsmap.js"></script>
 <script src="lslive.js"></script>
+<script src="lsfx.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -145,6 +213,7 @@ const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8F
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLights';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let pinLive = null; // live preview of the selected controller, pinned under the header
+let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
 (function loadCommon() {
 	const s = document.createElement('script');
@@ -222,6 +291,7 @@ async function loadLists(host) {
 		fxNames = await fetchJson(host, '/json/effects');
 		palNames = await fetchJson(host, '/json/palettes');
 	} catch (e) { fxNames = []; palNames = []; }
+	try { fxMeta = await fetchJson(host, '/json/fxdata'); } catch (e) { fxMeta = []; }
 	// custom palettes (IDs 200, 199, ...) get their names from /lspalnames.json when it is there
 	const cp = ctl[host] && ctl[host].info ? ctl[host].info.cpalcount || 0 : 0;
 	if (cp) {
@@ -281,7 +351,7 @@ function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
 // each controller card has its own), with its presets underneath to watch them as you pick.
 function updPin() {
 	const pin = gId('pin'), c = ctl[cur];
-	const show = !!c && !!c.ok && tab !== 'tLights';
+	const show = !!c && !!c.ok && tab !== 'tLights' && tab !== 'tSet';
 	pin.classList.toggle('off', !show);
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	if (!pinLive || pinLive.host !== cur) {
@@ -289,7 +359,27 @@ function updPin() {
 		pinLive = LSLive.attach(gId('pinCv'), cur, { style: 'dot', len: ledCount(c), maxH: 120 });
 	}
 	pinLive.setLen(ledCount(c));
+	updGroups();
 	updPresets();
+}
+
+// ---------- groups ----------
+// Group chips select segments by name; the controls of the other tabs then work on those (lsui.js).
+function curGroup() { const c = ctl[cur]; return c && c.state ? LSUI.activeGroup(c.state.seg) : ''; }
+function updGroups() {
+	const c = ctl[cur], segs = c && c.state ? c.state.seg : [];
+	LSUI.renderChips(gId('grpRow'), LSUI.groupsOf(segs), LSUI.activeGroup(segs), pickGroup);
+}
+function pickGroup(name) {
+	const c = ctl[cur];
+	if (!c || !c.state) return;
+	c.state.seg.forEach(g => { g.sel = !name || LSUI.segName(g) === name; });
+	send(cur, LSUI.selectMsg(c.state.seg, name));
+	const first = c.state.seg.find(g => g.sel);
+	if (first) curSeg = first.id;
+	updGroups();
+	if (tab === 'tLayers') updLayers();
+	if (tab === 'tColors') { const g = curSegObj(); if (g) pickFrom(g); updColors(); }
 }
 function updPresets() {
 	const row = gId('psRow'), c = ctl[cur];
@@ -311,6 +401,16 @@ function updPresets() {
 function applyPreset(id) {
 	const c = ctl[cur];
 	if (!c) return;
+	const grp = curGroup();
+	if (grp) { // a preset sets the whole controller: with a group chosen only its look goes to the group
+		const p = presets[id] || {}, ps = p.seg, src = Array.isArray(ps) ? ps.find(x => x && x.fx != null) || ps[0] : ps;
+		if (!src) { toast('This preset has no effect to copy', true); return; }
+		const look = {};
+		['fx', 'pal', 'col', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
+		send(cur, { on: true, seg: c.state.seg.filter(g => g.sel).map(g => Object.assign({ id: g.id, on: true }, look)) });
+		toast(`${p.n || 'Preset ' + id} on ${grp}`);
+		return;
+	}
 	if (c.state) c.state.ps = id;
 	updPresets();
 	postJson(cur, '/json/state', { ps: id, v: true })
@@ -328,20 +428,20 @@ function updLayers() {
 	const box = gId('tLayers'), c = ctl[cur];
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
-	const fxo = fxOptions(), palo = palOrder().map(i => ({ n: palNames[i], i }));
-	c.state.seg.forEach(g => {
+	const palo = palOrder().map(i => ({ n: palNames[i], i })), grp = curGroup();
+	c.state.seg.filter(g => !grp || g.sel).forEach(g => {
 		const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
 		card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
 			<div class="mut">LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}</div></div>
 			<button class="ghost" data-a="col">Color</button>
 			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
-			<div class="pick"><span>Effect</span><select data-k="fx"></select></div>
+			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
 			<div class="pick"><span>Palette</span><select data-k="pal"></select></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
 			<div class="slider"><span>Speed</span><input type="range" min="0" max="255" data-k="sx"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>`;
-		const fs = card.querySelector('[data-k=fx]'), ps = card.querySelector('[data-k=pal]');
-		fxo.forEach(o => fs.add(new Option(o.n, o.i)));
+		const ps = card.querySelector('[data-k=pal]');
+		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
 		palo.forEach(o => ps.add(new Option(o.n, o.i)));
 		card.querySelectorAll('[data-k]').forEach(inp => {
 			const k = inp.dataset.k;
@@ -530,6 +630,244 @@ function updSched() {
 	box.appendChild(el('div', 'mut', 'Sunrise and sunset need the location set in WLED time settings. Times use the controller clock (NTP).'));
 }
 
+// ---------- effect gallery ----------
+// Every effect plays as a small dot strip, from recordings made on a controller (lsfx.js). A tap
+// cues an effect: the big strip plays it while the lights keep the live one until "Go live".
+const FX_CATS = ['All', '★', '1D', '2D', 'Audio'];
+function fxFlags(i) { const f = (String(fxMeta[i] || '').split(';')[3]) || ''; return { d2: f.includes('2'), audio: /[vf]/.test(f) }; }
+function fxFavs() { try { return JSON.parse(localStorage.getItem('ls-fxfav')) || []; } catch (e) { return []; } }
+function fxSegObj() { const c = ctl[cur]; return c && c.state ? c.state.seg.find(g => g.id === fxSeg) : null; }
+function hostName(h) { const c = ctl[h]; return (c && c.info && c.info.name) || h; }
+function reducedMotion() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+async function openFx(g) {
+	fxSeg = g.id; cueFx = g.fx; fxCat = 'All';
+	gId('fxSub').textContent = `${segName(g)} · ${hostName(cur)}`;
+	gId('fxQ').value = '';
+	gId('fxSheet').hidden = false;
+	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, ''); // the phone's back button closes the gallery
+	renderFxCats(); renderFxGrid(); updCue();
+	if (fxData === null) {
+		fxData = (await LSFX.load([...new Set([cur, homeHost])])) || false;
+		renderFxGrid(); updCue();
+	}
+	clearInterval(fxTimer);
+	fxTimer = setInterval(fxTick, fxData ? fxData.ms : 80);
+}
+function closeFx() {
+	gId('fxSheet').hidden = true;
+	clearInterval(fxTimer); fxTimer = 0;
+	if (cueLive) { cueLive.stop(); cueLive = null; }
+	if (tab === 'tLayers') updLayers();
+}
+function fxList() {
+	const q = gId('fxQ').value.trim().toLowerCase(), fav = fxFavs();
+	return fxOptions().filter(o => {
+		if (q && !o.n.toLowerCase().includes(q)) return false;
+		const fl = fxFlags(o.i);
+		if (fxCat === '★') return fav.includes(o.n);
+		if (fxCat === '1D') return !fl.d2;
+		if (fxCat === '2D') return fl.d2;
+		if (fxCat === 'Audio') return fl.audio;
+		return true;
+	});
+}
+function renderFxCats() {
+	const box = gId('fxCats');
+	box.innerHTML = '';
+	FX_CATS.forEach(n => {
+		const b = el('button', n === fxCat ? 'on' : '', n === '★' ? '★ Favourites' : n);
+		b.onclick = () => { fxCat = n; renderFxCats(); renderFxGrid(); };
+		box.appendChild(b);
+	});
+}
+function renderFxGrid() {
+	const box = gId('fxGrid'), g = fxSegObj(), live = g ? g.fx : -1;
+	if (fxObs) fxObs.disconnect();
+	fxSeen.clear();
+	fxObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fxSeen.add(e.target); else fxSeen.delete(e.target); }), { root: box }) : null;
+	box.innerHTML = '';
+	const list = fxList();
+	if (!list.length) { box.appendChild(el('div', 'empty', fxCat === '★' ? 'No favourites yet: tap ☆ on an effect.' : 'No effects match.')); box.lastChild.style.gridColumn = '1 / -1'; return; }
+	list.forEach(o => {
+		const fl = fxFlags(o.i), rec = fxData && fxData.fx.get(o.n);
+		const tags = [fl.d2 ? '2D' : '1D', fl.audio ? 'Audio' : '', rec ? '' : 'no preview'].filter(Boolean).join(' · ');
+		const b = el('button', o.i === cueFx ? 'on' : '', `<canvas></canvas><div class="n"><span>${esc(o.n)}</span>${o.i === live ? '<span class="live">LIVE</span>' : ''}</div><div class="t">${tags}</div>`);
+		b.setAttribute('aria-label', 'Cue ' + o.n);
+		b._rec = rec || null; b._i = o.i;
+		b.onclick = () => { cueFx = o.i; box.querySelectorAll('button.on').forEach(x => x.classList.remove('on')); b.classList.add('on'); updCue(); };
+		box.appendChild(b);
+		if (fxObs) fxObs.observe(b); else fxSeen.add(b);
+	});
+	requestAnimationFrame(() => fxSeen.forEach(b => LSFX.draw(b.firstChild, b._rec, fxData ? fxData.dots : 32, 0)));
+}
+function updCue() {
+	const g = fxSegObj(), live = g ? g.fx : -1, isLive = cueFx === live, name = fxNames[cueFx] || 'Effect ' + cueFx;
+	const recd = fxData && fxData.fx.get(name);
+	gId('fxCue').classList.toggle('cue', !isLive);
+	gId('fxTag').textContent = isLive ? 'LIVE' : 'CUE';
+	gId('fxName').textContent = name;
+	gId('fxNote').textContent = isLive ? 'What this layer shows now.'
+		: (recd ? 'Preview, with default colours.' : 'No preview recorded for this effect (Settings › Effect previews).') + ` The lights still show ${fxNames[live] || 'the live effect'}.`;
+	const go = gId('fxGo');
+	go.textContent = isLive ? 'On the lights' : 'Go live';
+	go.className = isLive ? '' : 'pri';
+	go.disabled = isLive;
+	const fav = fxFavs().includes(name);
+	gId('fxFav').textContent = fav ? '★' : '☆';
+	gId('fxFav').classList.toggle('on', fav);
+	// the live layer shows the real lights; a cued effect plays its recording
+	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', style: 'dot', len: ledCount(ctl[cur]), stripH: 44 });
+	if (!isLive && cueLive) { cueLive.stop(); cueLive = null; }
+	if (!isLive) LSFX.draw(gId('fxCueCv'), recd || null, fxData ? fxData.dots : 32, 0);
+}
+function fxTick() {
+	if (document.hidden || !fxData) return;
+	fxFrame = reducedMotion() ? 0 : (fxFrame + 1) % fxData.frames;
+	fxSeen.forEach(b => { if (b._rec && b.isConnected) LSFX.draw(b.firstChild, b._rec, fxData.dots, fxFrame); });
+	if (!cueLive) {
+		const recd = fxData.fx.get(fxNames[cueFx]);
+		if (recd) LSFX.draw(gId('fxCueCv'), recd, fxData.dots, fxFrame);
+	}
+}
+function bindFx() {
+	gId('fxBack').onclick = () => { if (history.state && history.state.fx) history.back(); else closeFx(); };
+	gId('fxQ').oninput = renderFxGrid;
+	gId('fxGo').onclick = () => {
+		const g = fxSegObj();
+		if (!g) return;
+		// fxdef: the effect starts with its own default settings, as in the preview
+		send(cur, { on: true, seg: { id: g.id, fx: cueFx, fxdef: true } });
+		g.fx = cueFx;
+		toast(`${fxNames[cueFx]} is live`);
+		renderFxGrid(); updCue();
+	};
+	gId('fxFav').onclick = () => {
+		const n = fxNames[cueFx], fav = fxFavs(), k = fav.indexOf(n);
+		if (k < 0) fav.push(n); else fav.splice(k, 1);
+		localStorage.setItem('ls-fxfav', JSON.stringify(fav));
+		updCue();
+		if (fxCat === '★') renderFxGrid();
+	};
+	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); });
+}
+
+// ---------- settings ----------
+function chipRow(items, on, pick, cls) {
+	const row = el('div', 'swrow');
+	items.forEach(([v, label, html]) => {
+		const b = el('button', (cls || '') + (v === on ? ' on' : ''), html != null ? html : esc(label));
+		b.title = label;
+		b.setAttribute('aria-label', label);
+		b.onclick = () => pick(v);
+		row.appendChild(b);
+	});
+	return row;
+}
+function updSettings() {
+	const box = gId('tSet'), ui = LSUI.get();
+	if (rec) return; // keep the recording progress on screen
+	box.innerHTML = '';
+	const keep = patch => { LSUI.set(patch, homeHost ? '' : null); updSettings(); updLights(); };
+
+	// controllers: names
+	const cc = el('div', 'card', '<h2>Controllers</h2>');
+	hosts.forEach(h => {
+		const c = ctl[h], i = c.info || {};
+		const row = el('div', '', `<div class="line"><div class="dot${c.ok ? ' ok' : ''}"></div><input class="grow" value="${esc(i.name || '')}" placeholder="Name" aria-label="Name of ${esc(h)}" maxlength="32"><button>Rename</button></div>
+			<div class="mut" style="margin:4px 0 0 18px">${esc(h)}${i.leds ? ' · ' + i.leds.count + ' LEDs' : ''}${i.ver ? ' · WLED ' + esc(i.ver) : ''}</div>`);
+		const inp = row.querySelector('input'), btn = row.querySelector('button');
+		btn.disabled = !c.ok;
+		btn.onclick = async () => {
+			const name = inp.value.trim();
+			if (!name) { toast('Type a name first', true); return; }
+			try {
+				await postJson(h, '/json/cfg', { id: { name } });
+				if (c.info) c.info.name = name;
+				toast('Renamed to ' + name);
+				updLights();
+			} catch (e) { toast(e.message === 'HTTP 401' ? 'Settings are locked: unlock with the PIN in WLED' : 'Rename failed: ' + e.message, true); }
+		};
+		cc.appendChild(row);
+	});
+	box.appendChild(cc);
+
+	// look
+	const lc = el('div', 'card', '<h2>Theme</h2>');
+	lc.appendChild(chipRow(Object.keys(LSUI.THEMES).map(k => [k, LSUI.THEMES[k].n, `<i style="background:${LSUI.THEMES[k].s1}"></i>${LSUI.THEMES[k].n}`]), ui.theme, v => keep({ theme: v }), 'thm'));
+	lc.appendChild(el('h2', '', 'Accent'));
+	lc.lastChild.style.marginTop = '6px';
+	lc.appendChild(chipRow(Object.keys(LSUI.ACCENTS).map(k => [k, k[0].toUpperCase() + k.slice(1), '']), ui.accent, v => keep({ accent: v }), 'acc'));
+	lc.lastChild.querySelectorAll('.acc').forEach((b, k) => { b.style.background = LSUI.ACCENTS[Object.keys(LSUI.ACCENTS)[k]]; });
+	// gradient accents: the controller's custom palettes (the Auragen gradients)
+	const cp = ctl[cur] && ctl[cur].info ? ctl[cur].info.cpalcount || 0 : 0, grow = el('div', 'swrow');
+	for (let j = 0; j < cp; j++) {
+		const id = 200 - j, p = palPrev[id];
+		if (!Array.isArray(p) || !Array.isArray(p[0])) continue;
+		const hex = q => '#' + [q[1], q[2], q[3]].map(v => v.toString(16).padStart(2, '0')).join('');
+		const stops = p.map(q => [q[0], hex(q)]), name = palNames[id] || 'Custom ' + j;
+		const b = el('button', 'grd' + (ui.accent === 'grad' && ui.grad && ui.grad.n === name ? ' on' : ''), esc(name));
+		b.style.background = 'linear-gradient(90deg,' + stops.map(([q, c]) => c + ' ' + (q / 2.55).toFixed(1) + '%').join(',') + ')';
+		b.onclick = () => keep({ accent: 'grad', grad: { n: name, stops } });
+		grow.appendChild(b);
+	}
+	if (grow.childElementCount) {
+		lc.appendChild(el('h2', '', 'Gradient accent'));
+		lc.lastChild.style.marginTop = '6px';
+		lc.appendChild(el('div', 'mut', 'Card borders, sliders and chosen buttons take their colour from where they sit on the screen, top to bottom.'));
+		lc.appendChild(grow);
+	}
+	box.appendChild(lc);
+
+	// previews
+	const pc = el('div', 'card', '<h2>Light previews</h2>');
+	pc.appendChild(el('div', 'mut', 'Pixels'));
+	pc.appendChild(chipRow([['dot', 'Dots'], ['line', 'Line'], ['square', 'Squares']], ui.pix, v => keep({ pix: v })));
+	pc.appendChild(el('div', 'mut', 'Glow'));
+	pc.appendChild(chipRow([[0, 'Off'], [0.5, 'Soft'], [1, 'Normal'], [1.6, 'Strong']], +ui.glow, v => keep({ glow: v })));
+	const lv = el('div', 'line', `<div class="grow">Live previews<div class="mut">Off saves the controllers' live stream for other apps.</div></div><label class="sw"><input type="checkbox"${ui.live ? ' checked' : ''}><span></span></label>`);
+	lv.querySelector('input').onchange = e => { LSUI.set({ live: e.target.checked }, homeHost ? '' : null); location.reload(); };
+	pc.appendChild(lv);
+	box.appendChild(pc);
+
+	// effect previews
+	const ec = el('div', 'card', '<h2>Effect previews</h2>');
+	const st = el('div', 'mut', 'Checking…');
+	ec.appendChild(st);
+	LSFX.load([...new Set([cur, homeHost])]).then(d => {
+		fxData = d || false;
+		st.textContent = d ? `${d.fx.size} effects recorded.` : 'No recordings yet: the effect list shows names only.';
+	});
+	ec.appendChild(el('div', 'mut', `Recording plays every effect on ${esc(hostName(cur))} for about two seconds each (around ${Math.ceil(fxOptions().length * 2.3 / 60)} minutes), then puts its look back. Best on a controller with one layer. Keep this screen open.`));
+	const go = el('button', 'pri', 'Record on ' + esc(hostName(cur)));
+	go.disabled = !(ctl[cur] && ctl[cur].ok);
+	go.onclick = () => recordFx(ec);
+	ec.appendChild(go);
+	box.appendChild(ec);
+
+	// about
+	const app = (navigator.userAgent.match(/LEDshiftApp\/([\w.]+)/) || [])[1];
+	const ac = el('div', 'card', `<h2>About</h2><div class="mut">${app ? 'LEDshift app ' + esc(app) + ' · updates show on the app\'s start screen' : 'LEDshift in the browser'}</div>`);
+	const links = el('div', 'chips');
+	[['Map', '/map'], ['Nodes', '/nodes'], ['Perform', '/perform'], ['WLED settings', '/settings']].forEach(([n, u]) => { const b = el('button', '', n); b.onclick = () => location.href = u; links.appendChild(b); });
+	ac.appendChild(links);
+	box.appendChild(ac);
+}
+function recordFx(card) {
+	const host = cur;
+	if (pinLive) { pinLive.stop(); pinLive = null; } // the controller streams to one viewer: the recorder needs it
+	card.innerHTML = `<h2>Effect previews</h2><div class="mut" id="recTxt">Starting…</div><div class="prog"><div id="recBar"></div></div>`;
+	const stop = el('button', '', 'Cancel');
+	card.appendChild(stop);
+	rec = LSFX.record(host, hosts.filter(h => ctl[h].ok), (done, total, name) => {
+		gId('recTxt').textContent = `${done} of ${total} · ${name}`;
+		gId('recBar').style.width = (100 * done / total).toFixed(1) + '%';
+	});
+	stop.onclick = () => { rec.cancel(); stop.disabled = true; gId('recTxt').textContent = 'Stopping, putting the look back…'; };
+	rec.promise.then(n => toast(n ? `Recorded ${n} effects` : 'Recording cancelled'), e => toast('Recording failed: ' + e.message, true))
+		.finally(() => { rec = null; fxData = null; updSettings(); updPin(); });
+}
+
 // ---------- navigation ----------
 async function selectHost(h) {
 	if (h === cur) return;
@@ -545,13 +883,14 @@ function showTab(id) {
 	document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === id));
 	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
-	gId('title').textContent = { tLights: 'Lights', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule' }[id];
+	gId('title').textContent = { tLights: 'Lights', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule', tSet: 'Settings' }[id];
 	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : name || '';
 	if (id === 'tLights') updLights();
 	updPin();
 	if (id === 'tLayers') updLayers();
 	if (id === 'tColors') { const g = curSegObj(); if (g) pickFrom(g); updColors(); }
 	if (id === 'tSched') loadSched();
+	if (id === 'tSet') updSettings();
 }
 
 async function init() {
@@ -561,6 +900,7 @@ async function init() {
 	try { const saved = JSON.parse(localStorage.getItem('lsperform-hosts')); if (Array.isArray(saved) && saved.length) list = saved; } catch (e) {}
 	if (homeHost && !list.includes(homeHost)) list.unshift(homeHost);
 	LSLive.setMap(map);
+	if (homeHost) LSUI.load('').then(changed => { if (changed && tab === 'tSet') updSettings(); });
 	hosts = list;
 	hosts.forEach(h => ctl[h] = { host: h });
 	await Promise.all(hosts.map(refresh));
@@ -576,6 +916,8 @@ async function init() {
 
 function bindUi() {
 	document.querySelectorAll('nav button').forEach(b => b.onclick = () => b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
+	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLights' : 'tSet');
+	bindFx();
 	gId('allOn').onchange = e => hosts.forEach(h => send(h, { on: e.target.checked }));
 	const sv = gId('sv');
 	const svPick = e => {

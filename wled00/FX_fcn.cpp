@@ -1439,6 +1439,7 @@ void WS2812FX::service() {
   if (_suspend || elapsed <= MIN_FRAME_DELAY) return;   // keep wifi alive - no matter if triggered or unlimited
 
   _isServicing = true;
+  const unsigned long sharedNow = now; // segments with a LEDshift tempo see their own clock, see Segment::effectClock()
   bool doShow = _triggered;    // true if ≥1 active segment was processed (and strip was not suspended mid-loop), or trigger received → triggers show()
   for (size_t i = 0; i < _segments.size(); i++) {
     Segment &seg = _segments[i];
@@ -1459,6 +1460,7 @@ void WS2812FX::service() {
         uint16_t prog = seg.fadeProgress(); // color blending uses fade channel progress
         seg.beginDraw(prog);                // set up parameters for get/setPixelColor() (will also blend colors and palette)
         _currentSegment = &seg;             // set current segment for effect functions (SEGMENT & SEGENV)
+        now = seg.effectClock(sharedNow);   // LEDshift tempo (shared clock when tempo is 0); the old mode below runs on it too
         // workaround for on/off transition to respect blending style
         getModeFn(seg.mode)();              // run new/current mode (needed for bri workaround)
         seg.call++;
@@ -1479,6 +1481,7 @@ void WS2812FX::service() {
       }
     }
   }
+  now = sharedNow;        // undo per-segment LEDshift tempo clocks
   _segment_index = 0;     // segment index is only valid while effects are serviced
   _currentSegment = &_segments[0]; // safe fallback to prevent stale pointer - SEGMENT/SEGENV should not be used outside of the service loop
 

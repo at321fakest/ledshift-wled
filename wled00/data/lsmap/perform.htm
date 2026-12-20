@@ -8,6 +8,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>LEDshift Perform</title>
+<script src="lsui.js"></script>
 <style>
 :root {
 	--bg: #0B0C0F; --bar: #0E0F13; --s1: #16181D; --s2: #1F2228; --line: #2A2E36;
@@ -44,6 +45,10 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px;
 input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--s2); }
 input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--acc); }
 input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: var(--tx); border: 0; }
+#grpRow { flex-shrink: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 12px 10px; }
+#grpRow[hidden] { display: none; }
+#grpRow::-webkit-scrollbar { display: none; }
+#grpRow button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 13px; }
 #scenes { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 #scenes::-webkit-scrollbar { display: none; }
 #scenes button { flex-shrink: 0; max-width: 160px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -112,6 +117,7 @@ body.editing #editBar { display: flex; }
 	<button class="icon" id="btnEdit" aria-label="Edit board">✎</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
 </header>
+<div id="grpRow" aria-label="Controls drive" hidden></div>
 <main>
 	<div id="padView">
 	<div id="pad">
@@ -239,6 +245,7 @@ function connect(host) {
 	ws.onmessage = e => {
 		let d; try { d = JSON.parse(e.data); } catch (err) { return; }
 		if (d.info) c.info = d.info;
+		if (d.state && d.state.seg) { c.segs = d.state.seg; updGroups(); }
 		if (d.state) {
 			const seg = (d.state.seg || []).find(g => g.id === d.state.mainseg) || (d.state.seg || [])[0];
 			c.segFx = seg ? seg.fx : -1;
@@ -253,9 +260,39 @@ function send(obj, only) {
 	for (const h of (only ? [only] : hosts)) {
 		const c = conns[h];
 		if (!c) continue;
-		c.pending = merge(c.pending || {}, JSON.parse(JSON.stringify(typeof obj === 'function' ? obj(c) : obj)));
+		c.pending = merge(c.pending || {}, scoped(JSON.parse(JSON.stringify(typeof obj === 'function' ? obj(c) : obj))));
 		flush(c);
 	}
+}
+// ---------- groups ----------
+// Choosing a group selects its segments on every controller; commands without a segment id then
+// reach only those (see lsui.js). Power and brightness become the group's own on/opacity.
+let grp = '';
+function updGroups() {
+	const names = [];
+	hosts.forEach(h => { const c = conns[h]; if (c && c.segs) LSUI.groupsOf(c.segs).forEach(n => { if (!names.includes(n)) names.push(n); }); });
+	const c0 = conns[hosts[0]];
+	grp = c0 && c0.segs ? LSUI.activeGroup(c0.segs) : '';
+	LSUI.renderChips(gId('grpRow'), names, grp, pickGroup);
+}
+function pickGroup(name) {
+	hosts.forEach(h => {
+		const c = conns[h];
+		if (!c || !c.segs) return;
+		c.segs.forEach(g => { g.sel = !name || LSUI.segName(g) === name; });
+		send(LSUI.selectMsg(c.segs, name), h);
+	});
+	updGroups();
+	if (lastState) applyState(lastState);
+}
+// with a group chosen, top-level on/bri go to the selected segments instead of the whole controller
+function scoped(m) {
+	if (!grp || !m || m.ps != null || (m.on === undefined && m.bri === undefined)) return m;
+	const seg = m.seg && !Array.isArray(m.seg) ? m.seg : {};
+	if (m.on !== undefined) { seg.on = m.on; delete m.on; }
+	if (m.bri !== undefined) { seg.bri = m.bri; delete m.bri; }
+	if (!Array.isArray(m.seg)) m.seg = seg;
+	return m;
 }
 function flush(c) {
 	if (!c.pending || c.timer) return;
@@ -290,16 +327,15 @@ function drawDots() {
 // ---------- state from the first controller ----------
 function applyState(s) {
 	lastState = s;
-	const seg = (s.seg || []).find(g => g.id === s.mainseg) || (s.seg || [])[0];
-	ui.on = !!s.on;
-	if (!grabbing.bri) ui.bri = s.bri;
+	const seg = mainSeg(s), tg = grp ? seg : null;
+	ui.on = !!(tg ? tg.on : s.on);
+	if (!grabbing.bri) ui.bri = tg ? tg.bri : s.bri;
 	if (seg) {
-		const c = conns[hosts[0]];
-		if (!grabbing.a) ui.a = seg.sx;
+		const c = conns[hosts[0]], graph = !!c && seg.fx === c.fx;
+		if (!grabbing.a) ui.a = graph ? seg.sx : tempoOf(seg);
 		if (!grabbing.b) ui.b = seg.ix;
 		if (!padDown && !springAnim) {
-			const graph = c && seg.fx === c.fx;
-			ui.x = graph ? seg.c1 : seg.sx; ui.y = graph ? seg.c2 : seg.ix;
+			ui.x = graph ? seg.c1 : tempoOf(seg); ui.y = graph ? seg.c2 : seg.ix;
 		}
 		active = s.ps > 0 ? 'p' + s.ps : (c && seg.fx === c.fx ? 'g' + seg.c3 : '');
 	}
@@ -310,6 +346,9 @@ function syncUi() {
 		if (!grabbing[k]) gId(f).value = ui[k];
 		gId(o).value = ui[k];
 	});
+	const graph = padIsGraph();
+	gId('fA').previousElementSibling.textContent = graph ? 'Macro A' : 'Speed';
+	gId('fB').previousElementSibling.textContent = graph ? 'Macro B' : 'Intensity';
 	gId('btnPower').textContent = ui.on ? 'Off' : 'On';
 	gId('btnPower').classList.toggle('on', !ui.on);
 	const sc = scenes.find(s => s.key === active);
@@ -356,8 +395,8 @@ function setPad(x, y) {
 	ui.y = Math.max(0, Math.min(255, Math.round(y)));
 	trail.push({ x: ui.x, y: ui.y, t: performance.now() });
 	// The pad drives the graph's Pad X/Y while a LEDshift graph plays; on any other effect
-	// those values do nothing, so it drives speed and intensity instead.
-	send(c => c.fx >= 0 && c.segFx === c.fx ? { seg: { c1: ui.x, c2: ui.y } } : { seg: { sx: ui.x, ix: ui.y } });
+	// those values do nothing, so it drives speed (as tempo, see tempoMsg) and intensity instead.
+	send(c => c.fx >= 0 && c.segFx === c.fx ? { seg: { c1: ui.x, c2: ui.y } } : { seg: Object.assign(tempoMsg(ui.x).seg, { ix: ui.y }) });
 	if (!padIsGraph()) {
 		ui.a = ui.x; ui.b = ui.y;
 		[['fA', 'oA', 'a'], ['fB', 'oB', 'b']].forEach(([f, o, k]) => { gId(f).value = ui[k]; gId(o).value = ui[k]; });
@@ -437,7 +476,7 @@ const wv = {}, wGrab = {}, wPrev = {};
 let previews = [];
 
 const isGraph = c => !!c && c.fx >= 0 && c.segFx === c.fx;
-const mainSeg = s => s && ((s.seg || []).find(g => g.id === s.mainseg) || (s.seg || [])[0]);
+const mainSeg = s => s && ((grp && (s.seg || []).find(g => g.sel)) || (s.seg || []).find(g => g.id === s.mainseg) || (s.seg || [])[0]);
 function hueRgb(h) { const f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); }; return [f(5), f(3), f(1)]; }
 function rgbHue(c) {
 	if (!c) return null;
@@ -447,12 +486,18 @@ function rgbHue(c) {
 	return Math.round((h * 60 + 360) % 360);
 }
 const segT = (n, k, hi = 255) => ({ n, lo: 0, hi, msg: v => ({ seg: { [k]: v } }), read: (s, g) => g && g[k] });
+// Speed goes to the segment's tempo ("tm", LEDshift firmware): the effect clock speeds up or slows
+// down from where it is, where changing "sx" makes most effects jump. Tempo 128 is normal speed,
+// 1 all but stops; 0 would switch the tempo clock off, so it is never sent.
+function tempoMsg(v) { return { seg: { tm: Math.max(1, Math.min(255, Math.round(v))) } }; }
+function tempoOf(g) { return g && g.tm ? g.tm : 128; }
 // what a slider, knob or pad axis can drive: value range, message per controller, read-back
 const TARGETS = {
-	bri: { n: 'Brightness', lo: 1, hi: 255, msg: v => ({ on: true, bri: v }), read: s => s.bri },
-	sx: segT('Speed', 'sx'),
+	bri: { n: 'Brightness', lo: 1, hi: 255, msg: v => ({ on: true, bri: v }), read: s => grp && mainSeg(s) ? mainSeg(s).bri : s.bri },
+	sx: { n: 'Speed (smooth)', lo: 0, hi: 255, msg: tempoMsg, read: (s, g) => g && tempoOf(g) },
 	ix: segT('Intensity', 'ix'),
-	autox: { n: 'Graph X, else speed', lo: 0, hi: 255, msg: (v, c) => ({ seg: isGraph(c) ? { c1: v } : { sx: v } }), read: (s, g, c) => g && (isGraph(c) ? g.c1 : g.sx) },
+	fxsx: segT('Effect speed setting', 'sx'),
+	autox: { n: 'Graph X, else speed', lo: 0, hi: 255, msg: (v, c) => isGraph(c) ? { seg: { c1: v } } : tempoMsg(v), read: (s, g, c) => g && (isGraph(c) ? g.c1 : tempoOf(g)) },
 	autoy: { n: 'Graph Y, else intensity', lo: 0, hi: 255, msg: (v, c) => ({ seg: isGraph(c) ? { c2: v } : { ix: v } }), read: (s, g, c) => g && (isGraph(c) ? g.c2 : g.ix) },
 	c1: segT('Custom 1', 'c1'),
 	c2: segT('Custom 2', 'c2'),
@@ -917,7 +962,8 @@ function bindUi() {
 	gId('btnCenter').onclick = springHome;
 	gId('btnPower').onclick = () => { ui.on = !ui.on; send({ on: ui.on }); syncUi(); };
 
-	[['fA', 'a', v => ({ seg: { sx: v } })], ['fB', 'b', v => ({ seg: { ix: v } })], ['fBri', 'bri', v => ({ bri: v })]].forEach(([id, k, msg]) => {
+	// Macro A is the graph's macro while a graph plays, otherwise speed as tempo
+	[['fA', 'a', v => c => isGraph(c) ? { seg: { sx: v } } : tempoMsg(v)], ['fB', 'b', v => ({ seg: { ix: v } })], ['fBri', 'bri', v => ({ bri: v })]].forEach(([id, k, msg]) => {
 		const f = gId(id);
 		f.addEventListener('pointerdown', () => grabbing[k] = true);
 		const rel = () => grabbing[k] = false;

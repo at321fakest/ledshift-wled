@@ -310,6 +310,7 @@ static bool deserializeSegment(JsonObject elem, byte it, byte presetId = 0)
   seg.check3 = getBoolVal(elem["o3"], seg.check3);
 
   getVal(elem["bm"], seg.blendMode);
+  getVal(elem["tm"], seg.tempo); // LEDshift tempo, see Segment::effectClock()
 
   JsonArray iarr = elem[F("i")]; //set individual LEDs
   if (!iarr.isNull()) {
@@ -643,6 +644,7 @@ static void serializeSegment(JsonObject& root, const Segment& seg, byte id, bool
   root["si"]  = seg.soundSim;
   root["m12"] = seg.map1D2D;
   root["bm"]  = seg.blendMode;
+  root["tm"]  = seg.tempo;     // LEDshift tempo
 }
 
 void serializeState(JsonObject root, bool forPreset, bool includeBri, bool segmentBounds, bool selectedSegmentsOnly)

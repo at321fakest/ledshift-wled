@@ -399,6 +399,24 @@
 		return [a, b];
 	}
 
+	/*
+		Cuts LEDs a..b (wire order, both included) out of strip f, for making a section of it a
+		group. Returns { before, mid, after }: up to three strips with the same wiring, before and
+		after null when the section reaches an end. Copies have no id; null for grids.
+	*/
+	function sectionStrip(f, a, b) {
+		const n = fixtureCount(f);
+		if (f.type === 'grid' || !n) return null;
+		if (a > b) { const t = a; a = b; b = t; }
+		a = Math.max(0, a | 0); b = Math.min(n - 1, b | 0);
+		let before = null, rest = null;
+		if (a > 0) [before, rest] = splitStrip(f, a);
+		else { rest = JSON.parse(JSON.stringify(f)); delete rest.id; }
+		let mid = rest, after = null;
+		if (b - a + 1 < fixtureCount(rest)) [mid, after] = splitStrip(rest, b - a + 1);
+		return { before, mid, after };
+	}
+
 	// centre of a fixture's outline
 	function fixtureCenter(f) {
 		if (f.type === 'grid') return [f.origin[0] + f.size[0] / 2, f.origin[1] + f.size[1] / 2];
@@ -476,7 +494,7 @@
 	return {
 		VERSION, MAX_DIM, MAX_CELLS,
 		newMap, samplePolyline, polyLength, fixtureCount, fixtureLeds, fixtureSpacing,
-		physIndex, controllerLength, validate, compile, ledmapToJson, groupsToJson,
+		physIndex, controllerLength, validate, compile, ledmapToJson, groupsToJson, sectionStrip,
 		cutPolyline, splitStrip, transformFixture, insertPoint, fixtureCenter
 	};
 });

@@ -99,6 +99,10 @@ A group is a section of LEDs controlled as one. Fixtures carry their group (`f.g
 an id from `groups: [{id, name}]` in the map source), so split a strip to put its pieces
 in different groups; split pieces and duplicates keep the group.
 
+The **Section** tool (E) does this by touch: tap the first and the last LED of a run on a
+strip, then name a new group or pick an existing one. The strip is cut into up to three
+strips with the same wiring (`LSMap.sectionStrip()`), and the middle one goes in the group.
+
 `LSMap.compile()` turns groups into WLED segments per controller (`segs`):
 
 - each group with LEDs on the controller gets the rectangle of grid cells its LEDs sit in,

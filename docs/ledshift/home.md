@@ -7,10 +7,11 @@ Open `http://<controller>/ls` on a phone. WLED's own UI stays at `/`.
 | Tab | What it does | API used |
 |---|---|---|
 | Lights | one card per controller: on/off, brightness, layer count; the header switch turns all on or off | `/json/si`, `POST /json/state` |
-| Layers | the selected controller's segments: on, effect, palette, opacity, speed, intensity | `seg[]` in `/json/state` |
+| Layers | the selected controller's segments: on, effect (from the effect gallery), palette, opacity, speed, intensity | `seg[]` in `/json/state` |
 | Colors | the three colour slots of a layer (picker, white channel, swatches) and the palette, with gradients from `/json/palx` | `seg.col`, `seg.pal` |
 | Schedule | WLED timers: time, sunrise or sunset ± minutes, weekdays, preset | `timers.ins` in `/json/cfg` |
 | Play | opens `/perform` | |
+| ⚙ (header) | settings: controller names, theme, accent, preview style, effect previews | `id.name` in `/json/cfg`, `/lsui.json`, `/lsfx.bin` |
 
 Controllers are the ones in the map, or the list set in the perform screen. Tap a
 controller's name to edit its layers.
@@ -21,6 +22,38 @@ brightness of the brightest, and glows more the brighter it is. With a map the d
 where the map puts them. On the other tabs the selected controller's preview stays under
 the header, with its presets as chips: tap one to play it (`{"ps":<id>}`) and watch it on
 the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perform board.
+
+## Groups
+
+When the selected controller has more than one segment (map groups are named segments), chips
+under the preview choose what the controls drive: All, or one group. Choosing a group selects
+its segments (`{"seg":[{"id":0,"sel":false},{"id":1,"sel":true}]}`); WLED sends JSON
+commands without a segment id to the selected segments only (`deserializeState` in json.cpp),
+so the perform screen and the board follow the same choice. With a group chosen, Layers shows
+only its segments and a preset chip copies the preset's look (effect, palette, colours, effect
+settings of its first segment) onto the group instead of loading the whole preset.
+
+## Effect gallery
+
+The effect of a layer opens a full-screen gallery instead of a list. Each effect plays as a
+small dot strip; search and the 1D / 2D / Audio / favourites filters narrow the list (categories
+come from `/json/fxdata`). A tap cues an effect: the big strip plays it while the lights keep the
+live effect, and **Go live** sends `{"seg":{"id":n,"fx":i,"fxdef":true}}` (the effect's own
+defaults, as in the preview). On the live effect the big strip shows the real lights.
+
+The thumbnails are recordings: Settings › Effect previews plays every effect on a controller for
+about two seconds, samples the live LED stream into 32 dots × 20 frames (80 ms apart), brightens
+each recording to full scale and uploads `/lsfx.bin` to every online controller. The controller's
+state from before is put back afterwards. Effects are found by name. Recordings use default
+colours and palette 0, so the real effect can look different with other colours, and 2D effects
+only show on a 2D layout. Code: `wled00/data/lsmap/lsfx.js`.
+
+## Settings
+
+Theme (Graphite, Black, Slate, Ember), accent colour, pixel style, glow and live previews on/off
+apply to every LEDshift page (`wled00/data/lsmap/lsui.js`). They are kept in the browser and in
+`/lsui.json` on the home controller, so a reinstalled app gets them back. Renaming a controller
+writes `{"id":{"name":...}}` to `/json/cfg` (WLED's server description).
 
 Changes are merged and sent one request at a time per controller, at most every 60 ms.
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
