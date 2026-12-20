@@ -195,6 +195,11 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 
 	// ---------- groups ----------
 	const segName = g => g.n || ('Layer ' + (g.id + 1));
+	// A held Flash or Blackout in Perform is a temporary segment with this name over the LEDs it
+	// lights; the UIs leave it out of their lists (noTemp on each state they receive).
+	const TEMP = 'ls-hold';
+	const isTemp = g => !!g && g.n === TEMP;
+	function noTemp(s) { if (s && Array.isArray(s.seg)) s.seg = s.seg.filter(g => !isTemp(g)); return s; }
 	// group names of a controller's segments; empty when it has only one segment
 	function groupsOf(segs) {
 		const names = [...new Set((segs || []).filter(g => g.stop > g.start).map(segName))];
@@ -247,6 +252,6 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	}
 
 	apply();
-	root.LSUI = { MASK_BLENDS, MASK_WHITE, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

@@ -52,13 +52,38 @@ back the default board.
 |---|---|
 | Slider, knob | what it controls (brightness, speed, intensity, custom 1–3, colour hue, palette, effect, or "graph X/Y, else speed/intensity" like the pad) and the range it sends, which can be reversed (from 255 to 0) |
 | XY pad | one target for X and one for Y; the range applies to both |
-| Button | power, play preset, play graph, next preset, next/previous/random effect, next palette, flash or blackout while held, or set any target to a value (optionally only while held) |
+| Button | power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a chosen colour) or blackout while held, or set any target to a value (optionally only while held) |
 | Live preview | which controller it shows |
 
-Each widget sends to all controllers or to one. A slider is vertical when it is taller
-than wide; knobs turn by dragging up or right. Next effect and next palette use WLED's
-`"~"` increment, next preset cycles `"ps":"<first>~<last>~"` over the saved presets, and
-the held buttons send `"tt":0` so they cut without a transition.
+A slider is vertical when it is taller than wide; knobs turn by dragging up or right. Next
+effect and next palette use WLED's `"~"` increment, and next preset cycles
+`"ps":"<first>~<last>~"` over the saved presets.
+
+### Acts on
+
+**Acts on** picks what a widget changes:
+
+- **Everything**: every controller, or the group chosen in the chips at the top.
+- **Whole controller**: one controller.
+- **A section**: one segment of one controller, or (under "All controllers") every segment with
+  that name on any controller. Power, brightness and the other targets then change only that
+  segment. Presets always change the whole controller.
+- **A map fixture**: fixtures from the map that have no segment yet. Choosing one makes a segment
+  over its LEDs, named after it, with the look of the segment it sits in. This works on
+  controllers without a 2D layout, where a fixture is a run of LEDs on the wire.
+- **New section…**: a name, the first LED and the LED count, for a run the map does not
+  describe yet (for example each ring of a ring lamp).
+
+A section is found again by its name (or, unnamed, by its LEDs), so the widget keeps working when
+other segments are added or removed. Once a controller has sections, they also show as group chips.
+
+### Flash and blackout
+
+A held Flash or Blackout puts a temporary segment (named `ls-hold`) in solid colour over the LEDs it
+acts on, above every other segment, and deletes it on release (after at least 120 ms, so a tap
+still shows). The look underneath keeps running and is unchanged afterwards. The command carries
+`"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
+lists, and the deleted segment's slot is reused by the next hold.
 
 The board is saved as `/lsboard.json` on the controller serving the page when editing ends,
 so every phone sees the same board; it is also kept in the browser, which is the only copy

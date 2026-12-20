@@ -245,7 +245,12 @@ function connect(host) {
 	ws.onmessage = e => {
 		let d; try { d = JSON.parse(e.data); } catch (err) { return; }
 		if (d.info) c.info = d.info;
-		if (d.state && d.state.seg) { c.segs = d.state.seg; updGroups(); }
+		if (d.state && d.state.seg) {
+			c.top = d.state.seg.reduce((m, g) => Math.max(m, g.id), 0);
+			c.segs = LSUI.noTemp(d.state).seg;
+			updGroups();
+			if (host !== hosts[0] && board && !editing) boardSync();
+		}
 		if (d.state) {
 			const seg = (d.state.seg || []).find(g => g.id === d.state.mainseg) || (d.state.seg || [])[0];
 			c.segFx = seg ? seg.fx : -1;
@@ -256,11 +261,14 @@ function connect(host) {
 	return c;
 }
 
-function send(obj, only) {
+function send(obj, only, part) {
 	for (const h of (only ? [only] : hosts)) {
 		const c = conns[h];
 		if (!c) continue;
-		c.pending = merge(c.pending || {}, scoped(JSON.parse(JSON.stringify(typeof obj === 'function' ? obj(c) : obj))));
+		const m = JSON.parse(JSON.stringify(typeof obj === 'function' ? obj(c) : obj));
+		const out = part ? toPart(c, m, part) : scoped(m);
+		if (!Object.keys(out).length) continue;
+		c.pending = mergeMsg(c, c.pending || {}, out);
 		flush(c);
 	}
 }
@@ -299,8 +307,7 @@ function scoped(m) {
 function maskSafe(c, msg) {
 	const segs = c.segs || [];
 	if (!msg.seg || Array.isArray(msg.seg) || msg.seg.id != null || !segs.some(g => LSUI.isMask(g, segs))) return msg;
-	const sel = segs.filter(g => g.sel && g.stop > g.start && !LSUI.isMask(g, segs)), to = sel.length ? sel : segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs));
-	msg.seg = to.map(g => Object.assign({ id: g.id }, msg.seg));
+	msg.seg = selIds(c).map(id => Object.assign({ id }, msg.seg));
 	return msg;
 }
 function flush(c) {
@@ -518,22 +525,175 @@ const TARGETS = {
 };
 // what a button does on press (down) and release (up)
 const ACTIONS = {
-	power: { n: 'Power on / off', down: w => { ui.on = !ui.on; send({ on: ui.on }, w.host); syncUi(); } },
+	power: { n: 'Power on / off', down: w => {
+		if (w.part) { const g = partSegs(conns[w.host || hosts[0]], w.part)[0]; sendW(w, { on: !(g && g.on) }); return; }
+		ui.on = !ui.on; send({ on: ui.on }, w.host); syncUi();
+	} },
 	preset: { n: 'Play preset', val: 'Preset #', down: w => send({ on: true, ps: +w.value || 1 }, w.host) },
-	graph: { n: 'Play graph', val: 'Graph slot', down: w => send(c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0 } }, w.host) },
+	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0 } }) },
 	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: `${psIds[0]}~${psIds[psIds.length - 1]}~` }, w.host) : toast('No presets saved', true) },
-	nextfx: { n: 'Next effect', down: w => send({ seg: { fx: '~' } }, w.host) },
-	prevfx: { n: 'Previous effect', down: w => send({ seg: { fx: '~-' } }, w.host) },
-	randfx: { n: 'Random effect', down: w => send({ seg: { fx: 'r' } }, w.host) },
-	nextpal: { n: 'Next palette', down: w => send({ seg: { pal: '~' } }, w.host) },
-	flash: { n: 'Flash (hold)', down: w => send({ on: true, bri: 255, tt: 0 }, w.host), up: w => send({ on: ui.on, bri: ui.bri, tt: 0 }, w.host) },
-	blackout: { n: 'Blackout (hold)', down: w => send({ on: false, tt: 0 }, w.host), up: w => send({ on: ui.on, tt: 0 }, w.host) },
+	nextfx: { n: 'Next effect', down: w => sendW(w, { seg: { fx: '~' } }) },
+	prevfx: { n: 'Previous effect', down: w => sendW(w, { seg: { fx: '~-' } }) },
+	randfx: { n: 'Random effect', down: w => sendW(w, { seg: { fx: 'r' } }) },
+	nextpal: { n: 'Next palette', down: w => sendW(w, { seg: { pal: '~' } }) },
+	flash: { n: 'Flash (hold)', color: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
+	blackout: { n: 'Blackout (hold)', down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	set: { n: 'Set a value', val: 'Value', down: w => {
-		const t = TARGETS[w.target] || TARGETS.bri, s = lastState, c = conns[hosts[0]];
-		wPrev[w.id] = s ? t.read(s, mainSeg(s), c) : null;
-		send(cc => t.msg(+w.value || 0, cc), w.host);
-	}, up: w => { if (w.momentary && wPrev[w.id] != null) { const t = TARGETS[w.target] || TARGETS.bri; send(cc => t.msg(wPrev[w.id], cc), w.host); } } }
+		const t = TARGETS[w.target] || TARGETS.bri;
+		wPrev[w.id] = readFor(w, t);
+		sendW(w, cc => t.msg(+w.value || 0, cc));
+	}, up: w => { if (w.momentary && wPrev[w.id] != null) { const t = TARGETS[w.target] || TARGETS.bri; sendW(w, cc => t.msg(wPrev[w.id], cc)); } } }
 };
+// ---------- parts: a widget can act on one segment or fixture ----------
+/*
+	w.part is either { n } (the segments of that name, on every controller the widget sends to) or
+	{ start, stop, startY, stopY } (one unnamed segment, found by its LEDs, on w.host). Segment ids
+	move when segments are added or removed, so a part is found again by name or LEDs each time.
+*/
+const partOk = (c, g) => g.stop > g.start && !LSUI.isMask(g, c.segs);
+function partSegs(c, part) {
+	if (!c || !c.segs || !part) return [];
+	return c.segs.filter(g => partOk(c, g) && (part.n != null ? LSUI.segName(g) === part.n
+		: g.start === part.start && g.stop === part.stop && (g.startY || 0) === (part.startY || 0)));
+}
+const partName = p => p.n != null ? p.n : `LEDs ${p.start + 1}–${p.stop}`;
+// a command for the whole controller turned into one for the part's segments; {} where it has none.
+// Presets always change the whole controller.
+function toPart(c, m, part) {
+	if (m.ps != null) return m;
+	const ids = partSegs(c, part).map(g => g.id);
+	if (!ids.length) return {};
+	const seg = m.seg && !Array.isArray(m.seg) ? m.seg : {};
+	if (m.on !== undefined) { seg.on = m.on; delete m.on; }
+	if (m.bri !== undefined) { seg.bri = m.bri; delete m.bri; }
+	m.seg = ids.map(id => Object.assign({ id }, seg));
+	return m;
+}
+// ids an id-less segment command reaches: the selected layers, or every layer when none is selected
+function selIds(c) {
+	const segs = c.segs || [], ok = segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs)), sel = ok.filter(g => g.sel);
+	return (sel.length ? sel : ok).map(g => g.id);
+}
+// merges a queued message with a new one; segment lists merge by id, and an id-less segment command
+// meeting a list becomes a list for the selected layers
+function mergeMsg(c, a, b) {
+	if (!a.seg || !b.seg || (!Array.isArray(a.seg) && !Array.isArray(b.seg))) return merge(a, b);
+	const arr = x => Array.isArray(x) ? x : selIds(c).map(id => Object.assign({ id }, x));
+	const out = arr(a.seg).map(o => Object.assign({}, o));
+	arr(b.seg).forEach(o => { const t = out.find(q => q.id === o.id); if (t) merge(t, o); else out.push(Object.assign({}, o)); });
+	const rest = Object.assign({}, b); delete rest.seg;
+	merge(a, rest);
+	a.seg = out;
+	return a;
+}
+function sendW(w, obj) { send(obj, w.host, w.part); }
+// the next free segment id on a controller: above every segment it reported and every hold sent since
+function nextId(c) { return Math.max(c.top == null ? 0 : c.top, ...(c.held || [])) + 1; }
+
+/*
+	Flash and Blackout put a temporary segment (LSUI.TEMP) over the LEDs they act on: it is drawn
+	over everything below, so the look underneath keeps running unchanged, and it is deleted on
+	release. A deleted segment's slot is reused by the next one, so holds do not use up segments.
+*/
+const HOLD_MIN = 120; // ms a hold stays at least, so a quick tap still shows
+const holds = {};
+function holdRects(c, w) {
+	let r = w.part ? partSegs(c, w.part) : grp ? (c.segs || []).filter(g => g.sel && partOk(c, g)) : [];
+	if (!r.length && !w.part) {
+		const L = c.info && c.info.leds, m = L && L.matrix;
+		if (L && L.count) r = [m ? { start: 0, stop: m.w, startY: 0, stopY: m.h } : { start: 0, stop: L.count }];
+	}
+	return r.filter((g, i) => r.findIndex(q => LSUI.sameLeds(q, g)) === i);
+}
+function holdDown(w, rgb) {
+	holdUp(w, true);
+	const h = { at: Date.now(), list: [] };
+	(w.host ? [w.host] : hosts).forEach(host => {
+		const c = conns[host];
+		if (!c || !c.info) return;
+		const max = (c.info.leds && c.info.leds.maxseg) || 32, ids = [];
+		let id = nextId(c);
+		const seg = holdRects(c, w).filter(() => id < max).map(r => {
+			ids.push(id);
+			return { id: id++, n: LSUI.TEMP, start: r.start, stop: r.stop, startY: r.startY || 0, stopY: r.stopY || 1, fx: 0, col: [rgb, [0, 0, 0], [0, 0, 0]], bri: 255, on: true,
+				sel: false, bm: 0, rev: false, mi: false, rY: false, mY: false, tp: false, grp: 1, spc: 0, of: 0, frz: false };
+		});
+		if (!seg.length) return;
+		c.held = (c.held || []).concat(ids);
+		h.list.push([host, ids]);
+		send({ tt: 0, seg }, host);
+	});
+	holds[w.id] = h;
+}
+function holdUp(w, now) {
+	const h = holds[w.id];
+	if (!h) return;
+	const go = () => {
+		if (holds[w.id] !== h) return;
+		delete holds[w.id];
+		h.list.forEach(([host, ids]) => {
+			const c = conns[host];
+			if (c) c.held = (c.held || []).filter(i => !ids.includes(i));
+			send({ tt: 0, seg: ids.map(id => ({ id, stop: 0 })) }, host);
+		});
+	};
+	const wait = HOLD_MIN - (Date.now() - h.at);
+	if (now || wait <= 0) go(); else setTimeout(go, wait);
+}
+const hexRgb = s => /^#[0-9a-f]{6}$/i.test(s || '') ? [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) : [255, 255, 255];
+
+// a widget's value read back: from its part's first segment, else from the first controller's state
+function readFor(w, t) {
+	if (w.part) {
+		const c = conns[w.host || hosts[0]], g = partSegs(c, w.part)[0];
+		return g ? (t === TARGETS.bri ? g.bri : t.read(lastState || {}, g, c)) : null;
+	}
+	return lastState ? t.read(lastState, mainSeg(lastState), conns[hosts[0]]) : null;
+}
+
+/*
+	Fixtures from the map, for a widget to act on. On a controller without a 2D layout a fixture is
+	a run of LEDs on the wire (output start + offset); choosing one that has no segment yet makes
+	one, named after the fixture, with the look of the segment it sits in.
+*/
+let lsmap = null;
+async function loadMap() {
+	let dev = null, local = null;
+	if (homeHost) { try { dev = await fetchJson(homeHost, '/lsmap.json'); } catch (e) {} }
+	try { local = JSON.parse(localStorage.getItem('lsmap')); } catch (e) {}
+	lsmap = [dev, local].filter(m => m && Array.isArray(m.fixtures)).sort((a, b) => (b.saved || 0) - (a.saved || 0))[0] || null;
+}
+const fixName = f => { const s = String(f.name || 'Fixture').split(' · ').pop().trim(); return (s.charAt(0).toUpperCase() + s.slice(1)).slice(0, 32); };
+function mapFixtures() {
+	if (!lsmap) return [];
+	const out = [];
+	lsmap.fixtures.forEach(f => {
+		const mc = (lsmap.controllers || []).find(k => k.id === f.ctrl), c = mc && conns[mc.host];
+		if (!c || !c.info || !c.info.leds || c.info.leds.matrix) return;
+		const start = LSMap.physIndex(lsmap, f, 0), n = LSMap.fixtureCount(f);
+		if (start >= 0 && n > 0) out.push({ host: mc.host, name: fixName(f), start, stop: Math.min(start + n, c.info.leds.count) });
+	});
+	return out.filter(x => x.stop > x.start);
+}
+const LOOK_KEYS = ['on', 'bri', 'fx', 'sx', 'ix', 'pal', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'col', 'tm', 'sel'];
+// makes a segment named name over LEDs start..stop of host; returns the part, or null
+function makeSection(host, name, start, stop) {
+	const c = conns[host];
+	if (!c || !c.segs || !c.info || !c.info.leds) { toast('Not connected to ' + host, true); return null; }
+	name = String(name || '').trim().slice(0, 32);
+	start = clamp(Math.round(start), 0, c.info.leds.count - 1); stop = clamp(Math.round(stop), start + 1, c.info.leds.count);
+	if (!name) { toast('Give the section a name', true); return null; }
+	if (c.segs.some(g => LSUI.segName(g) === name)) return { n: name };
+	if (nextId(c) >= (c.info.leds.maxseg || 32)) { toast('No free segments on ' + host, true); return null; }
+	const base = c.segs.find(g => partOk(c, g) && g.start <= start && g.stop >= stop) || c.segs.find(g => partOk(c, g)) || {};
+	const seg = { id: nextId(c), n: name, start, stop, bm: 0, rev: false, mi: false, grp: 1, spc: 0, of: 0, frz: false };
+	LOOK_KEYS.forEach(k => { if (base[k] !== undefined) seg[k] = base[k]; });
+	c.held = (c.held || []).concat(seg.id); // keeps the id taken until the controller reports it
+	setTimeout(() => { c.held = (c.held || []).filter(i => i !== seg.id); }, 3000);
+	send({ seg: [seg] }, host);
+	toast(`Made section ${name} (LEDs ${start + 1}–${stop})`);
+	return { n: name };
+}
 const TYPES = { button: 'Button', slider: 'Slider', knob: 'Knob', pad: 'XY pad', preview: 'Live preview' };
 
 function defaultBoard() {
@@ -629,15 +789,13 @@ function wEl(w) { return gId('boardIn').querySelector(`[data-id="${CSS.escape(w.
 // read the widgets' values back from the first controller's state
 function boardSync() {
 	if (!board) return;
-	const s = lastState, g = mainSeg(s), c = conns[hosts[0]];
 	board.widgets.forEach(w => {
-		if (s && !wGrab[w.id]) {
+		if (!wGrab[w.id]) {
 			if (w.type === 'slider' || w.type === 'knob') {
-				const t = TARGETS[w.target] || TARGETS.bri, v = t.read(s, g, c);
+				const v = readFor(w, TARGETS[w.target] || TARGETS.bri);
 				if (v != null) wv[w.id] = toNorm(w, w.target, v);
 			} else if (w.type === 'pad') {
-				const tx = TARGETS[w.tx] || TARGETS.autox, ty = TARGETS[w.ty] || TARGETS.autoy;
-				const vx = tx.read(s, g, c), vy = ty.read(s, g, c);
+				const vx = readFor(w, TARGETS[w.tx] || TARGETS.autox), vy = readFor(w, TARGETS[w.ty] || TARGETS.autoy);
 				wv[w.id] = { x: vx != null ? toNorm(w, w.tx, vx) : .5, y: vy != null ? toNorm(w, w.ty, vy) : .5 };
 			}
 		}
@@ -732,8 +890,8 @@ function setW(w, n) {
 	if (n === wv[w.id]) return;
 	wv[w.id] = n;
 	const t = TARGETS[w.target] || TARGETS.bri, v = toVal(w, w.target, n);
-	send(c => t.msg(v, c), w.host);
-	if (w.target === 'bri') ui.bri = v;
+	sendW(w, c => t.msg(v, c));
+	if (w.target === 'bri' && !w.part) ui.bri = v;
 	drawW(w);
 }
 function setPadW(w, nx, ny) {
@@ -741,7 +899,7 @@ function setPadW(w, nx, ny) {
 	wv[w.id] = p;
 	const tx = TARGETS[w.tx] || TARGETS.autox, ty = TARGETS[w.ty] || TARGETS.autoy;
 	const vx = toVal(w, w.tx, p.x), vy = toVal(w, w.ty, p.y);
-	send(c => merge(tx.msg(vx, c), ty.msg(vy, c)), w.host);
+	sendW(w, c => merge(tx.msg(vx, c), ty.msg(vy, c)));
 	drawW(w);
 }
 
@@ -786,6 +944,66 @@ function addWidget() {
 	openWidget(w);
 }
 
+const hostLabel = h => (conns[h] && conns[h].info && conns[h].info.name ? conns[h].info.name + ' · ' : '') + h;
+/*
+	"Acts on" in a widget's settings: everything, one controller, a named section on every
+	controller that has it, one segment, a map fixture (made into a section when chosen), or a new
+	section typed in as a run of LEDs.
+*/
+function actsOn(w, row, changed) {
+	const s = document.createElement('select'), opt = (p, v, t) => { const o = new Option(t, v); p.appendChild(o); return o; };
+	const key = w.part ? (w.part.n != null && !w.host ? 'n\t' + w.part.n : 's\t' + (w.host || '') + '\t' + JSON.stringify(w.part)) : w.host ? 'h\t' + w.host : '';
+	opt(s, '', grp ? `Everything (group ${grp})` : 'Everything');
+	const names = [];
+	if (hosts.length > 1) hosts.forEach(h => { const c = conns[h]; (c && c.segs || []).forEach(g => { if (partOk(c, g) && g.n && !names.includes(g.n)) names.push(g.n); }); });
+	if (names.length) { const og = document.createElement('optgroup'); og.label = 'All controllers'; names.forEach(n => opt(og, 'n\t' + n, n)); s.appendChild(og); }
+	const fixes = mapFixtures();
+	hosts.forEach(h => {
+		const c = conns[h], og = document.createElement('optgroup');
+		og.label = hostLabel(h);
+		opt(og, 'h\t' + h, 'Whole controller');
+		const segs = c && c.segs ? c.segs.filter(g => partOk(c, g)) : [];
+		segs.forEach(g => {
+			const p = g.n ? { n: g.n } : { start: g.start, stop: g.stop, startY: g.startY || 0, stopY: g.stopY || 1 };
+			const v = 's\t' + h + '\t' + JSON.stringify(p);
+			if (![...og.querySelectorAll('option')].some(o => o.value === v)) opt(og, v, `${LSUI.segName(g)} · LEDs ${g.start + 1}–${g.stop}`);
+		});
+		fixes.filter(x => x.host === h && !segs.some(g => LSUI.segName(g) === x.name)).forEach((x, i) => opt(og, 'f\t' + fixes.indexOf(x), `${x.name} (map fixture, makes a section)`));
+		if (c && c.info && c.info.leds && !c.info.leds.matrix) opt(og, 'new\t' + h, 'New section…');
+		s.appendChild(og);
+	});
+	if (![...s.options].some(o => o.value === key)) opt(s, key, (w.part ? partName(w.part) : w.host) + ' (not found now)');
+	s.value = key;
+	s.onchange = () => {
+		const [k, a, b] = s.value.split('\t');
+		if (k === 'new') { newSection(w, a, row, changed); return; }
+		if (k === 'f') { const x = fixes[+a], p = makeSection(x.host, x.name, x.start, x.stop); if (p) { w.host = x.host; w.part = p; } }
+		else if (k === 'n') { w.host = undefined; w.part = { n: a }; }
+		else if (k === 's') { w.host = a; w.part = JSON.parse(b); }
+		else if (k === 'h') { w.host = a; w.part = undefined; }
+		else { w.host = undefined; w.part = undefined; }
+		changed();
+	};
+	row('Acts on', s);
+	const a = w.type === 'button' && ACTIONS[w.action];
+	if (w.part && a && /^(preset|nextps)$/.test(w.action)) row('', Object.assign(document.createElement('small'), { textContent: 'Presets always change the whole controller.' }));
+}
+// a small form under "Acts on" for a new section: name, first LED, LED count
+function newSection(w, host, row, changed) {
+	const c = conns[host], n = c && c.info && c.info.leds ? c.info.leds.count : 0;
+	const mk = (ph, type, v) => { const i = document.createElement('input'); i.type = type; i.placeholder = ph; if (v != null) i.value = v; return i; };
+	const name = mk('Name, e.g. Outer ring', 'text'), from = mk('First LED', 'number', 1), cnt = mk('LEDs', 'number', n);
+	row('Section', name);
+	row('LEDs', [from, cnt], 'frow2');
+	const b = document.createElement('button'); b.textContent = 'Make section'; b.className = 'on';
+	b.onclick = e => {
+		e.preventDefault();
+		const st = Math.max(1, +from.value || 1) - 1, p = makeSection(host, name.value, st, st + Math.max(1, +cnt.value || 1));
+		if (p) { w.host = host; w.part = p; changed(); }
+	};
+	row('', b);
+	name.focus();
+}
 // the widget's settings: type, label, what it drives and its range, which controllers
 function openWidget(w) {
 	const f = gId('wform');
@@ -834,14 +1052,17 @@ function openWidget(w) {
 		const a = ACTIONS[w.action] || ACTIONS.power;
 		if (w.action === 'set') row('Controls', sel(tOpts, w.target || 'bri', v => w.target = v));
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
+		if (a.color) row('Colour', inp(w.color || '#ffffff', v => w.color = v, 'color'));
 		if (w.action === 'set') {
 			const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!w.momentary;
 			cb.onchange = () => { w.momentary = cb.checked; changed(true); };
 			row('Only while held', cb);
 		}
 	}
-	const hOpts = { '': w.type === 'preview' ? 'First controller' : 'All controllers' }; hosts.forEach(h => hOpts[h] = (conns[h] && conns[h].info && conns[h].info.name ? conns[h].info.name + ' · ' : '') + h);
-	row(w.type === 'preview' ? 'Shows' : 'Sends to', sel(hOpts, w.host || '', v => w.host = v || undefined));
+	if (w.type === 'preview') {
+		const hOpts = { '': 'First controller' }; hosts.forEach(h => hOpts[h] = hostLabel(h));
+		row('Shows', sel(hOpts, w.host || '', v => w.host = v || undefined));
+	} else actsOn(w, row, changed);
 	const p = document.createElement('p'); p.textContent = 'Drag a widget to move it, drag its corner to resize it.'; f.appendChild(p);
 	const btns = document.createElement('div'); btns.className = 'row';
 	const mk = (t, fn, cls) => { const b = document.createElement('button'); b.textContent = t; if (cls) b.className = cls; b.onclick = fn; btns.appendChild(b); };
@@ -949,8 +1170,9 @@ async function init() {
 	bindBoard();
 	drawPad();
 	if (hosts[0]) loadPalettes(hosts[0]);
+	loadMap();
 	loadBoard().then(() => setView(localStorage.getItem('lsperform-view') === 'board' ? 'board' : 'pad'));
-	if (hosts[0]) fetchJson(hosts[0], '/json/state').then(applyState).catch(() => {});
+	if (hosts[0]) fetchJson(hosts[0], '/json/state').then(s => applyState(LSUI.noTemp(s))).catch(() => {});
 	loadScenes();
 	if (!hosts.length) toast('No controllers: add them in ⋯', true);
 }

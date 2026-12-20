@@ -326,14 +326,14 @@ function pump(c) {
 
 // ---------- data ----------
 function applyState(c, s) {
-	c.state = s;
+	c.state = LSUI.noTemp(s);
 	if (tab === 'tLights') updLights();
 }
 async function refresh(host) {
 	const c = ctl[host];
 	try {
 		const d = await fetchJson(host, '/json/si');
-		c.ok = true; c.state = d.state; c.info = d.info;
+		c.ok = true; c.state = LSUI.noTemp(d.state); c.info = d.info;
 	} catch (e) { c.ok = false; }
 }
 async function loadLists(host) {
@@ -550,7 +550,7 @@ function applyPreset(id) {
 	if (c.state) c.state.ps = id;
 	updPresets();
 	postJson(cur, '/json/state', { ps: id, v: true })
-		.then(s => { c.ok = true; if (s && s.seg) { c.state = s; updPresets(); if (tab === 'tLayers') updLayers(); } })
+		.then(s => { c.ok = true; if (s && s.seg) { c.state = LSUI.noTemp(s); updPresets(); if (tab === 'tLayers') updLayers(); } })
 		.catch(() => toast('Could not reach the controller', true));
 }
 
@@ -625,7 +625,7 @@ async function segChange(segs) {
 	const c = ctl[cur];
 	try {
 		const s = await postJson(cur, '/json/state', { seg: segs, v: true });
-		if (s && s.seg) { c.state = s; updLayers(); updGroups(); }
+		if (s && s.seg) { c.state = LSUI.noTemp(s); updLayers(); updGroups(); }
 	} catch (e) { toast('Could not reach the controller', true); }
 }
 function addMask(g) {
