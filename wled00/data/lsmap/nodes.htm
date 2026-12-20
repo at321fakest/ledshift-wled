@@ -86,6 +86,13 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .node .pt .lb { position: absolute; top: 6px; line-height: 10px; transform: translateX(-50%); max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
 .node .pt.bot .lb { top: auto; bottom: 6px; }
 .node.v canvas.pv { margin: 4px auto; }
+.palpick { display: grid; grid-template-columns: 1fr 64px 14px; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; }
+.palpick span, .pallist span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.palpick i, .pallist i { height: 10px; border-radius: 5px; }
+.pallist { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.pallist button { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 8px; text-align: left; padding: 8px; min-height: 40px; }
+.pallist button.on { border-color: var(--acc); }
+.pallist small { color: var(--mut); font-size: 10px; }
 #addBtn, #sideBar { display: none; }
 #side { width: 300px; flex-shrink: 0; border-left: 1px solid var(--line); background: var(--bar); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 #prev { width: 100%; aspect-ratio: 4 / 3; background: #000; border: 1px solid var(--line); display: block; }
@@ -278,6 +285,7 @@ async function init() {
 	sel.onchange = () => openSlot(+sel.value);
 	buildLibrary();
 	bindUi();
+	loadPals();
 	await openSlot(1);
 	requestAnimationFrame(frame);
 }
@@ -351,7 +359,7 @@ function recompile() {
 		if (!t || n.pv === false) return;
 		const ports = t.out.length ? (t.out[0] === 'x' && t.out[1] === 'y' ? ['x', 'y'] : [t.out[0]]) : [null];
 		const progs = ports.map(p => LSGraph.compile(G, { id: n.id, port: p }));
-		if (progs.every(p => !p.errors.length && !LSGraph.verify(p.code))) probes[n.id] = progs.map(p => p.code);
+		if (progs.every(p => !p.errors.length && !LSGraph.verify(p.code))) { probes[n.id] = progs.map(p => p.code); probes[n.id].pal = progs[0].pal; }
 	});
 	pvLast = 0; fbField = null;
 	const ms = compiled.ops * Math.max(leds.length, 1) * 0.125e-3; // ~0.125 µs per op on a 240 MHz ESP32
@@ -518,6 +526,7 @@ function renderProps() {
 	}
 	const t = LSGraph.TYPES[n.type];
 	h += `<b>${esc(t.label)}</b>${t.help ? `<p class="mut" style="margin:0">${esc(t.help)}</p>` : ''}`;
+	if (n.type === 'palette') h += palPicker(n);
 	Object.entries(t.select || {}).forEach(([name, opts]) => {
 		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : 0;
 		h += `<div class="pr">${name}<select data-param="${name}" style="grid-column:span 2">${opts.map((o, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
@@ -538,6 +547,64 @@ function renderProps() {
 	});
 	h += `<button class="ghost" id="btnDelNode" style="align-self:flex-start;padding:0">Delete node</button>`;
 	p.innerHTML = h;
+}
+
+// ---------- gradients for the Palette node ----------
+/*
+	The first controller's palettes: names from /json/palettes (custom ones, IDs 200, 199, ...,
+	from /lspalnames.json) and colour stops from /json/palx. Only real gradients (stops) can be a
+	Palette node's fixed choice; palettes 1-5 are made from the segment's colours.
+*/
+let pals = [], palOpen = false;
+const palStops = {}, palFns = {};
+async function loadPals() {
+	const h = hosts[0];
+	if (!h) return;
+	try {
+		const names = await fetchJson(h, '/json/palettes'), info = await fetchJson(h, '/json/info');
+		const all = names.slice();
+		if (info.cpalcount) {
+			let custom = [];
+			try { custom = (await fetchJson(h, '/lspalnames.json')).names || []; } catch (e) {}
+			for (let j = 0; j < info.cpalcount; j++) all[200 - j] = custom[j] || 'Custom ' + j;
+		}
+		for (let page = 0, max = 0; page <= max && page < 20; page++) {
+			const p = await fetchJson(h, '/json/palx?page=' + page);
+			max = p.m || 0;
+			Object.entries(p.p || {}).forEach(([id, st]) => { if (Array.isArray(st) && Array.isArray(st[0])) palStops[id] = st; });
+		}
+		const rank = i => i > 100 ? 0 : 1; // custom gradients first, then built-ins by name
+		pals = Object.keys(palStops).map(Number).filter(i => i >= 6 && all[i])
+			.sort((a, b) => rank(a) - rank(b) || (rank(a) ? all[a].localeCompare(all[b]) : b - a)).map(id => ({ id, n: all[id] }));
+		if (G) { recompile(); renderProps(); }
+	} catch (e) {}
+}
+const palCss = id => { const st = palStops[id]; return st ? 'linear-gradient(90deg,' + st.map(q => `rgb(${q[1]},${q[2]},${q[3]}) ${(q[0] / 2.55).toFixed(1)}%`).join(',') + ')' : ''; };
+// preview colour of gradient id at i (0..1, wrapping like the controller's LINEARBLEND), brightness v; undefined = stand-in
+function palFn(id) {
+	if (id == null || !palStops[id]) return undefined;
+	if (palFns[id]) return palFns[id];
+	const st = palStops[id];
+	return (palFns[id] = (i, v) => {
+		const x = i * 255;
+		let k = st.findIndex(q => q[0] > x);
+		if (k < 0) return [1, 2, 3].map(c => Math.round(st[st.length - 1][c] * v));
+		if (k === 0) return [1, 2, 3].map(c => Math.round(st[0][c] * v));
+		const a = st[k - 1], b = st[k], f = b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 0;
+		return [1, 2, 3].map(c => Math.round((a[c] + (b[c] - a[c]) * f) * v));
+	});
+}
+// the Palette node's gradient picker: the choice, and the list while open
+function palPicker(n) {
+	const cur = n.params && n.params.pal >= 0 ? n.params.pal : -1, name = cur < 0 ? 'Segment palette' : (pals.find(p => p.id === cur) || { n: 'Palette ' + cur }).n;
+	let h = `<div class="pr" style="grid-template-columns:70px 1fr">gradient<button class="palpick" data-palopen="1"><span>${esc(name)}</span><i style="background:${cur < 0 ? 'var(--line)' : palCss(cur)}"></i>${palOpen ? '▴' : '▾'}</button></div>`;
+	if (palOpen) {
+		h += `<div class="pallist"><button data-pal="-1"${cur < 0 ? ' class="on"' : ''}><span>Segment palette</span><small>follows the Colors page and presets</small></button>`;
+		pals.forEach(p => { h += `<button data-pal="${p.id}"${p.id === cur ? ' class="on"' : ''}><span>${esc(p.n)}</span><i style="background:${palCss(p.id)}"></i></button>`; });
+		if (!pals.length) h += `<p class="mut" style="margin:4px 0">${hosts.length ? 'Loading gradients…' : 'Open this page from a controller to list its gradients.'}</p>`;
+		h += '</div>';
+	}
+	return h;
 }
 
 // ---------- preview ----------
@@ -561,7 +628,7 @@ function stepFeedback(env) {
 	for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
 		[env.u, env.v] = res ? LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh) : cellUV(x, y, gw, gh);
 		env.i = (y * gw + x) / Math.max(1, gw * gh - 1);
-		let c = LSGraph.run(compiled.code, env);
+		let c = LSGraph.run(compiled.code, env, palFn(compiled.pal));
 		if (env.fb) {
 			const [sx, sy] = LSGraph.fbSource(env.fb, x, y, gw, gh), p = LSGraph.sampleFrame(F.prev, gw, gh, sx, sy);
 			c = [0, 1, 2].map(k => LSGraph.fbMix(c[k], p[k], env.fb));
@@ -582,7 +649,7 @@ function drawNodePreviews(env) {
 			if (res) [env.u, env.v] = LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh);
 			else { const b = leds.box, span = Math.max(b.w, b.h); env.u = ((x + 0.5) * b.w / gw) / span; env.v = ((y + 0.5) * b.h / gh) / span; }
 			env.i = (y * gw + x) / (gw * gh - 1);
-			const c = LSGraph.run(code[0], env), o = (y * gw + x) * 4;
+			const c = LSGraph.run(code[0], env, palFn(code.pal)), o = (y * gw + x) * 4;
 			if (code.length > 1) { img.data[o] = c[0]; img.data[o + 1] = LSGraph.run(code[1], env)[0]; img.data[o + 2] = 0; } // x/y outputs as red/green
 			else { img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; }
 			img.data[o + 3] = 255;
@@ -611,7 +678,7 @@ function frame(now) {
 			if (compiled.feedback) {
 				const F = fbField, x = Math.min(F.w - 1, Math.floor((l.x - box.minX) / box.w * F.w)), y = Math.min(F.h - 1, Math.floor((l.y - box.minY) / box.h * F.h)), o = onGrid ? li * 3 : (y * F.w + x) * 3;
 				c = [F.cur[o], F.cur[o + 1], F.cur[o + 2]];
-			} else { env.u = l.u; env.v = l.v; env.i = l.i; c = LSGraph.run(compiled.code, env); }
+			} else { env.u = l.u; env.v = l.v; env.i = l.i; c = LSGraph.run(compiled.code, env, palFn(compiled.pal)); }
 			ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
 			ctx.beginPath();
 			ctx.arc(ox + (l.x - box.minX) * k, oy + (l.y - box.minY) * k, r, 0, Math.PI * 2);
@@ -626,7 +693,7 @@ function frame(now) {
 async function saveToControllers(quiet) {
 	if (compiled.errors.length) { toast('Fix the graph first: ' + compiled.errors[0], true); return false; }
 	if (!hosts.length) { toast('No controllers: open this page from a controller, or add them in /map', true); return false; }
-	const prog = LSGraph.programJson(G, compiled.code);
+	const prog = LSGraph.programJson(G, compiled.code, compiled.pal);
 	G.saved = Date.now();
 	const failed = [];
 	for (const h of hosts) {
@@ -731,7 +798,16 @@ function bindUi() {
 		const v = document.querySelector(`[data-node="${n.id}"] [data-in="${n.id}:${k}"]`);
 		if (v && v.parentElement.querySelector('.v')) v.parentElement.querySelector('.v').textContent = fmt(n.params[k]);
 	});
-	gId('props').addEventListener('click', e => { if (e.target.id === 'btnDelNode') removeNode(sel); });
+	gId('props').addEventListener('click', e => {
+		if (e.target.id === 'btnDelNode') { removeNode(sel); return; }
+		const n = nodeById(sel), b = e.target.closest('[data-pal],[data-palopen]');
+		if (!n || !b) return;
+		if (b.dataset.palopen) { palOpen = !palOpen; renderProps(); return; }
+		n.params = n.params || {};
+		if (+b.dataset.pal < 0) delete n.params.pal; else n.params.pal = +b.dataset.pal;
+		palOpen = false;
+		changed();
+	});
 
 	// two fingers zoom around their middle (whatever the first finger started is dropped)
 	const touches = new Map();

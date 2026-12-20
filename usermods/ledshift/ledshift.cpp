@@ -27,6 +27,7 @@ struct CachedProgram {
   bool     ok = false;  // false = file missing or invalid (draws nothing)
   bool     feedback = false; // program has an FB op: the effect keeps the previous frame
   uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
+  int16_t  pal = -1;        // fixed gradient of the Palette node ("pal", WLED palette id); -1 = segment palette
   uint16_t len = 0;
   float    code[lsvm::MAX_CODE];
 };
@@ -97,6 +98,7 @@ void loadProgram(int slot) {
   p.ok = false;
   p.feedback = false;
   p.rx = p.ry = 0;
+  p.pal = -1;
   p.len = 0;
 
   char path[20];
@@ -115,6 +117,8 @@ void loadProgram(int slot) {
           p.rx = (uint16_t)min(rx, (float)MAX_RES);
           p.ry = (uint16_t)min(ry, (float)MAX_RES);
         }
+        float pal = -1.0f;
+        if (numberAfter(buf, "\"pal\":", pal) && pal >= 0.0f && pal <= 255.0f) p.pal = (int16_t)pal;
         *const_cast<char*>(c) = '"';
         char* q = const_cast<char*>(c) + 8;
         while (p.len < lsvm::MAX_CODE) {
@@ -159,12 +163,18 @@ void fillAudio(lsvm::Env &e) {
   e.vol  = constrain(volume / 255.0f, 0.0f, 1.0f);
 }
 
+// the program's fixed gradient for this frame (see mode_lsgraph); unused while usePal is false
+CRGBPalette16 fixedPal;
+bool usePal = false;
+
 uint32_t toColor(const lsvm::Result &r) {
   uint8_t cr = 0, cg = 0, cb = 0;
   switch (r.kind) {
     case lsvm::R_HSV: lsvm::hsv2rgb(r.a, r.b, r.c, cr, cg, cb); return RGBW32(cr, cg, cb, 0);
     case lsvm::R_RGB: return RGBW32((uint8_t)(r.a * 255.0f + 0.5f), (uint8_t)(r.b * 255.0f + 0.5f), (uint8_t)(r.c * 255.0f + 0.5f), 0);
-    case lsvm::R_PAL: return SEGMENT.color_from_palette((uint16_t)(r.a * 255.0f), false, PALETTE_SOLID_WRAP, 0, (uint8_t)(r.b * 255.0f));
+    case lsvm::R_PAL:
+      if (usePal) return ColorFromPalette(fixedPal, (uint8_t)(r.a * 255.0f), (uint8_t)(r.b * 255.0f), LINEARBLEND);
+      return SEGMENT.color_from_palette((uint16_t)(r.a * 255.0f), false, PALETTE_SOLID_WRAP, 0, (uint8_t)(r.b * 255.0f));
     default: return BLACK;
   }
 }
@@ -233,6 +243,9 @@ static void mode_lsgraph(void) {
     else if (twoD) { for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) prev[y * w + x] = SEGMENT.getPixelColorXY(x, y); }
     else for (int i = 0; i < count; i++) prev[i] = SEGMENT.getPixelColor(i);
   }
+
+  usePal = prog->pal >= 0;
+  if (usePal) SEGMENT.loadPalette(fixedPal, (uint8_t)prog->pal);
 
   // canvas resolution: an LED takes the centre of its cell on an rx×ry canvas (longer side 0..1)
   const int rx = prog->rx, ry = prog->ry;

@@ -228,4 +228,17 @@ describe('canvas resolution', () => {
 		assert.ok(j.indexOf('"ry":10') > 0 && j.indexOf('"rx":30') < j.indexOf('"code"'));
 	});
 });
+
+describe('palette gradient', () => {
+	const pg = p => graph([n('a', 'position'), n('p', 'palette', p), n('o', 'out')], [l('a', 'x', 'p', 'i'), l('p', 'color', 'o', 'color')]);
+	it('is the segment palette unless one is chosen', () => {
+		assert.strictEqual(G.compile(pg({})).pal, null);
+		assert.strictEqual(G.compile(pg({ pal: 200 })).pal, 200);
+	});
+	it('travels with the program only when chosen', () => {
+		const c = G.compile(pg({ pal: 7 }));
+		assert.ok(G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"pal":7') < G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"code"'));
+		assert.ok(!G.programJson({ name: 'a' }, c.code, null).includes('pal'));
+	});
+});
 // AI: end

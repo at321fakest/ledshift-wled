@@ -233,7 +233,7 @@
 		'Blends each LED with the previous frame, read from a moved, zoomed (per frame) and rotated (degrees per frame) spot: trails, tunnels and spirals. Goes right before Pixel out.');
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
-	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1]], ['color'], null, 'Colour from the segment palette at i, brightness v.');
+	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1]], ['color'], null, 'Colour from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient.');
 	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
 		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the centre or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
 	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
@@ -469,7 +469,9 @@
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
-		return { code, errors, ops: countOps(code), feedback: hasFb };
+		// a Palette node's fixed gradient (WLED palette id), null = the segment's palette
+		const pal = cn && cn.type === 'palette' ? Math.round(param(cn, 'pal', -1)) : -1;
+		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null };
 	}
 
 	function countOps(code) {
@@ -519,9 +521,11 @@
 		const m = Math.max(res.x, res.y);
 		return [(i % res.x + 0.5) / m, (Math.floor(i / res.x) % res.y + 0.5) / m];
 	}
-	function programJson(g, code) {
+	// pal: the fixed gradient of the graph's Palette node (compile().pal), if any
+	function programJson(g, code, pal) {
 		const o = { v: VERSION, n: String(g.name || '').slice(0, 32) }, r = resOf(g);
 		if (r) { o.rx = r.x; o.ry = r.y; }
+		if (pal != null && pal >= 0) o.pal = pal;
 		o.code = code.map(v => Math.round(v * 1e5) / 1e5);
 		return JSON.stringify(o);
 	}
