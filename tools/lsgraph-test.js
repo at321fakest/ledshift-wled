@@ -153,4 +153,55 @@ describe('compile', () => {
 		assert.strictEqual(G.verify(G.compile(g, { id: 'c', port: 'color' }).code), null);
 	});
 });
+
+describe('generators', () => {
+	// grey output of a generator node: its value at (u, v, t), 0..255
+	const grey = (type, params) => {
+		const r = G.compile(graph([n('a', type, params), n('c', 'rgb'), n('o', 'out')], [l('a', 'out', 'c', 'r'), l('c', 'color', 'o', 'color')]));
+		assert.deepStrictEqual(r.errors, []);
+		assert.strictEqual(G.verify(r.code), null);
+		return (u, v = 0, t = 0) => G.run(r.code, env({ u, v, t }))[0];
+	};
+	it('angle op gives turns counter-clockwise from +x', () => {
+		const a = (x, y) => G.run([G.OP.CONST, x, G.OP.CONST, y, G.OP.ANGLE, G.OP.CONST, 0, G.OP.CONST, 0, G.OP.OUT_RGB], env({}))[0];
+		assert.deepStrictEqual([a(1, 0), a(0, 1), a(-1, 0), a(0, -1)], [0, 64, 127, 191]); // 0, .25, .5, .75 of 255, rounded
+	});
+	it('ramp runs 0 to 1 across the map and keeps the far edge at 1', () => {
+		const f = grey('ramp', {});
+		assert.deepStrictEqual([0, 0.5, 1].map(u => f(u)), [0, 128, 255]);
+		const inv = grey('ramp', { invert: 1 });
+		assert.deepStrictEqual([0, 1].map(u => inv(u)), [255, 0]);
+	});
+	it('ramp start/end, repeat, ping-pong and speed', () => {
+		assert.deepStrictEqual([0.25, 0.5, 0.75].map(grey('ramp', { start: 0.25, end: 0.75 })), [0, 128, 255]);
+		const rep = grey('ramp', { repeat: 2 });
+		assert.deepStrictEqual([0.25, 0.5, 0.75].map(u => rep(u)), [128, 255, 128]);
+		const pp = grey('ramp', { loop: 2 });
+		assert.ok(pp(0.5) > 100 && pp(0.5) < 140); // ping-pong reaches 1 at 2 units, so 0.5 is a quarter
+		const mv = grey('ramp', { speed: 0.5 });
+		assert.strictEqual(mv(0, 0, 1), 128); // half a cycle after one second
+	});
+	it('radial ramp is 0 at the centre', () => {
+		assert.strictEqual(grey('ramp', { direction: 3 })(0.5, 0.5), 0);
+	});
+	it('noise generator stays in 0..1, is deterministic and moves with time', () => {
+		for (const type of [0, 1, 2, 3]) {
+			const f = grey('noisegen', { type, octaves: 3 });
+			let lo = 255, hi = 0;
+			for (let k = 0; k < 200; k++) { const v = f((k % 20) / 19, Math.floor(k / 20) / 9, k * 0.1); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+			assert.ok(lo >= 0 && hi <= 255 && hi - lo > 40, 'type ' + type + ' spans ' + lo + '..' + hi);
+		}
+		const f = grey('noisegen', {});
+		assert.strictEqual(f(0.3, 0.4, 2), f(0.3, 0.4, 2));
+		assert.notStrictEqual(f(0.3, 0.4, 0), f(0.3, 0.4, 5));
+		assert.notStrictEqual(grey('noisegen', { seed: 1 })(0.3, 0.4), grey('noisegen', { seed: 2 })(0.3, 0.4));
+	});
+	it('noise generator thresholds cut to black and white', () => {
+		const f = grey('noisegen', { thresholdMin: 0.49, thresholdMax: 0.51 });
+		let ends = 0;
+		for (let k = 0; k < 100; k++) { const v = f(k / 99, 0.3, k * 0.05); if (v < 30 || v > 225) ends++; }
+		assert.ok(ends > 70, ends + ' of 100 at black or white');
+		assert.ok(G.compile(graph([n('a', 'noisegen', { octaves: 6 }), n('c', 'hsv'), n('o', 'out')], [l('a', 'out', 'c', 'h'), l('c', 'color', 'o', 'color')])).code.length <= G.MAX_CODE);
+	});
+});
 // AI: end

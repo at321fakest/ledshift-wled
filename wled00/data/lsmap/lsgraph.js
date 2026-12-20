@@ -33,7 +33,7 @@
 		// unary
 		WAVE: 40, FRACT: 41, ABS: 42, FLOOR: 43, SQRT: 44, CLAMP01: 45, NEG: 46, TRI: 47, SAW: 48, SQUARE: 49,
 		// ternary and wider
-		MIX: 60, CLAMP: 61, SMOOTH: 62, NOISE: 63, DIST: 70, REMAP: 71,
+		MIX: 60, CLAMP: 61, SMOOTH: 62, NOISE: 63, DIST: 70, REMAP: 71, ANGLE: 72,
 		// registers
 		STORE: 90, LOAD: 91,
 		// outputs (pop 3, finish)
@@ -45,7 +45,7 @@
 	const ARITY = {};
 	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD].forEach(o => ARITY[o] = 0);
 	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE].forEach(o => ARITY[o] = 1);
-	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP].forEach(o => ARITY[o] = 2);
+	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.ANGLE].forEach(o => ARITY[o] = 2);
 	[OP.MIX, OP.CLAMP, OP.SMOOTH, OP.NOISE, OP.OUT_HSV, OP.OUT_RGB].forEach(o => ARITY[o] = 3);
 	ARITY[OP.OUT_PAL] = 2;
 	ARITY[OP.DIST] = 4;
@@ -166,6 +166,7 @@
 				case OP.SMOOTH: c = pop(); b = pop(); a = pop(); { const t = clamp01((c - a) / ((b - a) || 1e-6)); push(t * t * (3 - 2 * t)); } break;
 				case OP.NOISE: c = pop(); b = pop(); a = pop(); push(noise3(a, b, c)); break;
 				case OP.DIST: d = pop(); c = pop(); b = pop(); a = pop(); push(Math.hypot(a - c, b - d)); break;
+				case OP.ANGLE: b = pop(); a = pop(); push(fract(Math.atan2(b, a) * 0.15915494)); break; // turns, 0..1
 				case OP.REMAP: e = pop(); d = pop(); c = pop(); b = pop(); a = pop(); push(d + (e - d) * ((a - b) / ((c - b) || 1e-6))); break;
 				case OP.STORE: reg[code[pc++]] = pop(); break;
 				case OP.LOAD: push(reg[code[pc++]]); break;
@@ -182,6 +183,8 @@
 	// ---------- node types ----------
 	/*
 		in:  input ports, each [name, default]; an unconnected input uses node.params[name] ?? default
+		opts (set after def): numbers fixed when the graph compiles, [name, default], shown as sliders
+		     without a port (octaves, seed, ...); select: dropdowns, stored as the option index
 		out: output ports
 		emit(ctx): returns the ops for one output port (inputs already pushed in order)
 	*/
@@ -231,15 +234,26 @@
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
 	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1]], ['color'], null, 'Colour from the segment palette at i, brightness v.');
+	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
+		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the centre or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
+	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
+		'Layered noise, 0 to 1: FBM, smooth, ridge or billow. Octaves add finer detail (each costs time on the controller). x and y default to the LED position.');
 	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The colour of each LED.');
 
 	// editor hints: dropdown params (stored as the option index) and slider ranges
 	T.feedback.select = { mode: FB_MODES };
+	T.ramp.select = { direction: ['Horizontal', 'Vertical', 'Diagonal', 'Radial', 'Angular'], loop: ['Loop', 'Once (hold at 1)', 'Ping-pong'], invert: ['Off', 'On'] };
+	T.ramp.opts = [['repeat', 1], ['feather', 0], ['radialScale', 1]];
+	T.noisegen.select = { type: ['FBM', 'Smooth', 'Ridge', 'Billow'] };
+	T.noisegen.opts = [['octaves', 4], ['persistence', 0.5], ['lacunarity', 2], ['seed', 0], ['exponent', 1], ['offsetX', 0], ['offsetY', 0], ['thresholdMin', 0], ['thresholdMax', 1]];
+	Object.values(T).forEach(t => { if (!t.opts) t.opts = []; });
 	const ranges = {
 		feedback: { decay: [0, 1], offsetX: [-0.05, 0.05], offsetY: [-0.05, 0.05], zoom: [0.9, 1.1], rotate: [-10, 10] },
 		displace: { amount: [0, 0.5], angle: [0, 1] },
 		noisewarp: { amount: [0, 0.5], scale: [0.5, 20], speed: [0, 2] },
-		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, lfo: { rate: [0, 4] }
+		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, lfo: { rate: [0, 4] },
+		ramp: { offset: [-1, 1], speed: [-2, 2], repeat: [1, 16], feather: [0, 1], radialScale: [0.05, 10] },
+		noisegen: { scale: [0.1, 20], speed: [0, 3], amplitude: [0, 2], octaves: [1, 6], persistence: [0, 1], lacunarity: [1, 4], seed: [0, 999], exponent: [0.1, 8], offsetX: [-20, 20], offsetY: [-20, 20], thresholdMin: [0, 1], thresholdMax: [0, 1] }
 	};
 	Object.keys(ranges).forEach(k => { T[k].ranges = ranges[k]; });
 
@@ -288,6 +302,17 @@
 			const v = n.params && n.params[name];
 			return typeof v === 'number' && isFinite(v) ? v : dflt;
 		}
+		// x/y inputs of generators: the LED position unless something is connected
+		function pos(n, name) {
+			const src = linkTo[n.id + ':' + name];
+			if (src) value(src[0], src[1]); else code.push(name === 'x' ? OP.U : OP.V);
+		}
+		function opt(n, name) { const o = T[n.type].opts.find(x => x[0] === name); return param(n, name, o ? o[1] : 0); }
+		function tmpReg() {
+			if (nextReg < (probe ? PROBE_REG : MAX_REGS)) return nextReg++;
+			errors.push('Graph is too big (out of registers)');
+			return 0;
+		}
 		function input(n, name, dflt) {
 			const src = linkTo[n.id + ':' + name];
 			if (src) value(src[0], src[1]);
@@ -310,6 +335,10 @@
 				input(n, 'x', 0); input(n, 'scale', 4); code.push(OP.MUL);
 				input(n, 'y', 0); input(n, 'scale', 4); code.push(OP.MUL);
 				input(n, 'z', 0); code.push(OP.NOISE);
+			} else if (n.type === 'ramp') {
+				emitRamp(n);
+			} else if (n.type === 'noisegen') {
+				emitNoise(n);
 			} else if (n.type === 'displace') {
 				// pos + amount·(map − 0.5)·2·dir, dir = (cos, sin)(2π·angle) built from WAVE
 				input(n, port, 0);
@@ -341,6 +370,68 @@
 					code.push(OP.STORE, regOf[key], OP.LOAD, regOf[key]);
 				}
 			}
+		}
+
+		/*
+			Ramp: p = position along the direction, then p·repeat + offset + time·speed, wrapped by the
+			loop mode, stretched so start..end covers 0..1, softened by feather (blend towards a
+			smoothstep of itself), optionally inverted.
+		*/
+		function emitRamp(n) {
+			const dir = Math.round(param(n, 'direction', 0)), loop = Math.round(param(n, 'loop', 0));
+			const rep = Math.max(1, Math.round(opt(n, 'repeat'))), feather = clamp01(opt(n, 'feather'));
+			if (dir === 1) pos(n, 'y');
+			else if (dir === 2) { pos(n, 'x'); pos(n, 'y'); code.push(OP.ADD, OP.CONST, 0.5, OP.MUL); }
+			else if (dir === 3) { pos(n, 'x'); pos(n, 'y'); code.push(OP.CONST, 0.5, OP.CONST, 0.5, OP.DIST, OP.CONST, 2 / Math.max(0.01, opt(n, 'radialScale')), OP.MUL); }
+			else if (dir === 4) { pos(n, 'x'); code.push(OP.CONST, 0.5, OP.SUB); pos(n, 'y'); code.push(OP.CONST, 0.5, OP.SUB, OP.ANGLE); }
+			else pos(n, 'x');
+			if (rep !== 1) code.push(OP.CONST, rep, OP.MUL);
+			input(n, 'offset', 0); code.push(OP.ADD);
+			code.push(OP.T); input(n, 'speed', 0); code.push(OP.MUL, OP.ADD);
+			if (loop === 1) code.push(OP.CLAMP01);
+			else if (loop === 2) code.push(OP.CONST, 0.5, OP.MUL, OP.TRI);
+			else {
+				// fract, except that the end of a cycle stays 1 (the LED at the far edge is not black):
+				// f + (1 − step(ε, f))·step(ε, q)
+				const r = tmpReg();
+				code.push(OP.STORE, r, OP.LOAD, r, OP.FRACT, OP.CONST, 1, OP.CONST, 1e-6, OP.LOAD, r, OP.FRACT, OP.STEP, OP.SUB,
+					OP.CONST, 1e-6, OP.LOAD, r, OP.STEP, OP.MUL, OP.ADD);
+			}
+			input(n, 'start', 0); input(n, 'end', 1); code.push(OP.CONST, 0, OP.CONST, 1, OP.REMAP, OP.CLAMP01);
+			if (feather > 0) {
+				const r = tmpReg();
+				code.push(OP.STORE, r, OP.LOAD, r, OP.CONST, 0, OP.CONST, 1, OP.LOAD, r, OP.SMOOTH, OP.CONST, feather, OP.MIX);
+			}
+			if (Math.round(param(n, 'invert', 0)) === 1) code.push(OP.NEG, OP.CONST, 1, OP.ADD);
+		}
+		/*
+			Noise generator: octaves of value noise at frequency lacunarity^k and weight persistence^k,
+			each shaped by the type (ridge: (1 − |2n − 1|)², billow: |2n − 1|), normalised to 0..1, then
+			raised to exponent, scaled about 0.5 by amplitude, moved to offset and cut to the
+			threshold range. Seed moves the whole field, so two nodes with different seeds differ.
+		*/
+		function emitNoise(n) {
+			const type = Math.round(param(n, 'type', 0)), oct = type === 1 ? 1 : Math.max(1, Math.min(6, Math.round(opt(n, 'octaves'))));
+			const pers = opt(n, 'persistence'), lac = opt(n, 'lacunarity'), sd = (opt(n, 'seed') * 0.6180339) % 1 * 251;
+			const rx = tmpReg(), ry = tmpReg(), rz = tmpReg();
+			pos(n, 'x'); input(n, 'scale', 3); code.push(OP.MUL, OP.CONST, opt(n, 'offsetX') + sd, OP.ADD, OP.STORE, rx);
+			pos(n, 'y'); input(n, 'scale', 3); code.push(OP.MUL, OP.CONST, opt(n, 'offsetY') + sd * 0.37, OP.ADD, OP.STORE, ry);
+			code.push(OP.T); input(n, 'speed', 0.2); code.push(OP.MUL, OP.STORE, rz);
+			let total = 0;
+			for (let k = 0; k < oct; k++) {
+				const f = Math.pow(lac, k), w = Math.pow(pers, k);
+				total += w;
+				code.push(OP.LOAD, rx, OP.CONST, f, OP.MUL, OP.LOAD, ry, OP.CONST, f, OP.MUL, OP.LOAD, rz, OP.CONST, k * 17.17, OP.ADD, OP.NOISE);
+				if (type === 2) code.push(OP.CONST, 2, OP.MUL, OP.CONST, 1, OP.SUB, OP.ABS, OP.NEG, OP.CONST, 1, OP.ADD, OP.CONST, 2, OP.POW);
+				else if (type === 3) code.push(OP.CONST, 2, OP.MUL, OP.CONST, 1, OP.SUB, OP.ABS);
+				code.push(OP.CONST, w, OP.MUL);
+				if (k) code.push(OP.ADD);
+			}
+			code.push(OP.CONST, total > 0 ? 1 / total : 1, OP.MUL);
+			const ex = opt(n, 'exponent');
+			if (ex !== 1) code.push(OP.CONST, ex, OP.POW);
+			code.push(OP.CONST, 0.5, OP.SUB); input(n, 'amplitude', 1); code.push(OP.MUL); input(n, 'offset', 0.5); code.push(OP.ADD);
+			code.push(OP.CONST, opt(n, 'thresholdMin'), OP.CONST, opt(n, 'thresholdMax'), OP.CONST, 0, OP.CONST, 1, OP.REMAP, OP.CLAMP01);
 		}
 
 		if (probe) {

@@ -24,7 +24,7 @@ enum Op : int {
   OP_U = 2, OP_V = 3, OP_T = 4, OP_I = 5, OP_PADX = 6, OP_PADY = 7, OP_SPEED = 8, OP_INTENS = 9, OP_BASS = 10, OP_MID = 11, OP_HIGH = 12, OP_VOL = 13,
   OP_ADD = 20, OP_SUB = 21, OP_MUL = 22, OP_DIV = 23, OP_MIN = 24, OP_MAX = 25, OP_POW = 26, OP_MOD = 27, OP_STEP = 28,
   OP_WAVE = 40, OP_FRACT = 41, OP_ABS = 42, OP_FLOOR = 43, OP_SQRT = 44, OP_CLAMP01 = 45, OP_NEG = 46, OP_TRI = 47, OP_SAW = 48, OP_SQUARE = 49,
-  OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71,
+  OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
   OP_STORE = 90, OP_LOAD = 91,
   OP_OUT_HSV = 100, OP_OUT_RGB = 101, OP_OUT_PAL = 102,
   OP_FB = 110  // pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
@@ -95,7 +95,7 @@ static inline int arity(int op) {
     case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: return 0;
     case OP_WAVE: case OP_FRACT: case OP_ABS: case OP_FLOOR: case OP_SQRT: case OP_CLAMP01: case OP_NEG:
     case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_STORE: return 1;
-    case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: return 2;
+    case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: case OP_ANGLE: return 2;
     case OP_MIX: case OP_CLAMP: case OP_SMOOTH: case OP_NOISE: case OP_OUT_HSV: case OP_OUT_RGB: return 3;
     case OP_DIST: return 4;
     case OP_REMAP: return 5;
@@ -180,6 +180,8 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       case OP_SMOOTH: c = LS_POP(); b = LS_POP(); a = LS_POP(); { float w = b - a; if (w == 0.0f) w = 1e-6f; x = clamp01f((c - a) / w); LS_PUSH(x * x * (3.0f - 2.0f * x)); } break;
       case OP_NOISE:  c = LS_POP(); b = LS_POP(); a = LS_POP(); LS_PUSH(noise3(a, b, c)); break;
       case OP_DIST:   d = LS_POP(); c = LS_POP(); b = LS_POP(); a = LS_POP(); LS_PUSH(sqrtf((a - c) * (a - c) + (b - d) * (b - d))); break;
+      // angle of the vector (a, b) in turns, 0..1, counter-clockwise from +x
+      case OP_ANGLE: b = LS_POP(); a = LS_POP(); LS_PUSH(fractf_(atan2f(b, a) * 0.15915494f)); break;
       case OP_REMAP: {
         const float oh = LS_POP(), ol = LS_POP(), ih = LS_POP(), il = LS_POP(); x = LS_POP();
         float w = ih - il; if (w == 0.0f) w = 1e-6f;

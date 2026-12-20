@@ -44,6 +44,15 @@ function cases() {
 			{ from: ['w', 'x'], to: ['c', 'h'] }, { from: ['w', 'y'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }
 		] });
 	});
+	// generators with every mode: ramp directions and loop modes, noise types
+	[{ direction: 0 }, { direction: 1, loop: 1 }, { direction: 2, loop: 2, repeat: 3 }, { direction: 3, feather: 0.6, invert: 1 }, { direction: 4, speed: 0.4 }].forEach((params, k) => {
+		graphs.push({ v: 1, name: 'ramp ' + k, nodes: [{ id: 'r', type: 'ramp', params }, { id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }],
+			links: [{ from: ['r', 'out'], to: ['c', 'h'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+	});
+	[0, 1, 2, 3].forEach(type => {
+		graphs.push({ v: 1, name: 'noisegen ' + type, nodes: [{ id: 'z', type: 'noisegen', params: { type, seed: 7, exponent: 1.5 } }, { id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }],
+			links: [{ from: ['z', 'out'], to: ['c', 'h'] }, { from: ['z', 'out'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+	});
 	G.FB_MODES.forEach((m, mode) => {
 		graphs.push({ v: 1, name: 'feedback ' + m, nodes: [
 			{ id: 'p', type: 'position', params: {} }, { id: 'k', type: 'pad', params: {} }, { id: 'c', type: 'hsv', params: {} },

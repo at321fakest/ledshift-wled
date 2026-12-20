@@ -131,7 +131,10 @@ window.__noDevBanner = true; // full-viewport layout, see common.js
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
 const homeHost = onDevice ? location.host : '';
 // family colours (nerdGRAPH families: generator amber, math green, texture teal, post purple, io lime)
-const GROUP_COLOR = { Inputs: '#cc8833', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
+const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
+// generators read the LED position on an unconnected x or y
+const posIn = (t, name) => t.group === 'Generate' && (name === 'x' || name === 'y');
+const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 32, ROW = 20, PAD_TOP = 8, PAD_BOT = 12, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
 let probes = {}, pvLast = 0, fbField = null, fbLast = 0;
@@ -285,7 +288,7 @@ function renderNodes() {
 		t.in.forEach(([name, d]) => {
 			const linked = linkInto(n.id, name);
 			const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : d;
-			ins += `<div class="p in"><span class="dot" data-in="${n.id}:${name}" title="${linked ? 'Click to disconnect' : 'Drop a wire here'}"></span>${name}${linked ? '' : ` <span class="v">${fmt(v)}</span>`}</div>`;
+			ins += `<div class="p in"><span class="dot" data-in="${n.id}:${name}" title="${linked ? 'Click to disconnect' : 'Drop a wire here'}"></span>${name}${linked ? '' : ` <span class="v">${posIn(t, name) ? 'pos' : fmt(v)}</span>`}</div>`;
 		});
 		t.out.forEach(name => { outs += `<div class="p out">${name}<span class="dot" data-out="${n.id}:${name}" title="Drag to an input"></span></div>`; });
 		const pv = n.pv !== false;
@@ -371,9 +374,16 @@ function renderProps() {
 	t.in.forEach(([name, d]) => {
 		if (linkInto(n.id, name)) { h += `<div class="pr">${name}<span style="grid-column:span 2;color:${GROUP_COLOR[t.group]}">connected</span></div>`; return; }
 		if (name === 'color') return;
+		if (posIn(t, name)) { h += `<div class="pr">${name}<span class="mut" style="grid-column:span 2">LED position</span></div>`; return; }
 		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : d;
 		const r = (t.ranges && t.ranges[name]) || [Math.min(0, v), Math.max(1, v)];
 		h += `<div class="pr">${name}<input type="range" min="${r[0]}" max="${r[1]}" step="${(r[1] - r[0]) / 200}" value="${v}" data-param="${name}" data-live="1"><input type="number" step="0.01" data-param="${name}" value="${v}"></div>`;
+	});
+	// settings fixed when the graph compiles: sliders, no port
+	t.opts.forEach(([name, d]) => {
+		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : d;
+		const r = (t.ranges && t.ranges[name]) || [Math.min(0, v), Math.max(1, v)], st = INT_OPTS.includes(name) ? 1 : (r[1] - r[0]) / 200;
+		h += `<div class="pr">${name}<input type="range" min="${r[0]}" max="${r[1]}" step="${st}" value="${v}" data-param="${name}" data-live="1"><input type="number" step="${INT_OPTS.includes(name) ? 1 : 0.01}" data-param="${name}" value="${v}"></div>`;
 	});
 	h += `<button class="ghost" id="btnDelNode" style="align-self:flex-start;padding:0">Delete node</button>`;
 	p.innerHTML = h;
