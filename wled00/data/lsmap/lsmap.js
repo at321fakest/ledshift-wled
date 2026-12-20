@@ -237,7 +237,8 @@
 		const out = [];
 		// whole-map frame shared by all controllers: effects see the same 0..1 coordinates everywhere
 		const all = boundsOf(leds.filter(l => l.phys >= 0));
-		const mb = isFinite(all.minX) ? [round4(all.minX), round4(all.minY), round4(Math.max(all.maxX - all.minX, all.maxY - all.minY) || 1)] : [0, 0, 1];
+		// [minX, minY, longer side, width, height]: the last two place LEDs on a graph's canvas (resolution)
+		const mb = isFinite(all.minX) ? [round4(all.minX), round4(all.minY), round4(Math.max(all.maxX - all.minX, all.maxY - all.minY) || 1), round4(all.maxX - all.minX), round4(all.maxY - all.minY)] : [0, 0, 1, 0, 0];
 		map.controllers.forEach(c => {
 			const mine = leds.filter(l => l.f.ctrl === c.id && l.phys >= 0);
 			const res = { id: c.id, name: c.name, host: c.host, cell: 0, ox: 0, oy: 0, width: 0, height: 0, placed: 0, nudged: 0, shared: 0, unplaced: 0, cells: [], ledmap: null, segs: null };

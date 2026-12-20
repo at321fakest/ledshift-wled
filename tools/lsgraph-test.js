@@ -204,4 +204,28 @@ describe('generators', () => {
 		assert.ok(G.compile(graph([n('a', 'noisegen', { octaves: 6 }), n('c', 'hsv'), n('o', 'out')], [l('a', 'out', 'c', 'h'), l('c', 'color', 'o', 'color')])).code.length <= G.MAX_CODE);
 	});
 });
+
+describe('canvas resolution', () => {
+	it('only accepts whole sizes from 1 up to MAX_RES', () => {
+		assert.strictEqual(G.resOf({}), null);
+		assert.strictEqual(G.resOf({ res: { x: 0, y: 4 } }), null);
+		assert.deepStrictEqual(G.resOf({ res: { x: 9.6, y: 5000 } }), { x: 10, y: G.MAX_RES });
+	});
+	it('puts an LED at the centre of its cell, longer side 0..1', () => {
+		const r = { x: 4, y: 2 };
+		assert.deepStrictEqual(G.canvasUV(r, 0, 0), [0.125, 0.125]);
+		assert.deepStrictEqual(G.canvasUV(r, 1, 1), [0.875, 0.375]); // far edge stays in the last cell
+		assert.deepStrictEqual(G.canvasUV(r, 0.3, 0.6), [0.375, 0.375]);
+	});
+	it('wraps a strip row by row and repeats past the last row', () => {
+		const r = { x: 4, y: 2 };
+		assert.deepStrictEqual(G.stripUV(r, 5), [0.375, 0.375]);
+		assert.deepStrictEqual(G.stripUV(r, 8), G.stripUV(r, 0));
+	});
+	it('writes rx and ry before the code, only when set', () => {
+		assert.ok(!G.programJson({ name: 'a' }, [1]).includes('rx'));
+		const j = G.programJson({ name: 'a', res: { x: 30, y: 10 } }, [1]);
+		assert.ok(j.indexOf('"ry":10') > 0 && j.indexOf('"rx":30') < j.indexOf('"code"'));
+	});
+});
 // AI: end

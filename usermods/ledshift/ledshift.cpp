@@ -26,6 +26,7 @@ struct CachedProgram {
   int8_t   slot = -1;   // -1 = empty
   bool     ok = false;  // false = file missing or invalid (draws nothing)
   bool     feedback = false; // program has an FB op: the effect keeps the previous frame
+  uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
   uint16_t len = 0;
   float    code[lsvm::MAX_CODE];
 };
@@ -34,7 +35,9 @@ struct MapInfo {
   bool  valid = false;
   float cell = 1.0f, ox = 0.0f, oy = 0.0f;  // this controller's grid: cell (0,0) starts at (ox, oy) cm
   float mx = 0.0f, my = 0.0f, span = 1.0f;  // whole map: origin and longer side in cm
+  float mw = 0.0f, mh = 0.0f;               // whole map: width and height in cm (0 = not recorded)
 };
+constexpr uint16_t MAX_RES = 1024;          // largest canvas side, as in lsgraph.js
 
 CachedProgram cache[CACHE_SLOTS];
 uint8_t  nextVictim = 0;
@@ -80,6 +83,7 @@ void loadMapInfo() {
     mapInfo.my = strtof(p, &p); if (*p == ',') p++;
     const float span = strtof(p, &p);
     if (span > 0.0f) mapInfo.span = span;
+    if (*p == ',') { p++; mapInfo.mw = strtof(p, &p); if (*p == ',') { p++; mapInfo.mh = strtof(p, &p); } }
   }
   mapInfo.valid = true;
   DEBUG_PRINTF_P(PSTR("LEDshift map: cell %.2f at %.1f,%.1f span %.1f\n"), mapInfo.cell, mapInfo.ox, mapInfo.oy, mapInfo.span);
@@ -92,6 +96,7 @@ void loadProgram(int slot) {
   p.slot = -1; // invalid while loading
   p.ok = false;
   p.feedback = false;
+  p.rx = p.ry = 0;
   p.len = 0;
 
   char path[20];
@@ -104,6 +109,13 @@ void loadProgram(int slot) {
       buf[n] = '\0';
       const char* c = strstr(buf, "\"code\":[");
       if (c) {
+        *const_cast<char*>(c) = '\0'; // "rx"/"ry" come before the code
+        float rx = 0.0f, ry = 0.0f;
+        if (numberAfter(buf, "\"rx\":", rx) && numberAfter(buf, "\"ry\":", ry) && rx >= 1.0f && ry >= 1.0f) {
+          p.rx = (uint16_t)min(rx, (float)MAX_RES);
+          p.ry = (uint16_t)min(ry, (float)MAX_RES);
+        }
+        *const_cast<char*>(c) = '"';
         char* q = const_cast<char*>(c) + 8;
         while (p.len < lsvm::MAX_CODE) {
           while (*q == ' ' || *q == '\n' || *q == '\r' || *q == '\t') q++;
@@ -222,11 +234,24 @@ static void mode_lsgraph(void) {
     else for (int i = 0; i < count; i++) prev[i] = SEGMENT.getPixelColor(i);
   }
 
+  // canvas resolution: an LED takes the centre of its cell on an rx×ry canvas (longer side 0..1)
+  const int rx = prog->rx, ry = prog->ry;
+  const float invM = rx ? 1.0f / max(rx, ry) : 0.0f;
+  auto toCell = [&](float fx, float fy) {
+    e.u = (constrain((int)floorf(fx * rx), 0, rx - 1) + 0.5f) * invM;
+    e.v = (constrain((int)floorf(fy * ry), 0, ry - 1) + 0.5f) * invM;
+  };
+
   if (twoD) {
     const float cell = mapInfo.cell, inv = 1.0f / mapInfo.span;
+    const float invW = 1.0f / (mapInfo.mw > 0.0f ? mapInfo.mw : mapInfo.span), invH = 1.0f / (mapInfo.mh > 0.0f ? mapInfo.mh : mapInfo.span);
     for (int y = 0; y < h; y++) {
       for (int x = 0; x < w; x++) {
-        if (mapInfo.valid) {
+        if (rx && mapInfo.valid) {
+          toCell((mapInfo.ox + (SEGMENT.start + x + 0.5f) * cell - mapInfo.mx) * invW, (mapInfo.oy + (SEGMENT.startY + y + 0.5f) * cell - mapInfo.my) * invH);
+        } else if (rx) {
+          toCell((x + 0.5f) / w, (y + 0.5f) / h);
+        } else if (mapInfo.valid) {
           e.u = (mapInfo.ox + (SEGMENT.start + x + 0.5f) * cell - mapInfo.mx) * inv;
           e.v = (mapInfo.oy + (SEGMENT.startY + y + 0.5f) * cell - mapInfo.my) * inv;
         } else {
@@ -242,6 +267,10 @@ static void mode_lsgraph(void) {
     e.v = 0.0f;
     for (int i = 0; i < count; i++) {
       e.u = e.i = i * iScale;
+      if (rx) { // a strip on the canvas row by row, rx LEDs per row
+        e.u = (i % rx + 0.5f) * invM;
+        e.v = ((i / rx) % ry + 0.5f) * invM;
+      }
       SEGMENT.setPixelColor(i, shade(prog, e, prev, i, 0, count, 1));
     }
   }

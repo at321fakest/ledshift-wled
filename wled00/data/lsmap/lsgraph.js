@@ -500,10 +500,32 @@
 		return 'no output';
 	}
 
+	/*
+		Canvas resolution (g.res = {x, y}): the graph is drawn on an x×y canvas and each LED takes
+		the colour of the cell it falls in. The canvas frame has its longer side 0..1 like the map.
+		fx, fy are an LED's place across the map's box (0..1). A strip without a map is laid out
+		on the canvas row by row (stripUV), x LEDs per row. ls_vm.h / ledshift.cpp do the same.
+	*/
+	const MAX_RES = 1024;
+	function resOf(g) {
+		const r = g && g.res, x = r && Math.round(+r.x), y = r && Math.round(+r.y);
+		return x >= 1 && y >= 1 ? { x: Math.min(x, MAX_RES), y: Math.min(y, MAX_RES) } : null;
+	}
+	function canvasUV(res, fx, fy) {
+		const m = Math.max(res.x, res.y), cx = Math.min(res.x - 1, Math.max(0, Math.floor(fx * res.x))), cy = Math.min(res.y - 1, Math.max(0, Math.floor(fy * res.y)));
+		return [(cx + 0.5) / m, (cy + 0.5) / m];
+	}
+	function stripUV(res, i) {
+		const m = Math.max(res.x, res.y);
+		return [(i % res.x + 0.5) / m, (Math.floor(i / res.x) % res.y + 0.5) / m];
+	}
 	function programJson(g, code) {
-		return JSON.stringify({ v: VERSION, n: String(g.name || '').slice(0, 32), code: code.map(v => Math.round(v * 1e5) / 1e5) });
+		const o = { v: VERSION, n: String(g.name || '').slice(0, 32) }, r = resOf(g);
+		if (r) { o.rx = r.x; o.ry = r.y; }
+		o.code = code.map(v => Math.round(v * 1e5) / 1e5);
+		return JSON.stringify(o);
 	}
 
-	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, run, compile, verify, newGraph, programJson, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
+	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
 });
 // AI: end

@@ -164,7 +164,7 @@ describe('shared cells', () => {
 		m.fixtures.push({ id: 'a', type: 'strip', ctrl: 'a', out: 0, offset: 0, count: 10, points: [[0, 0, 0], [90, 0, 0]] });
 		m.fixtures.push({ id: 'b', type: 'strip', ctrl: 'b', out: 0, offset: 0, count: 10, points: [[0, 50, 0], [200, 50, 0]] });
 		const r = L.compile(m);
-		r.controllers.forEach(c => assert.deepStrictEqual(c.ledmap.ls.mb, [0, 0, 200]));
+		r.controllers.forEach(c => assert.deepStrictEqual(c.ledmap.ls.mb, [0, 0, 200, 200, 50]));
 	});
 });
 

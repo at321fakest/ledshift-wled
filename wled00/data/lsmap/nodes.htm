@@ -138,7 +138,7 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 		<div id="content"><svg id="wires" width="1" height="1"></svg><div id="nodes"></div></div>
 	</section>
 	<aside id="side">
-		<button id="sideBar">Node settings<span id="sideArrow">▴</span></button>
+		<button id="sideBar">Settings<span id="sideArrow">▴</span></button>
 		<div class="pvbox">
 			<h2>Preview on map</h2>
 			<canvas id="prev" width="560" height="420"></canvas>
@@ -152,6 +152,11 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 			<div class="sl">Audio<input type="range" min="0" max="1" step="0.01" value="0" data-sim="audio" aria-label="Simulated audio level"><span>0.00</span></div>
 		</div>
 		<div class="card" id="props"></div>
+		<div class="card" id="gset">
+			<b>Graph</b>
+			<div class="pr" style="grid-template-columns:70px 1fr 1fr">Resolution<input type="number" id="resX" min="1" max="1024" step="1" placeholder="X auto" aria-label="Resolution X"><input type="number" id="resY" min="1" max="1024" step="1" placeholder="Y auto" aria-label="Resolution Y"></div>
+			<p class="mut" id="resNote" style="margin:0"></p>
+		</div>
 	</aside>
 </main>
 <button id="addBtn" class="pri">+ Node</button>
@@ -277,20 +282,43 @@ async function init() {
 	requestAnimationFrame(frame);
 }
 
+let mapInfo = null; // { name, pts } from the map, or null
 function setupLeds(map) {
-	leds = [];
+	mapInfo = null;
 	if (map && map.fixtures && map.fixtures.length) {
-		map.fixtures.forEach(f => LSMap.fixtureLeds(f).forEach(p => leds.push({ x: p[0], y: p[1] })));
-		gId('prevNote').textContent = `${leds.length} LEDs from map "${map.name}"`;
+		const pts = [];
+		map.fixtures.forEach(f => LSMap.fixtureLeds(f).forEach(p => pts.push({ x: p[0], y: p[1] })));
+		mapInfo = { name: map.name, pts };
+	}
+	layoutLeds();
+}
+/*
+	The preview's LEDs: the map's, or a grid when there is none. With a canvas resolution (G.res)
+	each LED reads the centre of its cell (LSGraph.canvasUV); without a map the grid is the canvas
+	itself, as a strip without a map is laid out on the controller.
+*/
+function layoutLeds() {
+	const res = G ? LSGraph.resOf(G) : null;
+	leds = [];
+	if (mapInfo) {
+		mapInfo.pts.forEach(p => leds.push({ x: p.x, y: p.y }));
+		gId('prevNote').textContent = `${leds.length} LEDs from map "${mapInfo.name}"` + (res ? ` on a ${res.x}×${res.y} canvas` : '');
 	} else {
-		for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) leds.push({ x: x * 3, y: y * 3 });
-		gId('prevNote').textContent = 'No map yet: previewing a 32×16 grid. Draw one at /map.';
+		const gw = res ? res.x : 32, gh = res ? res.y : 16;
+		for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) leds.push({ x: x * 3, y: y * 3 });
+		gId('prevNote').textContent = `No map yet: previewing a ${gw}×${gh} grid. Draw one at /map.`;
 	}
 	let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 	leds.forEach(l => { minX = Math.min(minX, l.x); minY = Math.min(minY, l.y); maxX = Math.max(maxX, l.x); maxY = Math.max(maxY, l.y); });
-	const span = Math.max(maxX - minX, maxY - minY) || 1; // same frame as the controller ("mb" in ledmap.json)
-	leds.forEach((l, i) => { l.u = (l.x - minX) / span; l.v = (l.y - minY) / span; l.i = leds.length > 1 ? i / (leds.length - 1) : 0; });
-	leds.box = { minX, minY, w: maxX - minX || 1, h: maxY - minY || 1 };
+	const w = maxX - minX, h = maxY - minY, span = Math.max(w, h) || 1; // same frame as the controller ("mb" in ledmap.json)
+	leds.forEach((l, i) => {
+		if (res && mapInfo) [l.u, l.v] = LSGraph.canvasUV(res, w ? (l.x - minX) / w : 0, h ? (l.y - minY) / h : 0);
+		else if (res) [l.u, l.v] = LSGraph.stripUV(res, i);
+		else { l.u = (l.x - minX) / span; l.v = (l.y - minY) / span; }
+		l.i = leds.length > 1 ? i / (leds.length - 1) : 0;
+	});
+	leds.box = { minX, minY, w: w || 1, h: h || 1 };
+	fbField = null;
 }
 
 function localGraphs() { try { return JSON.parse(localStorage.getItem('lsgraphs')) || {}; } catch (e) { return {}; } }
@@ -304,6 +332,7 @@ async function openSlot(n) {
 	if (!g || (local && (local.saved || 0) > (g.saved || 0))) g = local || g;
 	G = g && g.nodes ? g : LSGraph.newGraph(n === 1 ? 'Rainbow drift' : 'Graph ' + n);
 	sel = null;
+	layoutLeds();
 	ensureLayout();
 	changed(false);
 	fitView();
@@ -332,6 +361,9 @@ function recompile() {
 function changed(persist = true) {
 	recompile();
 	gId('gName').value = G.name;
+	const res = LSGraph.resOf(G);
+	gId('resX').value = res ? res.x : ''; gId('resY').value = res ? res.y : '';
+	gId('resNote').textContent = res ? `Drawn on a ${res.x}×${res.y} canvas: each LED takes the colour of its cell. A strip without a map wraps every ${res.x} LEDs.` : 'Auto: each LED at its own position. Set X and Y to draw on a canvas of that size.';
 	renderNodes();
 	renderProps();
 	if (persist) {
@@ -521,13 +553,13 @@ function cellUV(x, y, gw, gh) {
 }
 // Feedback needs a full field (like the controller's grid), so it runs on a grid and LEDs read their cell.
 function stepFeedback(env) {
-	const b = leds.box, long = 64;
-	const gw = Math.max(1, Math.round(b.w >= b.h ? long : long * b.w / b.h)), gh = Math.max(1, Math.round(b.h > b.w ? long : long * b.h / b.w));
+	const b = leds.box, long = 64, res = LSGraph.resOf(G);
+	const gw = res ? res.x : Math.max(1, Math.round(b.w >= b.h ? long : long * b.w / b.h)), gh = res ? res.y : Math.max(1, Math.round(b.h > b.w ? long : long * b.h / b.w));
 	if (!fbField || fbField.w !== gw || fbField.h !== gh) fbField = { w: gw, h: gh, cur: new Uint8Array(gw * gh * 3), prev: new Uint8Array(gw * gh * 3) };
 	const F = fbField;
 	[F.prev, F.cur] = [F.cur, F.prev];
 	for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-		[env.u, env.v] = cellUV(x, y, gw, gh);
+		[env.u, env.v] = res ? LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh) : cellUV(x, y, gw, gh);
 		env.i = (y * gw + x) / Math.max(1, gw * gh - 1);
 		let c = LSGraph.run(compiled.code, env);
 		if (env.fb) {
@@ -539,7 +571,7 @@ function stepFeedback(env) {
 	}
 }
 function drawNodePreviews(env) {
-	const cells = 40;
+	const cells = 40, res = LSGraph.resOf(G);
 	document.querySelectorAll('canvas[data-pvc]').forEach(cv => {
 		const code = probes[cv.dataset.pvc];
 		const ctx = cv.getContext('2d');
@@ -547,8 +579,9 @@ function drawNodePreviews(env) {
 		const gw = cells, gh = Math.max(1, Math.round(cells * cv.height / cv.width));
 		const img = cv._img && cv._img.width === gw && cv._img.height === gh ? cv._img : (cv._img = new ImageData(gw, gh));
 		for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
-			const b = leds.box, span = Math.max(b.w, b.h);
-			env.u = ((x + 0.5) * b.w / gw) / span; env.v = ((y + 0.5) * b.h / gh) / span; env.i = (y * gw + x) / (gw * gh - 1);
+			if (res) [env.u, env.v] = LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh);
+			else { const b = leds.box, span = Math.max(b.w, b.h); env.u = ((x + 0.5) * b.w / gw) / span; env.v = ((y + 0.5) * b.h / gh) / span; }
+			env.i = (y * gw + x) / (gw * gh - 1);
 			const c = LSGraph.run(code[0], env), o = (y * gw + x) * 4;
 			if (code.length > 1) { img.data[o] = c[0]; img.data[o + 1] = LSGraph.run(code[1], env)[0]; img.data[o + 2] = 0; } // x/y outputs as red/green
 			else { img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; }
@@ -572,17 +605,18 @@ function frame(now) {
 		const ox = (W - box.w * k) / 2, oy = (H - box.h * k) / 2;
 		const r = Math.max(1.5, Math.min(5, k * 0.6));
 		if (compiled.feedback && (!fbField || now - fbLast >= 1000 / FB_FPS)) { fbLast = now; stepFeedback(env); }
-		for (const l of leds) {
+		const onGrid = !mapInfo && LSGraph.resOf(G); // the preview grid is the feedback field itself
+		leds.forEach((l, li) => {
 			let c;
 			if (compiled.feedback) {
-				const F = fbField, x = Math.min(F.w - 1, Math.floor((l.x - box.minX) / box.w * F.w)), y = Math.min(F.h - 1, Math.floor((l.y - box.minY) / box.h * F.h)), o = (y * F.w + x) * 3;
+				const F = fbField, x = Math.min(F.w - 1, Math.floor((l.x - box.minX) / box.w * F.w)), y = Math.min(F.h - 1, Math.floor((l.y - box.minY) / box.h * F.h)), o = onGrid ? li * 3 : (y * F.w + x) * 3;
 				c = [F.cur[o], F.cur[o + 1], F.cur[o + 2]];
 			} else { env.u = l.u; env.v = l.v; env.i = l.i; c = LSGraph.run(compiled.code, env); }
 			ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
 			ctx.beginPath();
 			ctx.arc(ox + (l.x - box.minX) * k, oy + (l.y - box.minY) * k, r, 0, Math.PI * 2);
 			ctx.fill();
-		}
+		});
 	}
 	if (now - pvLast >= 1000 / PV_FPS) { pvLast = now; drawNodePreviews(env); }
 	requestAnimationFrame(frame);
@@ -634,6 +668,15 @@ async function run() {
 // ---------- ui ----------
 function bindUi() {
 	const wrap = gId('wrap');
+	const setRes = () => {
+		const x = parseInt(gId('resX').value, 10), y = parseInt(gId('resY').value, 10);
+		if (x >= 1 && y >= 1) G.res = { x: Math.min(x, LSGraph.MAX_RES), y: Math.min(y, LSGraph.MAX_RES) };
+		else if (!gId('resX').value && !gId('resY').value) delete G.res;
+		else return; // wait for the other number
+		layoutLeds();
+		changed();
+	};
+	gId('resX').onchange = gId('resY').onchange = setRes;
 	gId('gName').onchange = e => { G.name = e.target.value.trim() || 'Untitled'; changed(); };
 	gId('btnNew').onclick = () => { if (confirm('Replace this slot with a new graph?')) { G = LSGraph.newGraph('Graph ' + slot); sel = null; changed(); } };
 	gId('btnSave').onclick = () => saveToControllers(false);

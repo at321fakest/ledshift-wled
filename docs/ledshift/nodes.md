@@ -32,7 +32,7 @@ graph keeps running with the phone or laptop off.
 ## On a phone
 
 Below 700 px wide the canvas takes the whole screen: **+ Node** opens the node library, the
-**Node settings** drawer opens when a node is tapped, and the map preview floats in the corner.
+**Settings** drawer opens when a node is tapped, and the map preview floats in the corner.
 Drag a node by its title or body to move it (the drawer stays shut), drag empty canvas to pan,
 pinch to zoom. A side of a node without ports has no port strip, so nodes stay short.
 
@@ -41,6 +41,23 @@ edge; the default on phones) and left to right. Each node keeps a position for e
 so switching back keeps your arrangement; a graph with no positions for a direction yet is
 laid out in order. **Tidy** lays the graph out again: every node one step after the deepest
 node feeding it.
+
+## Resolution
+
+**Graph → Resolution** (in Settings) sets a canvas of X × Y cells for the graph, like a
+TouchDesigner TOP. Empty is Auto: each LED is shaded at its own position. With a size set, each
+LED takes the colour of the centre of the cell it falls in, so small sizes give a pixelated look.
+The canvas frame keeps the map's convention: its longer side runs 0..1.
+
+- With a map, the canvas covers the map's box. Maps saved from this version record the box's width
+  and height in `ledmap.json` (`ls.mb` = [minX, minY, longer side, width, height]); with an older
+  map the controller uses a square box.
+- On a 2D matrix without a map, the canvas covers the matrix.
+- A strip without a map is laid out row by row, X LEDs per row, and starts over after Y rows, so
+  a 300-LED strip at 30 × 10 shows the whole canvas once.
+
+The size travels with the program as `"rx"` and `"ry"` in `/lsg<slot>.json`, and the editor's
+preview, node thumbnails and feedback grid use the same canvas.
 
 ## Generators
 
