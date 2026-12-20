@@ -233,7 +233,8 @@
 		'Blends each LED with the previous frame, read from a moved, zoomed (per frame) and rotated (degrees per frame) spot: trails, tunnels and spirals. Goes right before Pixel out.');
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
-	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1]], ['color'], null, 'Colour from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient.');
+	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1], ['repeat', 1], ['offset', 0], ['speed', 0]], ['color'], null,
+		'Colour from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient. Unconnected, i is the LED position across, so the whole gradient spans the canvas; repeat fits it that many times (below 1 stretches it), offset shifts it and speed scrolls it (cycles per second).');
 	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
 		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the centre or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
 	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
@@ -252,6 +253,7 @@
 		displace: { amount: [0, 0.5], angle: [0, 1] },
 		noisewarp: { amount: [0, 0.5], scale: [0.5, 20], speed: [0, 2] },
 		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, lfo: { rate: [0, 4] },
+		palette: { repeat: [0.1, 16], offset: [-1, 1], speed: [-2, 2] },
 		ramp: { offset: [-1, 1], speed: [-2, 2], repeat: [1, 16], feather: [0, 1], radialScale: [0.05, 10] },
 		noisegen: { scale: [0.1, 20], speed: [0, 3], amplitude: [0, 2], octaves: [1, 6], persistence: [0, 1], lacunarity: [1, 4], seed: [0, 999], exponent: [0.1, 8], offsetX: [-20, 20], offsetY: [-20, 20], thresholdMin: [0, 1], thresholdMax: [0, 1] }
 	};
@@ -464,7 +466,16 @@
 		if (!cn) errors.push(hasFb ? 'Connect a colour to Feedback' : 'Connect a colour to Pixel out');
 		else if (cn.type === 'hsv') { input(cn, 'h', 0); input(cn, 's', 1); input(cn, 'v', 1); code.push(OP.OUT_HSV); }
 		else if (cn.type === 'rgb') { input(cn, 'r', 1); input(cn, 'g', 1); input(cn, 'b', 1); code.push(OP.OUT_RGB); }
-		else if (cn.type === 'palette') { input(cn, 'i', 0); input(cn, 'v', 1); code.push(OP.OUT_PAL); }
+		else if (cn.type === 'palette') {
+			// index = i * repeat + offset + time * speed (unconnected i: the LED's x); default steps are left out
+			const lk = name => !!linkTo[cn.id + ':' + name];
+			if (lk('i')) input(cn, 'i', 0); else code.push(OP.U);
+			if (lk('repeat') || param(cn, 'repeat', 1) !== 1) { input(cn, 'repeat', 1); code.push(OP.MUL); }
+			if (lk('offset') || param(cn, 'offset', 0) !== 0) { input(cn, 'offset', 0); code.push(OP.ADD); }
+			if (lk('speed') || param(cn, 'speed', 0) !== 0) { code.push(OP.T); input(cn, 'speed', 0); code.push(OP.MUL, OP.ADD); }
+			input(cn, 'v', 1);
+			code.push(OP.OUT_PAL);
+		}
 		else errors.push('Pixel out needs an HSV, RGB or Palette node');
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);

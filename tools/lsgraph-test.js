@@ -235,6 +235,12 @@ describe('palette gradient', () => {
 		assert.strictEqual(G.compile(pg({})).pal, null);
 		assert.strictEqual(G.compile(pg({ pal: 200 })).pal, 200);
 	});
+	it('spans the canvas when i is unconnected, repeat and offset move along it', () => {
+		const at = (p, u) => G.run(G.compile(graph([n('p', 'palette', p), n('o', 'out')], [l('p', 'color', 'o', 'color')])).code, { u, v: 0, t: 0, i: 0 }, (i, v) => [Math.round(i * 255), 0, 0])[0];
+		assert.deepStrictEqual([0, 0.5].map(u => at({}, u)), [0, 128]);
+		assert.strictEqual(at({ repeat: 2 }, 0.75), 128);  // second copy, halfway
+		assert.strictEqual(at({ offset: 0.25 }, 0.5), 191);
+	});
 	it('travels with the program only when chosen', () => {
 		const c = G.compile(pg({ pal: 7 }));
 		assert.ok(G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"pal":7') < G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"code"'));

@@ -178,7 +178,7 @@ const homeHost = onDevice ? location.host : '';
 // family colours (nerdGRAPH families: generator amber, math green, texture teal, post purple, io lime)
 const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
 // generators read the LED position on an unconnected x or y
-const posIn = (t, name) => t.group === 'Generate' && (name === 'x' || name === 'y');
+const posIn = (t, name) => (t.group === 'Generate' && (name === 'x' || name === 'y')) || (t.type === 'palette' && name === 'i');
 const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 24, ROW = 20, PAD_TOP = 4, PAD_BOT = 6, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)

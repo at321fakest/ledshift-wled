@@ -52,6 +52,13 @@ graph. Custom gradients are numbered per controller (200, 199, ...), so a fixed 
 shows the same colours on every controller only when they hold the same gradients in the same order.
 Palettes 1-5 are made from the segment's colours and are reached through Segment palette.
 
+Where on the gradient each LED sits is `i * repeat + offset + time * speed`, wrapped to 0..1. With
+`i` unconnected it is the LED's position across (x), so the whole gradient spans the canvas once.
+**repeat** (Auragen's name) fits it that many times across, and values below 1 stretch it so only
+part shows. **offset** shifts it, and **speed** scrolls it in cycles per second. Connect a Ramp to `i`
+for vertical, diagonal, radial or angular gradients. Steps left at their defaults add no work on the
+controller.
+
 ## Resolution
 
 **Graph → Resolution** (in Settings) sets a canvas of X × Y cells for the graph, like a
