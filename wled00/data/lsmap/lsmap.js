@@ -35,7 +35,8 @@
 			stage: { w: 400, h: 300 },  // drawing area in cm
 			cell: 0,                     // grid cell size in cm, 0 = automatic
 			controllers: [],             // {id, name, host, outputs:[{start,len}]}
-			fixtures: []                 // strips and grids, see fixtureLeds()
+			fixtures: [],                // strips and grids, see fixtureLeds(); f.group = group id
+			groups: []                   // {id, name}: sections of LEDs, one WLED segment each
 		};
 	}
 
@@ -237,7 +238,7 @@
 		const mb = isFinite(all.minX) ? [round4(all.minX), round4(all.minY), round4(Math.max(all.maxX - all.minX, all.maxY - all.minY) || 1)] : [0, 0, 1];
 		map.controllers.forEach(c => {
 			const mine = leds.filter(l => l.f.ctrl === c.id && l.phys >= 0);
-			const res = { id: c.id, name: c.name, host: c.host, cell: 0, ox: 0, oy: 0, width: 0, height: 0, placed: 0, nudged: 0, shared: 0, unplaced: 0, cells: [], ledmap: null };
+			const res = { id: c.id, name: c.name, host: c.host, cell: 0, ox: 0, oy: 0, width: 0, height: 0, placed: 0, nudged: 0, shared: 0, unplaced: 0, cells: [], ledmap: null, segs: null };
 			out.push(res);
 			if (!mine.length) { res.unplaced = controllerLength(c); return; }
 			const b = boundsOf(mine);
@@ -276,8 +277,58 @@
 				map: grid
 			};
 			if (dup.length) res.ledmap.dup = dup;
+			res.segs = groupSegments(map, c, res, issues);
 		});
 		return { controllers: out, issues };
+	}
+
+	/*
+		Groups as WLED segments on one controller: each group that has LEDs here gets the
+		rectangle of grid cells its LEDs sit in (2D segments are rectangles), named after the
+		group. LEDs outside every group are covered by a first segment "Other" spanning the
+		whole grid; later segments draw over earlier ones. Returns null when the map has no
+		groups, so the controller keeps its own segments.
+	*/
+	function groupSegments(map, c, res, issues) {
+		const groups = map.groups || [];
+		if (!groups.length || !res.cells.length) return null;
+		const groupOf = {};
+		map.fixtures.forEach(f => { if (f.group && groups.some(g => g.id === f.group)) groupOf[f.id] = f.group; });
+		const rects = {};
+		let other = false;
+		res.cells.forEach(q => {
+			const g = groupOf[q.f];
+			if (!g) { other = true; return; }
+			const r = rects[g] || (rects[g] = { x0: q.x, x1: q.x, y0: q.y, y1: q.y });
+			r.x0 = Math.min(r.x0, q.x); r.x1 = Math.max(r.x1, q.x);
+			r.y0 = Math.min(r.y0, q.y); r.y1 = Math.max(r.y1, q.y);
+		});
+		const segs = [];
+		const full = n => ({ n, start: 0, stop: res.width, startY: 0, stopY: res.height, sel: true });
+		if (other || !Object.keys(rects).length) segs.push(full(Object.keys(rects).length ? 'Other' : 'All'));
+		groups.forEach(g => {
+			const r = rects[g.id];
+			if (r) segs.push({ n: safeName(g.name || 'Group'), start: r.x0, stop: r.x1 + 1, startY: r.y0, stopY: r.y1 + 1, sel: true, g: g.id });
+		});
+		// a group's rectangle that takes in LEDs of another group paints them too
+		segs.forEach((a, i) => {
+			if (!a.g) return;
+			const hit = new Set();
+			res.cells.forEach(q => {
+				const g = groupOf[q.f];
+				if (g && g !== a.g && q.x >= a.start && q.x < a.stop && q.y >= a.startY && q.y < a.stopY) hit.add(g);
+			});
+			hit.forEach(g => {
+				const b = segs.find(s => s.g === g);
+				if (b && segs.indexOf(b) < i) issues.push({ level: 'warn', msg: `${c.name}: group ${a.n} covers LEDs of ${b.n}; there they show ${a.n}. Move the fixtures apart or into one group.` });
+			});
+		});
+		return segs;
+	}
+
+	// /lsgroups.json for a controller: a /json/state body the LEDshift usermod applies at boot
+	function groupsToJson(segs) {
+		return JSON.stringify({ seg: segs.map((s, id) => ({ id, n: s.n, start: s.start, stop: s.stop, startY: s.startY, stopY: s.stopY, sel: s.sel })) });
 	}
 
 	// closest empty cell within radius r (ring by ring), or null
@@ -425,7 +476,7 @@
 	return {
 		VERSION, MAX_DIM, MAX_CELLS,
 		newMap, samplePolyline, polyLength, fixtureCount, fixtureLeds, fixtureSpacing,
-		physIndex, controllerLength, validate, compile, ledmapToJson,
+		physIndex, controllerLength, validate, compile, ledmapToJson, groupsToJson,
 		cutPolyline, splitStrip, transformFixture, insertPoint, fixtureCenter
 	};
 });

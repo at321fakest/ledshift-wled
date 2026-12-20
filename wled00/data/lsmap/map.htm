@@ -38,7 +38,7 @@ aside { width: 270px; flex-shrink: 0; padding: 12px; overflow-y: auto; display: 
 #right { width: 300px; border-left: 1px solid var(--s2); }
 #stage { flex-grow: 1; position: relative; min-width: 0; background: #0E0F13; }
 #svg { width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
-.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--s1); border: 1px solid var(--soft); }
+.tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--s1); border: 1px solid var(--soft); }
 .tabs button { border: 0; background: transparent; }
 .tabs button.on { background: var(--s2); color: var(--tx); font-weight: 600; }
 .item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-height: 52px; text-align: left; background: transparent; border-color: transparent; border-radius: 12px; }
@@ -47,6 +47,7 @@ aside { width: 270px; flex-shrink: 0; padding: 12px; overflow-y: auto; display: 
 .item .s { display: block; font-size: 12px; color: var(--mut); }
 .dot { width: 10px; height: 10px; border-radius: 5px; flex-shrink: 0; }
 .card { padding: 12px; border-radius: 14px; background: var(--s1); border: 1px solid var(--soft); display: flex; flex-direction: column; gap: 8px; }
+.card.sel { border-color: var(--acc); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .mut { color: var(--mut); font-size: 12px; }
 .issue { font-size: 12px; padding: 6px 8px; border-radius: 8px; background: var(--s2); }
@@ -114,9 +115,11 @@ header button, header label, header input { white-space: nowrap; flex-shrink: 0;
 		<div class="tabs" role="tablist">
 			<button id="tabFx" class="on" role="tab">Fixtures</button>
 			<button id="tabCtl" role="tab">Controllers</button>
+			<button id="tabGrp" role="tab">Groups</button>
 		</div>
 		<div id="fxList"></div>
 		<div id="ctlList" hidden></div>
+		<div id="grpList" hidden></div>
 	</aside>
 	<section id="stage">
 		<svg id="svg" xmlns="http://www.w3.org/2000/svg" aria-label="Map canvas"></svg>
@@ -141,6 +144,8 @@ let M, sel = null, tool = 'select', view = { x: 0, y: 0, w: 400, h: 300 }, draft
 let compiled = null, photo = null, saveTimer = 0, preview = null, leftTab = 'fx';
 let selCtl = null, undoStack = [], lastSnap = '', live = null;
 const ctlState = {}; // id -> {busy, err}
+const GROUP_COLORS = ['#FF4FA3', '#3DDC84', '#3B82F6', '#F97316', '#8B5CF6', '#14B8A6', '#FFB547', '#E5E7EB'];
+let selGrp = null; // group highlighted on the canvas
 const OUT_COLORS = ['#FFB547', '#14B8A6', '#8B5CF6', '#FF4FA3', '#3B82F6', '#3DDC84', '#F97316', '#E5E7EB'];
 const pointers = new Map(); // active touches, for pinch zoom
 
@@ -164,6 +169,7 @@ async function init() {
 	if (homeHost && !M.controllers.some(c => c.host === homeHost)) addController(homeHost);
 	bindUi();
 	setTool('select');
+	fixIds();
 	placeControllers();
 	lastSnap = JSON.stringify(M);
 	fit();
@@ -271,6 +277,14 @@ function toWorld(e) {
 }
 function fixture(id) { return M.fixtures.find(f => f.id === id); }
 function colorOf(f) { return COLORS[M.fixtures.indexOf(f) % COLORS.length]; }
+function groupOf(f) { return (M.groups || []).find(g => g.id === f.group) || null; }
+function groupColor(g) { return g ? GROUP_COLORS[M.groups.indexOf(g) % GROUP_COLORS.length] : '#5A606B'; }
+function addGroup(name) {
+	M.groups = M.groups || [];
+	const g = { id: newId('g'), name: name || 'Group ' + (M.groups.length + 1) };
+	M.groups.push(g);
+	return g;
+}
 function ctlOf(f) { return M.controllers.find(c => c.id === f.ctrl); }
 function constrain(a, b) { // snap b to 45° steps from a
 	const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
@@ -285,11 +299,19 @@ function nextOffset(ctrl, out, except) {
 	return end;
 }
 
+// ids stay unique even when several are made in the same millisecond
+let idSeq = 0;
+function newId(prefix) { return prefix + Date.now().toString(36) + (idSeq++).toString(36); }
+// maps saved before ids were unique can hold fixtures that share one; give each its own
+function fixIds() {
+	const seen = new Set();
+	M.fixtures.forEach(f => { if (!f.id || seen.has(f.id)) f.id = newId('f'); seen.add(f.id); });
+}
 function newFixture(props) {
 	const last = M.fixtures[M.fixtures.length - 1];
 	const ctrl = last ? last.ctrl : (M.controllers[0] ? M.controllers[0].id : '');
 	const out = last ? last.out : 0;
-	const f = Object.assign({ id: 'f' + Date.now().toString(36), ctrl, out, offset: 0, reverse: false }, props);
+	const f = Object.assign({ id: newId('f'), ctrl, out, offset: 0, reverse: false }, props);
 	f.offset = nextOffset(f.ctrl, f.out, f);
 	M.fixtures.push(f);
 	sel = f.id;
@@ -360,9 +382,10 @@ function render() {
 	h += renderWires(p) + renderControllers(p);
 	const isLive = !!live;
 	M.fixtures.forEach(f => {
-		const col = colorOf(f), isSel = f.id === sel, leds = LSMap.fixtureLeds(f);
+		const col = leftTab === 'grp' ? groupColor(groupOf(f)) : colorOf(f), isSel = f.id === sel, leds = LSMap.fixtureLeds(f);
 		const r = Math.max(Math.min(LSMap.fixtureSpacing(f) * (isLive ? 0.45 : 0.32), isLive ? 6 : 4), 2.2 * p);
-		h += `<g class="fx" data-f="${f.id}" opacity="${sel && !isSel && !isLive ? 0.55 : 1}">`;
+		const dim = !isLive && ((sel && !isSel) || (selGrp && f.group !== selGrp));
+		h += `<g class="fx" data-f="${f.id}" opacity="${dim ? 0.4 : 1}">`;
 		if (f.type === 'grid') {
 			h += `<rect class="body" x="${f.origin[0]}" y="${f.origin[1]}" width="${f.size[0]}" height="${f.size[1]}" stroke="${col}" stroke-width="${p}" stroke-dasharray="${4 * p} ${3 * p}"/>`;
 			h += `<rect class="hit" x="${f.origin[0]}" y="${f.origin[1]}" width="${f.size[0]}" height="${f.size[1]}" fill="transparent"/>`;
@@ -374,6 +397,7 @@ function render() {
 		h += renderPixels(f, leds, isLive ? null : col, r, p);
 		h += '</g>';
 	});
+	h += renderGroups(p);
 	const sf = fixture(sel);
 	if (sf && tool === 'select') {
 		const hr = 6 * p;
@@ -488,6 +512,23 @@ function renderControllers(p) {
 	return h;
 }
 
+// The rectangle each group gets as a WLED segment on each controller (see LSMap.compile).
+function renderGroups(p) {
+	if (!compiled || !(M.groups || []).length || live) return '';
+	let h = '';
+	compiled.controllers.forEach(c => {
+		(c.segs || []).forEach(s => {
+			const g = M.groups.find(x => x.id === s.g);
+			if (!g) return;
+			const col = groupColor(g), on = selGrp === g.id || leftTab === 'grp';
+			const x = c.ox + s.start * c.cell, y = c.oy + s.startY * c.cell, w = (s.stop - s.start) * c.cell, hh = (s.stopY - s.startY) * c.cell;
+			h += `<rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="${col}" fill-opacity="${selGrp === g.id ? 0.12 : 0.04}" stroke="${col}" stroke-width="${(selGrp === g.id ? 2 : 1) * p}" stroke-dasharray="${6 * p} ${4 * p}" opacity="${on ? 0.9 : 0.45}" pointer-events="none"/>`;
+			if (on) h += `<text x="${x}" y="${y - 4 * p}" font-size="${11 * p}" fill="${col}" pointer-events="none">${esc(g.name)}</text>`;
+		});
+	});
+	return h;
+}
+
 function hint() {
 	const t = {
 		select: 'Drag fixtures or controllers to move them, drag the round handles to reshape, double-click a strip to add a bend (double-click a handle to remove it). Drag empty space to pan, pinch or scroll to zoom.',
@@ -527,6 +568,19 @@ function renderLists() {
 		<button data-act="find">Find controllers on this network</button>
 		<button data-act="missing">Add strips for empty outputs</button></div>`;
 	gId('ctlList').innerHTML = h;
+
+	h = `<p class="mut" style="margin:0 0 8px">A group is a section of LEDs you control as one: it becomes a WLED segment with its name on every controller it reaches, so effects, colours and presets can differ per group. Split strips to section them, then pick a group for each piece in its settings.</p>`;
+	(M.groups || []).forEach(g => {
+		const fx = M.fixtures.filter(f => f.group === g.id), n = fx.reduce((a, f) => a + LSMap.fixtureCount(f), 0);
+		h += `<div class="card${selGrp === g.id ? ' sel' : ''}" style="gap:6px"><div style="display:flex;gap:8px;align-items:center"><span class="dot" style="background:${groupColor(g)}"></span>
+			<input data-gname="${g.id}" value="${esc(g.name)}" style="flex-grow:1;min-width:0"></div>
+			<div class="mut">${fx.length} fixture(s) · ${n} LEDs${fx.length ? ': ' + fx.map(f => esc(f.name || 'Untitled')).join(', ') : ''}</div>
+			<div style="display:flex;gap:6px"><button data-gsel="${g.id}">${selGrp === g.id ? 'Hide' : 'Show'}</button><button data-gadd="${g.id}"${fixture(sel) ? '' : ' disabled'} title="Put the selected fixture in this group">Add selected</button><button class="ghost" data-gdel="${g.id}">Delete</button></div></div>`;
+	});
+	const loose = M.fixtures.filter(f => !groupOf(f)).length;
+	if ((M.groups || []).length && loose) h += `<p class="mut">${loose} fixture(s) in no group: a segment "Other" under the groups covers them.</p>`;
+	h += `<button data-act="newgroup" style="width:100%">+ New group${fixture(sel) ? ' from selected fixture' : ''}</button>`;
+	gId('grpList').innerHTML = h;
 }
 
 function renderProps() {
@@ -553,6 +607,7 @@ function renderProps() {
 	let h = `<div class="card"><label>Name<input data-k="name" value="${esc(f.name || '')}"></label>
 		<label>Controller<select data-k="ctrl"><option value="">—</option>${ctlOpts}</select></label>
 		<label>Output<select data-k="out">${outOpts || '<option>Add a controller first</option>'}</select></label>
+		<label>Group<select data-k="group"><option value="">No group</option>${(M.groups || []).map(g => `<option value="${g.id}"${g.id === f.group ? ' selected' : ''}>${esc(g.name)}</option>`).join('')}<option value="__new">+ New group…</option></select></label>
 		<div class="grid2"><label>First LED on output<input type="number" min="0" data-k="offset" value="${f.offset | 0}"></label>`;
 	if (f.type === 'grid') {
 		h += `<label>Start corner<select data-k="start">${['tl', 'tr', 'bl', 'br'].map(s => `<option value="${s}"${(f.start || 'tl') === s ? ' selected' : ''}>${{ tl: 'Top left', tr: 'Top right', bl: 'Bottom left', br: 'Bottom right' }[s]}</option>`).join('')}</select></label></div>
@@ -790,6 +845,9 @@ async function applyToControllers() {
 	for (const c of targets) {
 		try {
 			await upload(c.host, '/ledmap.json', LSMap.ledmapToJson(c.ledmap));
+			// groups: segments the LEDshift usermod applies at boot; no groups: the controller keeps its own
+			if (c.segs) await upload(c.host, '/lsgroups.json', LSMap.groupsToJson(c.segs));
+			else await fetch(url(c.host, '/edit?func=delete&path=/lsgroups.json')).catch(() => {});
 			done.push(c.name);
 		} catch (e) { failed.push(`${c.name}: ${e.message}`); }
 	}
@@ -799,6 +857,10 @@ async function applyToControllers() {
 	if (reboot) for (const c of targets) {
 		if (!done.includes(c.name)) continue;
 		try { await fetch(url(c.host, '/json/state'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"rb":true}' }); } catch (e) {}
+	}
+	if (!reboot) for (const c of targets) { // no restart: apply the groups now
+		if (!done.includes(c.name) || !c.segs) continue;
+		try { await fetch(url(c.host, '/json/state'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"ls":{"groups":true}}' }); } catch (e) {}
 	}
 	btn.disabled = false;
 	if (failed.length) toast('Failed: ' + failed.join('; '), true);
@@ -869,7 +931,7 @@ function doSplit(f, k) {
 	const parts = LSMap.splitStrip(f, k);
 	if (!parts) { toast('Pick an LED after the first one', true); return; }
 	parts[0].id = f.id;
-	parts[1].id = 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
+	parts[1].id = newId('f');
 	parts[1].name = (f.name || 'Strip') + ' (2)';
 	M.fixtures.splice(M.fixtures.indexOf(f), 1, parts[0], parts[1]);
 	sel = parts[1].id; selCtl = null;
@@ -906,13 +968,21 @@ function bindUi() {
 		document.body.classList.remove('p-list', 'p-edit');
 		if (b.dataset.panel) document.body.classList.add(b.dataset.panel);
 		document.querySelectorAll('#mtabs button').forEach(x => x.classList.toggle('on', x === b));
-		requestAnimationFrame(render); // the canvas changed size
+		requestAnimationFrame(fit); // the canvas changed size: fit the map to it again
 	});
 	document.addEventListener('click', e => {
 		const t = e.target.closest('[data-act]');
 		if (!t) return;
 		if (t.dataset.act === 'find') findControllers();
 		if (t.dataset.act === 'missing') addMissingStrips();
+		if (t.dataset.act === 'newgroup') {
+			const f = fixture(sel), name = prompt('Group name', f ? f.name || '' : '');
+			if (name === null) return;
+			const g = addGroup(name.trim());
+			if (f) f.group = g.id;
+			selGrp = g.id;
+			changed();
+		}
 	});
 	gId('density').value = M.density;
 	gId('density').onchange = e => { M.density = Math.max(1, +e.target.value || 60); changed(); };
@@ -934,13 +1004,14 @@ function bindUi() {
 		file.text().then(t => {
 			const m = JSON.parse(t);
 			if (m.v !== LSMap.VERSION || !Array.isArray(m.fixtures)) throw new Error('not a LEDshift map');
-			M = m; M.density = M.density || 60; sel = null; fit(); changed();
+			M = m; M.density = M.density || 60; fixIds(); sel = null; fit(); changed();
 		}).catch(err => toast('Import failed: ' + err.message, true));
 		e.target.value = '';
 	};
 	gId('btnApply').onclick = applyToControllers;
 	gId('tabFx').onclick = () => switchTab('fx');
 	gId('tabCtl').onclick = () => switchTab('ctl');
+	gId('tabGrp').onclick = () => switchTab('grp');
 	gId('zIn').onclick = () => zoomAt(0.8, view.x + view.w / 2, view.y + view.h / 2);
 	gId('zOut').onclick = () => zoomAt(1.25, view.x + view.w / 2, view.y + view.h / 2);
 	gId('zFit').onclick = fit;
@@ -951,6 +1022,14 @@ function bindUi() {
 		const t = e.target.closest('button');
 		if (!t) return;
 		if (t.dataset.sel) { sel = t.dataset.sel; changed(false); }
+		if (t.dataset.gsel) { selGrp = selGrp === t.dataset.gsel ? null : t.dataset.gsel; changed(false); }
+		if (t.dataset.gadd && fixture(sel)) { fixture(sel).group = t.dataset.gadd; changed(); }
+		if (t.dataset.gdel && confirm('Delete this group? Its fixtures stay on the map.')) {
+			M.groups = M.groups.filter(g => g.id !== t.dataset.gdel);
+			M.fixtures.forEach(f => { if (f.group === t.dataset.gdel) delete f.group; });
+			if (selGrp === t.dataset.gdel) selGrp = null;
+			changed();
+		}
 		if (t.dataset.refresh) refreshController(M.controllers.find(c => c.id === t.dataset.refresh));
 		if (t.dataset.delc && confirm('Remove this controller from the map?')) {
 			M.controllers = M.controllers.filter(c => c.id !== t.dataset.delc);
@@ -963,6 +1042,11 @@ function bindUi() {
 		}
 	});
 	gId('left').addEventListener('change', e => {
+		if (e.target.dataset.gname) {
+			const g = M.groups.find(x => x.id === e.target.dataset.gname);
+			if (g) { g.name = e.target.value.trim() || g.name; changed(); }
+			return;
+		}
 		const id = e.target.dataset.outs;
 		if (!id) return;
 		const c = M.controllers.find(x => x.id === id);
@@ -978,6 +1062,12 @@ function bindUi() {
 		if (t.dataset.stage) { M.stage[t.dataset.stage] = Math.max(1, +t.value || 1); fit(); changed(); return; }
 		if (!f || !t.dataset.k) return;
 		const k = t.dataset.k;
+		if (k === 'group') {
+			if (t.value === '__new') { const name = prompt('Group name', f.name || ''); if (name === null) { renderProps(); return; } f.group = addGroup(name.trim()).id; }
+			else if (t.value) f.group = t.value; else delete f.group;
+			changed();
+			return;
+		}
 		if (t.type === 'checkbox') f[k] = t.checked;
 		else if (['offset', 'count', 'cols', 'rows', 'out'].includes(k)) f[k] = Math.max(k === 'offset' || k === 'out' ? 0 : 1, parseInt(t.value) || 0);
 		else f[k] = t.value;
@@ -1156,8 +1246,11 @@ function switchTab(t) {
 	leftTab = t;
 	gId('tabFx').classList.toggle('on', t === 'fx');
 	gId('tabCtl').classList.toggle('on', t === 'ctl');
+	gId('tabGrp').classList.toggle('on', t === 'grp');
 	gId('fxList').hidden = t !== 'fx';
 	gId('ctlList').hidden = t !== 'ctl';
+	gId('grpList').hidden = t !== 'grp';
+	if (M) render(); // the Groups tab colours LEDs by group
 }
 
 function toast(msg, err = false) {

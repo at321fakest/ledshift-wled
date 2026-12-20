@@ -256,7 +256,30 @@ class LEDshiftUsermod : public Usermod {
     bool clockLeader = false;
     uint16_t beatSec = 10;
     unsigned long lastBeat = 0;
+    bool groupsPending = true; // apply /lsgroups.json once the strip runs
     static const char _name[];
+
+    // Map groups are segments. /lsgroups.json is a /json/state body ({"seg":[...]}, one named
+    // segment per group) written by the map editor; applying it at boot keeps the groups across
+    // restarts. Segments after the groups are removed so leftovers from an older layout go away.
+    void applyGroups() {
+      if (!WLED_FS.exists(F("/lsgroups.json"))) { groupsPending = false; return; }
+      if (!requestJSONBufferLock(USERMOD_ID_LEDSHIFT)) return; // busy: try again next loop
+      groupsPending = false;
+      if (readObjectFromFile(PSTR("/lsgroups.json"), nullptr, pDoc)) {
+        JsonArray seg = (*pDoc)[F("seg")];
+        if (!seg.isNull() && seg.size() > 0) {
+          for (unsigned id = seg.size(); id < strip.getSegmentsNum(); id++) {
+            JsonObject gone = seg.createNestedObject();
+            gone[F("id")] = id;
+            gone[F("stop")] = 0;
+          }
+          deserializeState(pDoc->as<JsonObject>(), CALL_MODE_NO_NOTIFY);
+          DEBUG_PRINTF_P(PSTR("LEDshift: %u groups applied\n"), seg.size());
+        }
+      }
+      releaseJSONBufferLock();
+    }
 
   public:
     void setup() override {
@@ -265,6 +288,7 @@ class LEDshiftUsermod : public Usermod {
 
     void loop() override {
       if (reloadMap) { reloadMap = false; loadMapInfo(); }
+      if (groupsPending && !strip.isUpdating()) applyGroups();
       if (requestedSlot >= 0) {
         const int slot = requestedSlot;
         requestedSlot = -1;
@@ -293,7 +317,9 @@ class LEDshiftUsermod : public Usermod {
 
     void readFromJsonState(JsonObject& root) override {
       JsonObject ls = root[F("ls")];
-      if (ls.isNull() || !(ls[F("reload")] | false)) return;
+      if (ls.isNull()) return;
+      if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
+      if (!(ls[F("reload")] | false)) return;
       for (CachedProgram &p : cache) { p.slot = -1; p.ok = false; }
       reloadMap = true;
     }

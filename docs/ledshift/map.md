@@ -93,6 +93,32 @@ The editor doubles as a previz of the installation:
   squares one LED pitch wide with a black gap. It is a browser setting (`lsmap-pix`).
 - Undo keeps the last 50 changes in memory.
 
+## Groups
+
+A group is a section of LEDs controlled as one. Fixtures carry their group (`f.group`,
+an id from `groups: [{id, name}]` in the map source), so split a strip to put its pieces
+in different groups; split pieces and duplicates keep the group.
+
+`LSMap.compile()` turns groups into WLED segments per controller (`segs`):
+
+- each group with LEDs on the controller gets the rectangle of grid cells its LEDs sit in,
+  named after the group (2D segments are rectangles; cells without LEDs inside it do nothing);
+- if some LEDs there are in no group, a first segment "Other" spans the whole grid, so they
+  still show something; later segments draw over it;
+- a controller with no grouped LEDs gets one segment "All";
+- a group whose rectangle takes in LEDs of an earlier group is reported, because those LEDs
+  then show the later group.
+
+All segments are selected (`sel`), so controls sent without a segment id reach every group.
+Graphs see whole-map coordinates in every segment, so one graph stays continuous across groups.
+
+Applying writes `/lsgroups.json` to each controller: a `/json/state` body
+(`{"seg":[{"id":0,"n":"Other","start":0,"stop":w,"startY":0,"stopY":h,"sel":true},...]}`).
+The LEDshift usermod applies it once after every boot and removes segments after the last
+group, so the groups come back after a restart even if segments were changed in WLED's UI;
+`{"ls":{"groups":true}}` applies it again without a restart. A map without groups deletes
+`/lsgroups.json`, and the controllers keep whatever segments they have.
+
 ## Applying to controllers
 
 `Apply to controllers` uploads `/ledmap.json` to each controller through `/upload`, saves the

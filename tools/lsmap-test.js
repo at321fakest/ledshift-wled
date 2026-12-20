@@ -224,4 +224,54 @@ describe('previz editing', () => {
 		assert.deepStrictEqual(L.fixtureLeds(f), before);
 	});
 });
+
+describe('groups', () => {
+	// one controller, a 10-LED strip along the top and a 10-LED strip along the bottom
+	function twoStrips() {
+		const m = L.newMap('g');
+		m.controllers.push({ id: 'a', name: 'A', host: 'a', outputs: [{ start: 0, len: 20 }] });
+		m.fixtures.push({ id: 'top', type: 'strip', ctrl: 'a', out: 0, offset: 0, count: 10, points: [[0, 0, 0], [90, 0, 0]] });
+		m.fixtures.push({ id: 'bot', type: 'strip', ctrl: 'a', out: 0, offset: 10, count: 10, points: [[0, 50, 0], [90, 50, 0]] });
+		m.cell = 10;
+		return m;
+	}
+
+	it('without groups the controller keeps its own segments', () => {
+		assert.strictEqual(L.compile(twoStrips()).controllers[0].segs, null);
+	});
+
+	it('each group becomes the rectangle of its cells, ungrouped LEDs get a full "Other" segment first', () => {
+		const m = twoStrips();
+		m.groups = [{ id: 'g1', name: 'Roof' }];
+		m.fixtures[0].group = 'g1';
+		const c = L.compile(m).controllers[0];
+		assert.strictEqual(c.segs.length, 2);
+		assert.deepStrictEqual([c.segs[0].n, c.segs[0].start, c.segs[0].stop, c.segs[0].startY, c.segs[0].stopY], ['Other', 0, c.width, 0, c.height]);
+		assert.deepStrictEqual([c.segs[1].n, c.segs[1].start, c.segs[1].stop, c.segs[1].startY, c.segs[1].stopY], ['Roof', 0, 10, 0, 1]);
+		const j = JSON.parse(L.groupsToJson(c.segs));
+		assert.deepStrictEqual(j.seg.map(s => s.id), [0, 1]);
+		assert.ok(j.seg.every(s => s.sel === true && s.g === undefined));
+	});
+
+	it('when every LED is grouped there is no "Other" segment', () => {
+		const m = twoStrips();
+		m.groups = [{ id: 'g1', name: 'Top' }, { id: 'g2', name: 'Bottom' }];
+		m.fixtures[0].group = 'g1'; m.fixtures[1].group = 'g2';
+		const r = L.compile(m), c = r.controllers[0];
+		assert.deepStrictEqual(c.segs.map(s => s.n), ['Top', 'Bottom']);
+		assert.ok(!r.issues.some(i => /covers/.test(i.msg)));
+	});
+
+	it('warns when a group rectangle takes in LEDs of an earlier group', () => {
+		// a short strip top left, and an L-shaped strip whose rectangle takes it in
+		const m = twoStrips();
+		m.fixtures[0].count = 5; m.fixtures[0].points = [[0, 0, 0], [40, 0, 0]];
+		m.fixtures.push({ id: 'el', type: 'strip', ctrl: 'a', out: 1, offset: 0, count: 13, points: [[0, 30, 0], [90, 30, 0], [90, 0, 0]] });
+		m.controllers[0].outputs = [{ start: 0, len: 20 }, { start: 20, len: 13 }];
+		m.groups = [{ id: 'g1', name: 'Top' }, { id: 'g2', name: 'Corner' }];
+		m.fixtures[0].group = 'g1'; m.fixtures[2].group = 'g2';
+		const r = L.compile(m);
+		assert.ok(r.issues.some(i => i.level === 'warn' && /Corner covers LEDs of Top/.test(i.msg)));
+	});
+});
 // AI: end
