@@ -320,6 +320,33 @@
 			if (src) value(src[0], src[1]);
 			else code.push(OP.CONST, param(n, name, dflt));
 		}
+		/*
+			Colour × number: a Multiply with a colour on one input and a number on the other dims the
+			colour (a mask). Colours are not values on the stack, so the number joins the colour node's
+			brightness instead: v for HSV and Palette, each channel for RGB. Two colours cannot be multiplied.
+		*/
+		const COLOR_TYPES = ['hsv', 'rgb', 'palette', 'feedback'];
+		function givesColour(id, depth = 0) {
+			const n = byId[id];
+			if (!n || depth > 32) return false;
+			if (COLOR_TYPES.includes(n.type)) return true;
+			if (n.type !== 'mul') return false;
+			const a = linkTo[n.id + ':a'], b = linkTo[n.id + ':b'];
+			return !!(a && givesColour(a[0], depth + 1)) || !!(b && givesColour(b[0], depth + 1));
+		}
+		// follows Multiplys down to the colour node; dims collects [node, number input] to multiply in
+		function colourNode(c, dims) {
+			while (c && c.type === 'mul') {
+				const a = linkTo[c.id + ':a'], b = linkTo[c.id + ':b'];
+				const ca = !!(a && givesColour(a[0])), cb = !!(b && givesColour(b[0]));
+				if (ca && cb) { errors.push('Multiply can dim a colour by a number, not mix two colours'); return null; }
+				if (!ca && !cb) return c;
+				dims.push([c, ca ? 'b' : 'a']);
+				c = byId[(ca ? a : b)[0]];
+			}
+			return c;
+		}
+		const dimBy = dims => dims.forEach(([m, name]) => { input(m, name, 1); code.push(OP.MUL); });
 		function value(id, port) {
 			const n = byId[id];
 			if (!n) { errors.push('Link from a missing node'); code.push(OP.CONST, 0); return; }
@@ -357,7 +384,7 @@
 				code.push(OP.T); input(n, 'speed', 0.2); code.push(OP.MUL);
 				code.push(OP.NOISE, OP.CONST, 0.5, OP.SUB, OP.CONST, 2, OP.MUL, OP.MUL, OP.ADD);
 			} else if (n.type === 'feedback' || n.type === 'hsv' || n.type === 'rgb' || n.type === 'palette' || n.type === 'out') {
-				errors.push(`${t.label} gives a colour: connect it to a colour input`);
+				errors.push(`${t.label} gives a colour: connect it to Pixel out, Feedback or a Multiply that dims it`);
 				code.push(OP.CONST, 0);
 			} else if (n.type === 'value') {
 				code.push(OP.CONST, param(n, 'value', 0.5));
@@ -439,7 +466,7 @@
 		if (probe) {
 			const pn = byId[probe.id], pt = pn && T[pn.type];
 			if (!pt) return { code: [], errors: ['no node'], ops: 0 };
-			if (pt.group === 'Color' || pn.type === 'out') {
+			if (pt.group === 'Color' || pn.type === 'out' || (pn.type === 'mul' && givesColour(pn.id))) {
 				// preview a colour node as if it fed Pixel out (feedback shows its input)
 				let c = pn.type === 'out' ? null : pn;
 				while (c && c.type === 'feedback') { const l = linkTo[c.id + ':color']; c = l && byId[l[0]]; }
@@ -452,20 +479,22 @@
 			}
 		}
 		let src = linkTo[out.id + ':color'];
-		let cn = src && byId[src[0]];
+		const dims = [];
+		let cn = colourNode(src && byId[src[0]], dims);
 		let hasFb = false;
 		if (cn && cn.type === 'feedback') {
 			hasFb = true;
 			['decay', 'offsetX', 'offsetY', 'zoom', 'rotate'].forEach((name, i) => input(cn, name, [0.9, 0, 0, 1, 0][i]));
 			const mode = Math.round(param(cn, 'mode', 0));
 			code.push(OP.FB, mode >= 0 && mode < FB_MODES.length ? mode : 0);
+			if (dims.length) { errors.push('Dim the colour before Feedback, not after it'); dims.length = 0; }
 			src = linkTo[cn.id + ':color'];
-			cn = src && byId[src[0]];
+			cn = colourNode(src && byId[src[0]], dims);
 			if (cn && cn.type === 'feedback') { errors.push('Only one Feedback per graph'); cn = null; }
 		}
 		if (!cn) errors.push(hasFb ? 'Connect a colour to Feedback' : 'Connect a colour to Pixel out');
-		else if (cn.type === 'hsv') { input(cn, 'h', 0); input(cn, 's', 1); input(cn, 'v', 1); code.push(OP.OUT_HSV); }
-		else if (cn.type === 'rgb') { input(cn, 'r', 1); input(cn, 'g', 1); input(cn, 'b', 1); code.push(OP.OUT_RGB); }
+		else if (cn.type === 'hsv') { input(cn, 'h', 0); input(cn, 's', 1); input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_HSV); }
+		else if (cn.type === 'rgb') { ['r', 'g', 'b'].forEach(ch => { input(cn, ch, 1); dimBy(dims); }); code.push(OP.OUT_RGB); }
 		else if (cn.type === 'palette') {
 			// index = i * repeat + offset + time * speed (unconnected i: the LED's x); default steps are left out
 			const lk = name => !!linkTo[cn.id + ':' + name];
@@ -474,9 +503,10 @@
 			if (lk('offset') || param(cn, 'offset', 0) !== 0) { input(cn, 'offset', 0); code.push(OP.ADD); }
 			if (lk('speed') || param(cn, 'speed', 0) !== 0) { code.push(OP.T); input(cn, 'speed', 0); code.push(OP.MUL, OP.ADD); }
 			input(cn, 'v', 1);
+			dimBy(dims);
 			code.push(OP.OUT_PAL);
 		}
-		else errors.push('Pixel out needs an HSV, RGB or Palette node');
+		else errors.push(cn.type === 'mul' ? 'Pixel out needs a colour: Multiply has only numbers here' : 'Pixel out needs an HSV, RGB or Palette node');
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });

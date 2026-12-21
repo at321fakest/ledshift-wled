@@ -59,6 +59,15 @@ part shows. **offset** shifts it, and **speed** scrolls it in cycles per second.
 for vertical, diagonal, radial or angular gradients. Steps left at their defaults add no work on the
 controller.
 
+## Dimming a colour
+
+Wires carry numbers. HSV, RGB, Palette and Feedback make a colour, and that colour can go to
+Pixel out, to Feedback, or into a **Multiply** with a number on its other input. That Multiply
+dims the colour like a mask: 0 is black and 1 leaves it unchanged. On the controller the number
+joins the colour node's brightness (v for HSV and Palette, each channel for RGB). A Multiply can
+dim a colour that is already dimmed, but cannot multiply two colours. A colour cannot feed a
+number input such as HSV's h. Dim a colour before it reaches Feedback, not after.
+
 ## Resolution
 
 **Graph → Resolution** (in Settings) sets a canvas of X × Y cells for the graph, like a

@@ -247,4 +247,30 @@ describe('palette gradient', () => {
 		assert.ok(!G.programJson({ name: 'a' }, c.code, null).includes('pal'));
 	});
 });
+
+describe('colour times number', () => {
+	const env = u => ({ u, v: 0, t: 0, i: 0 });
+	it('dims a palette by a ramp (the mask case)', () => {
+		const g = graph([n('pos', 'position'), n('p', 'palette'), n('r', 'ramp'), n('m', 'mul'), n('o', 'out')],
+			[l('pos', 'x', 'p', 'i'), l('p', 'color', 'm', 'a'), l('r', 'out', 'm', 'b'), l('m', 'out', 'o', 'color')]);
+		const c = G.compile(g);
+		assert.deepStrictEqual(c.errors, []);
+		const white = () => [255, 255, 255], at = u => G.run(c.code, env(u), (i, v) => white().map(x => Math.round(x * v)))[0];
+		assert.ok(at(0.02) < 20 && at(0.98) > 235, at(0.02) + ' .. ' + at(0.98));
+	});
+	it('dims HSV and RGB, with the number on either side', () => {
+		const hsv = G.compile(graph([n('c', 'hsv', { h: 0, s: 0, v: 1 }), n('k', 'value', { value: 0.5 }), n('m', 'mul'), n('o', 'out')],
+			[l('k', 'out', 'm', 'a'), l('c', 'color', 'm', 'b'), l('m', 'out', 'o', 'color')]));
+		assert.deepStrictEqual(G.run(hsv.code, env(0)), [128, 128, 128]);
+		const rgb = G.compile(graph([n('c', 'rgb'), n('k', 'value', { value: 0.5 }), n('m', 'mul'), n('o', 'out')],
+			[l('c', 'color', 'm', 'a'), l('k', 'out', 'm', 'b'), l('m', 'out', 'o', 'color')]));
+		assert.deepStrictEqual(G.run(rgb.code, env(0)), [128, 128, 128]);
+	});
+	it('refuses two colours, and a colour used as a number', () => {
+		const two = G.compile(graph([n('a', 'hsv'), n('b', 'rgb'), n('m', 'mul'), n('o', 'out')], [l('a', 'color', 'm', 'a'), l('b', 'color', 'm', 'b'), l('m', 'out', 'o', 'color')]));
+		assert.ok(two.errors.some(e => /not mix two colours/.test(e)));
+		const num = G.compile(graph([n('p', 'palette'), n('m', 'mul'), n('c', 'hsv'), n('o', 'out')], [l('p', 'color', 'm', 'a'), l('m', 'out', 'c', 'h'), l('c', 'color', 'o', 'color')]));
+		assert.ok(num.errors.some(e => /gives a colour/.test(e)));
+	});
+});
 // AI: end
