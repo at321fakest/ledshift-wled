@@ -691,6 +691,57 @@ function splitLayer(g, m, cut, rows, name) {
 	toast(`Split ${segName(g)}: ${name} is the new piece`);
 	return true;
 }
+/*
+	While the split sheet is open the lights show the cut: temporary segments (named LSUI.TEMP, so
+	the UIs leave them out) on top of everything paint the part that stays cyan, the new piece
+	magenta and its first LED (or column / row) white. One request at a time; the latest cut wins.
+*/
+const CUT_COLS = { stays: [0, 70, 90], fresh: [90, 0, 60], edge: [255, 255, 255] };
+const cutPrev = { host: null, ids: [], busy: null, next: null };
+// segment rects for seg g cut at cut (rows: along y), stays / fresh / edge
+function cutRects(g, cut, rows) {
+	const box = { start: g.start, stop: g.stop }, is2d = (g.stopY || 1) - (g.startY || 0) > 1;
+	if (is2d) Object.assign(box, { startY: g.startY || 0, stopY: g.stopY });
+	const a = rows ? 'startY' : 'start', b = rows ? 'stopY' : 'stop';
+	return [
+		Object.assign({}, box, { [b]: cut, col: [CUT_COLS.stays] }),
+		Object.assign({}, box, { [a]: cut + 1, col: [CUT_COLS.fresh] }),
+		Object.assign({}, box, { [a]: cut, [b]: cut + 1, col: [CUT_COLS.edge] })
+	].filter(r => r[b] > r[a]);
+}
+function cutSend(body) {
+	const host = cutPrev.host;
+	if (cutPrev.busy) { cutPrev.next = body; return cutPrev.busy; }
+	cutPrev.busy = postJson(host, '/json/state', body).catch(() => {}).then(() => {
+		cutPrev.busy = null;
+		const n = cutPrev.next; cutPrev.next = null;
+		if (n) return cutSend(n);
+	});
+	return cutPrev.busy;
+}
+// shows the cut on the lights of the current controller
+function showCut(g, cut, rows) {
+	const c = ctl[cur];
+	if (!c || !c.state) return;
+	if (!cutPrev.ids.length) {
+		const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32, top = Math.max(...c.state.seg.map(x => x.id));
+		if (top + 3 >= max) return; // no room: the sheet still works without the preview
+		cutPrev.host = cur; cutPrev.ids = [top + 1, top + 2, top + 3];
+	}
+	const rects = cutRects(g, cut, rows), seg = cutPrev.ids.map((id, i) => rects[i]
+		? Object.assign({ id, n: LSUI.TEMP, fx: 0, bri: 255, on: true, sel: false, bm: 0, rev: false, mi: false, grp: 1, spc: 0, of: 0, frz: false }, rects[i])
+		: { id, stop: 0 });
+	cutSend({ tt: 0, seg });
+}
+// removes the preview; resolves once the controller has it
+function clearCut() {
+	if (!cutPrev.ids.length) return Promise.resolve();
+	const body = { tt: 0, seg: cutPrev.ids.map(id => ({ id, stop: 0 })) };
+	cutPrev.ids = []; cutPrev.next = null;
+	return (cutPrev.busy || Promise.resolve()).then(() => postJson(cutPrev.host, '/json/state', body)).catch(() => {});
+}
+addEventListener('pagehide', clearCut);
+document.addEventListener('visibilitychange', () => { if (document.hidden) clearCut(); });
 function openSplit(g, m) {
 	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
 	const is2d = (g.stopY || 1) - (g.startY || 0) > 1;
@@ -702,6 +753,7 @@ function openSplit(g, m) {
 		<div class="slider"><span id="spLbl">Cut before</span><input type="range" id="spAt"></div>
 		<div class="line"><input type="number" id="spNum" style="width:96px"><div class="grow mut" id="spNote" style="white-space:pre-line"></div></div>
 		<label class="mut">Name of the new piece<input id="spName" maxlength="32" value="${esc(def)}"></label>
+		<div class="mut">On the lights: <b style="color:#0bd">cyan</b> stays, <b style="color:#d3a">magenta</b> is the new piece, the <b>white</b> LED is its first.</div>
 		<div class="mut">Both pieces keep the current look${m ? ' and mask' : ''}. Change one afterwards to give it its own effect.</div>
 		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="split">Split</button></div>`;
 	const at = gId('spAt'), num = gId('spNum');
@@ -711,6 +763,7 @@ function openSplit(g, m) {
 	const show = () => {
 		const [a, b] = range(), k = +at.value, unit = rows ? 'Rows' : is2d ? 'Columns' : 'LEDs';
 		num.value = k;
+		showCut(g, k, rows);
 		gId('spLbl').textContent = rows ? 'Cut above' : 'Cut before';
 		gId('spNote').textContent = `Stays: ${unit} ${a}–${k - 1} (${k - a})\nNew: ${unit} ${k}–${b - 1} (${b - k})`;
 	};
@@ -730,8 +783,9 @@ function openSplit(g, m) {
 		if ((rows ? (g.stopY || 1) - (g.startY || 0) : g.stop - g.start) < 2) { toast('Too small to split this way', true); return; }
 		setup();
 	};
-	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
-	card.querySelector('[data-a=split]').onclick = () => { if (splitLayer(g, m, +at.value, rows, gId('spName').value)) sh.hidden = true; };
+	card.querySelector('[data-a=cancel]').onclick = () => { sh.hidden = true; clearCut(); };
+	// the preview goes first, so the new piece can take its segment id
+	card.querySelector('[data-a=split]').onclick = () => clearCut().then(() => { if (splitLayer(g, m, +at.value, rows, gId('spName').value)) sh.hidden = true; });
 	setup();
 	sh.hidden = false;
 }

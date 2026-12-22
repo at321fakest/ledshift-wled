@@ -88,6 +88,11 @@ keeps a mask above it with the piece's name. WLED clears a segment's name when i
 without a name in the same request, so the shrunk pieces send their name again. Splitting needs
 free segments (`info.leds.maxseg`): one, or two with a mask.
 
+While the sheet is open the lights show the cut, on top of everything: the part that stays
+cyan, the new piece magenta and its first LED (column, row) white. These are temporary segments
+named `ls-hold` (three more free segments; without them there is no preview). They go when the
+sheet closes, before the split is sent, and when the app is hidden.
+
 ## App start screen
 
 The Android app's start screen takes the theme, accent and logo from `/lsui.json` on the
