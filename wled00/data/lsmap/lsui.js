@@ -253,7 +253,66 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		});
 	}
 
+	// ---------- slider gate ----------
+	/*
+		In a scrolling page a range input moves as soon as a finger lands on it, so scrolling over one
+		changes it. gateSliders() turns that off for every range input on the page (pointer-events:
+		none) and drives them itself: a drag that goes sideways first moves the slider, relative to
+		where it was (no jump to the finger); one that goes up or down first is left to the page to
+		scroll (touch-action: pan-y); a tap does nothing. The input still gets its input and change
+		events, and the keyboard works as before. Ranges marked data-nogate keep the native handling.
+	*/
+	const GATE_PX = 10; // movement before a gesture counts as a drag
+	function gateSliders() {
+		if (gateSliders.on) return;
+		gateSliders.on = true;
+		const css = document.createElement('style');
+		css.textContent = 'input[type=range]:not([data-nogate]) { pointer-events: none; } :has(> input[type=range]:not([data-nogate])) { touch-action: pan-y; } input[type=range].gated::-webkit-slider-thumb { transform: scale(1.25); } input[type=range].gated::-moz-range-thumb { transform: scale(1.25); }';
+		document.head.appendChild(css);
+		// the gated range under (x, y), allowing a little slack above and below the track
+		const find = (el, x, y) => {
+			for (let p = el, k = 0; p && p !== document.body && k < 4; p = p.parentElement, k++) {
+				const hit = [...p.querySelectorAll('input[type=range]:not([data-nogate])')].find(r => {
+					const b = r.getBoundingClientRect();
+					return !r.disabled && b.width && x >= b.left - 8 && x <= b.right + 8 && y >= b.top - 14 && y <= b.bottom + 14;
+				});
+				if (hit) return hit;
+			}
+			return null;
+		};
+		let g = null;
+		document.addEventListener('pointerdown', e => {
+			if (e.button > 0) return;
+			const r = find(e.target, e.clientX, e.clientY);
+			g = r ? { r, id: e.pointerId, x: e.clientX, y: e.clientY, v: +r.value, on: false } : null;
+		}, true);
+		document.addEventListener('pointermove', e => {
+			if (!g || e.pointerId !== g.id) return;
+			const dx = e.clientX - g.x, dy = e.clientY - g.y;
+			if (!g.on) {
+				if (Math.abs(dy) > GATE_PX && Math.abs(dy) >= Math.abs(dx)) { g = null; return; } // a scroll
+				if (Math.abs(dx) < GATE_PX) return;
+				g.on = true; g.x = e.clientX; // start from here: no jump
+				g.r.classList.add('gated');
+				try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
+			}
+			const r = g.r, lo = +r.min || 0, hi = r.max === '' ? 100 : +r.max, w = r.getBoundingClientRect().width || 1;
+			const st = r.step === 'any' || !+r.step ? 0 : +r.step;
+			let v = Math.max(lo, Math.min(hi, g.v + (e.clientX - g.x) / w * (hi - lo)));
+			if (st) v = lo + Math.round((v - lo) / st) * st;
+			if (String(v) !== r.value && +r.value !== v) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); }
+			e.preventDefault();
+		}, { capture: true, passive: false });
+		const end = e => {
+			if (!g || e.pointerId !== g.id) return;
+			if (g.on) { g.r.classList.remove('gated'); g.r.dispatchEvent(new Event('change', { bubbles: true })); }
+			g = null;
+		};
+		document.addEventListener('pointerup', end, true);
+		document.addEventListener('pointercancel', end, true);
+	}
+
 	apply();
-	root.LSUI = { LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

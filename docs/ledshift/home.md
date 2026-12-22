@@ -126,6 +126,14 @@ lists, the Colors tab and Perform's next / previous / random effect and next pal
 palette knob. They are kept by name in the app settings (`hideFx`, `hidePal` in `lsui.json` on every
 controller). Solid always stays; a layer that uses a hidden one still shows it.
 
+## Slider gate
+
+`LSUI.gateSliders()` (Home, Nodes, Map) stops sliders from moving when a scroll starts on them. Range
+inputs get `pointer-events: none` and their containers `touch-action: pan-y`; the page drives them: a
+drag that goes sideways first (10 px) moves the slider relative to where it was, one that goes up or
+down first scrolls, a tap does nothing. Input and change events fire as before. Perform's board
+keeps native sliders (no scrolling there); `data-nogate` opts a slider out.
+
 ## Rename
 
 Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share
