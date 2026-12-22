@@ -139,7 +139,7 @@ button.icon svg { width: 22px; height: 22px; }
 .pairbtns { display: flex; gap: 6px; flex-wrap: wrap; }
 .pairbtns button { flex: 1; min-height: 36px; font-size: 12px; }
 #saveSheet .card { width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; background: var(--bar); }
-#saveSheet input:not([type=checkbox]) { width: 100%; height: 44px; font-size: 15px; }
+#saveSheet input:not([type=checkbox]):not([type=range]) { width: 100%; height: 44px; font-size: 15px; }
 #saveSheet label.line { min-height: 48px; }
 /* settings */
 .swrow { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -578,8 +578,9 @@ function updLayers() {
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
 			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
-			<button class="ghost" data-a="mask" style="justify-self:start;padding:0">+ Add a mask</button>`;
+			<div class="line"><button class="ghost" data-a="mask" style="padding:0">+ Add a mask</button><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
 		card.querySelector('[data-a=mask]').onclick = () => addMask(g);
+		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
 		const ps = card.querySelector('[data-k=pal]');
 		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
 		palo.forEach(o => ps.add(new Option(o.n, o.i)));
@@ -645,6 +646,95 @@ function addMask(g) {
 function removeMask(m) {
 	if (confirm('Remove the mask? The colour layer stays.')) segChange([{ id: m.id, stop: 0 }]);
 }
+
+// ---------- split ----------
+/*
+	Split cuts a layer in two at an LED (or, on a matrix, at a column or row). The first piece keeps
+	the layer's id and name; the second is a new segment with a copy of the look and its own name,
+	so it can get a different effect. A layer with a mask is split together with its mask.
+*/
+// the second piece of seg s, or null when cut is not inside it. rows: cut along y.
+function splitPiece(s, cut, rows) {
+	const a = rows ? s.startY || 0 : s.start, b = rows ? s.stopY || 1 : s.stop;
+	if (!(cut > a && cut < b)) return null;
+	const p = Object.assign({}, s);
+	['id', 'len', 'n'].forEach(k => delete p[k]);
+	if (rows) p.startY = cut; else p.start = cut;
+	return p;
+}
+function uniqueName(c, base) {
+	const used = new Set(c.state.seg.map(segName));
+	if (!used.has(base)) return base;
+	let i = 2;
+	while (used.has(`${base} ${i}`)) i++;
+	return `${base} ${i}`;
+}
+function splitLayer(g, m, cut, rows, name) {
+	const c = ctl[cur];
+	if (!c || !c.state) return false;
+	const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
+	const id = Math.max(...c.state.seg.map(x => x.id)) + 1;
+	if (id + (m ? 1 : 0) >= max) { toast('No free segments on this controller', true); return false; }
+	name = String(name || '').trim().slice(0, 32);
+	if (!name) { toast('Give the new piece a name', true); return false; }
+	if (c.state.seg.some(x => segName(x) === name)) { toast(name + ' is taken: pick another name', true); return false; }
+	const pg = splitPiece(g, cut, rows);
+	if (!pg) { toast('Pick an LED inside the layer', true); return false; }
+	const end = rows ? { stopY: cut } : { stop: cut };
+	// WLED clears the name of a segment whose LEDs change unless the name is sent along
+	const segs = [Object.assign({ id: g.id, n: segName(g) }, end), Object.assign(pg, { id, n: name })];
+	if (m) {
+		const pm = splitPiece(m, cut, rows);
+		segs.push(Object.assign({ id: m.id, n: m.n || segName(g) }, end), Object.assign(pm, { id: id + 1, n: name })); // above its colour piece
+	}
+	segChange(segs);
+	toast(`Split ${segName(g)}: ${name} is the new piece`);
+	return true;
+}
+function openSplit(g, m) {
+	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
+	const is2d = (g.stopY || 1) - (g.startY || 0) > 1;
+	if (g.stop - g.start < 2 && !is2d) { toast('This layer has only one LED', true); return; }
+	const id = Math.max(...c.state.seg.map(x => x.id)) + 1;
+	const def = uniqueName(c, g.n ? g.n + ' 2' : `Layer ${id + 1}`);
+	card.innerHTML = `<h2>Split ${esc(segName(g))}</h2>
+		${is2d ? '<div class="chips" id="spDir"><button data-dir="0" class="on">Columns</button><button data-dir="1">Rows</button></div>' : ''}
+		<div class="slider"><span id="spLbl">Cut before</span><input type="range" id="spAt"></div>
+		<div class="line"><input type="number" id="spNum" style="width:96px"><div class="grow mut" id="spNote" style="white-space:pre-line"></div></div>
+		<label class="mut">Name of the new piece<input id="spName" maxlength="32" value="${esc(def)}"></label>
+		<div class="mut">Both pieces keep the current look${m ? ' and mask' : ''}. Change one afterwards to give it its own effect.</div>
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="split">Split</button></div>`;
+	const at = gId('spAt'), num = gId('spNum');
+	let rows = false;
+	// LED numbers start at 0, like the LED ranges on the layer cards
+	const range = () => rows ? [g.startY || 0, g.stopY || 1] : [g.start, g.stop];
+	const show = () => {
+		const [a, b] = range(), k = +at.value, unit = rows ? 'Rows' : is2d ? 'Columns' : 'LEDs';
+		num.value = k;
+		gId('spLbl').textContent = rows ? 'Cut above' : 'Cut before';
+		gId('spNote').textContent = `Stays: ${unit} ${a}–${k - 1} (${k - a})\nNew: ${unit} ${k}–${b - 1} (${b - k})`;
+	};
+	const setup = () => {
+		const [a, b] = range();
+		at.min = a + 1; at.max = b - 1; at.value = Math.round((a + b) / 2);
+		num.min = a + 1; num.max = b - 1;
+		show();
+	};
+	at.oninput = show;
+	num.onchange = () => { const [a, b] = range(); at.value = Math.min(b - 1, Math.max(a + 1, +num.value || 0)); show(); };
+	if (is2d) gId('spDir').onclick = e => {
+		const b = e.target.closest('button');
+		if (!b) return;
+		rows = b.dataset.dir === '1';
+		gId('spDir').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+		if ((rows ? (g.stopY || 1) - (g.startY || 0) : g.stop - g.start) < 2) { toast('Too small to split this way', true); return; }
+		setup();
+	};
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	card.querySelector('[data-a=split]').onclick = () => { if (splitLayer(g, m, +at.value, rows, gId('spName').value)) sh.hidden = true; };
+	setup();
+	sh.hidden = false;
+}
 function pairCard(g, m) {
 	const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
 	const [ms, mi] = sliderNames(m.fx), [cs, ci] = sliderNames(g.fx);
@@ -663,7 +753,7 @@ function pairCard(g, m) {
 			<div class="slider"><span>${esc(cs)}</span><input type="range" min="0" max="255" data-s="g" data-k="sx"></div>
 			<div class="slider"><span>${esc(ci)}</span><input type="range" min="0" max="255" data-s="g" data-k="ix"></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-s="g" data-k="bri"></div></div>
-		<div class="pairbtns"><button data-a="smask">Save mask</button><button data-a="scol">Save colour</button><button class="ghost" data-a="rm">Remove mask</button></div>`;
+		<div class="pairbtns"><button data-a="smask">Save mask</button><button data-a="scol">Save colour</button><button class="ghost" data-a="rm">Remove mask</button><button class="ghost" data-a="split">Split…</button></div>`;
 	card.querySelectorAll('[data-k]').forEach(inp => {
 		const seg = inp.dataset.s === 'm' ? m : g, k = inp.dataset.k;
 		if (inp.type === 'checkbox') inp.checked = !!seg[k]; else inp.value = k === 'tm' ? seg.tm || 128 : seg[k];
@@ -679,6 +769,7 @@ function pairCard(g, m) {
 	card.querySelector('[data-a=smask]').onclick = () => openLayerSave('mask', m);
 	card.querySelector('[data-a=scol]').onclick = () => openLayerSave('colour', g);
 	card.querySelector('[data-a=rm]').onclick = () => removeMask(m);
+	card.querySelector('[data-a=split]').onclick = () => openSplit(g, m);
 	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
 	return card;
 }

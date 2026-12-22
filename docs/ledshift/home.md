@@ -78,6 +78,16 @@ the masks or only the layers under masks, so any mask goes with any colours. The
 (or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
 from Home they play on the chosen group. Partial presets, Colors and Perform leave masks alone.
 
+## Split
+
+**Split…** on a layer cuts it in two at an LED (on a matrix, at a column or a row). The first
+piece keeps the layer's segment and name; the second is a new segment with a copy of the look and
+a name of its own (default "<name> 2", or "Layer N" for an unnamed layer), so it shows as its own
+group chip and can get a different effect. A layer with a mask is split with its mask: each piece
+keeps a mask above it with the piece's name. WLED clears a segment's name when its LEDs change
+without a name in the same request, so the shrunk pieces send their name again. Splitting needs
+free segments (`info.leds.maxseg`): one, or two with a mask.
+
 ## App start screen
 
 The Android app's start screen takes the theme, accent and logo from `/lsui.json` on the
