@@ -18,6 +18,9 @@ namespace lsvm {
 constexpr int MAX_CODE  = 512;
 constexpr int MAX_STACK = 32;
 constexpr int MAX_REGS  = 16;
+constexpr int MAX_FRAME = 8;         // Trigger / Sound nodes per graph
+constexpr int MAX_FRAME_CODE = 192;  // numbers in a frame program
+constexpr int BANDS = 6;             // Sound bands: bass, low mid, mid, high mid, high, full
 
 enum Op : int {
   OP_END = 0, OP_CONST = 1,
@@ -26,8 +29,12 @@ enum Op : int {
   OP_WAVE = 40, OP_FRACT = 41, OP_ABS = 42, OP_FLOOR = 43, OP_SQRT = 44, OP_CLAMP01 = 45, OP_NEG = 46, OP_TRI = 47, OP_SAW = 48, OP_SQUARE = 49,
   OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
   OP_STORE = 90, OP_LOAD = 91,
+  OP_FRAME = 92, // immediate = frame value k; pushes it
   OP_OUT_HSV = 100, OP_OUT_RGB = 101, OP_OUT_PAL = 102,
-  OP_FB = 110  // pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
+  OP_FB = 110, // pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
+  // frame program only (run once per frame, before the LEDs); immediate = frame value k; push nothing
+  OP_TRIG = 120,  // pops input, threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
+  OP_SOUND = 121  // pops band, gain, decay
 };
 
 // Feedback: blend each pixel with the previous frame, sampled at a moved/zoomed/rotated spot.
@@ -38,7 +45,20 @@ struct Env {
   float u, v, t, i;
   float padX, padY, speed, intensity;
   float bass, mid, high, vol;
+  float band[BANDS];     // Sound node bands, 0..1
+  float fr[MAX_FRAME];   // frame values (Trigger / Sound outputs) for OP_FRAME
 };
+
+/*
+  State of the frame values between frames (one per segment running the graph).
+  Trigger: an attack-hold-decay-sustain-release envelope started when its input rises above
+  the threshold and released when it falls below. Sound: a band level that jumps up at once
+  and falls back by decay per 1/60 s.
+*/
+enum TrigPhase : uint8_t { TP_IDLE = 0, TP_ATTACK, TP_HOLD, TP_DECAY, TP_SUSTAIN, TP_RELEASE };
+struct TrigState { uint8_t phase; bool above; float value, el, from; };
+struct FrameState { TrigState tr[MAX_FRAME]; float snd[MAX_FRAME]; bool sndInit[MAX_FRAME]; float val[MAX_FRAME]; };
+static inline void resetFrame(FrameState& s) { for (int k = 0; k < MAX_FRAME; k++) { s.tr[k] = { TP_IDLE, false, 0, 0, 0 }; s.snd[k] = 0; s.sndInit[k] = false; s.val[k] = 0; } }
 
 enum ResultKind : uint8_t { R_NONE = 0, R_RGB = 1, R_HSV = 2, R_PAL = 3 };
 struct Result { ResultKind kind; float a, b, c; };
@@ -56,6 +76,57 @@ static inline float hash3(int32_t x, int32_t y, int32_t z) {
 
 static inline float fade(float t) { return t * t * (3.0f - 2.0f * t); }
 static inline float lerpf_(float a, float b, float t) { return a + (b - a) * t; }
+
+// envelope segment shapes: 0 linear, 1 ease in, 2 ease out, 3 ease in-out (quadratic)
+static inline float shapeEase(float t, int shape) {
+  t = clamp01f(t);
+  switch (shape) {
+    case 1: return t * t;
+    case 2: return 1.0f - (1.0f - t) * (1.0f - t);
+    case 3: return t < 0.5f ? 2.0f * t * t : 1.0f - 2.0f * (1.0f - t) * (1.0f - t);
+    default: return t;
+  }
+}
+
+// one frame of a Trigger envelope; p = threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
+static inline float stepTrigger(TrigState& s, float in, const float* p, float dt) {
+  const float thr = p[0], amp = clamp01f(p[1]);
+  const float at = p[2] > 0 ? p[2] : 0, ht = p[4] > 0 ? p[4] : 0, dct = p[5] > 0 ? p[5] : 0, sus = clamp01f(p[7]), rt = p[8] > 0 ? p[8] : 0;
+  const bool above = in > thr;
+  if (above && !s.above) { s.phase = TP_ATTACK; s.el = 0; s.from = s.value; }  // (re)start from where it is: no jump
+  else if (!above && s.above && s.phase != TP_RELEASE && s.phase != TP_IDLE) { s.phase = TP_RELEASE; s.el = 0; s.from = s.value; }
+  else s.el += dt;
+  s.above = above;
+  // move through every timed segment this frame has finished, carrying the time left over
+  for (int guard = 0; guard < 8; guard++) {
+    const float dur = s.phase == TP_ATTACK ? at : s.phase == TP_HOLD ? ht : s.phase == TP_DECAY ? dct : s.phase == TP_RELEASE ? rt : -1.0f;
+    if (dur < 0 || s.el < dur) break;
+    s.el -= dur;
+    if (s.phase == TP_ATTACK) s.phase = TP_HOLD;
+    else if (s.phase == TP_HOLD) s.phase = TP_DECAY;
+    else if (s.phase == TP_DECAY) s.phase = TP_SUSTAIN;
+    else { s.phase = TP_IDLE; s.el = 0; }
+  }
+  switch (s.phase) {
+    case TP_ATTACK:  s.value = s.from + (1.0f - s.from) * shapeEase(s.el / at, (int)p[3]); break;
+    case TP_HOLD:    s.value = 1.0f; break;
+    case TP_DECAY:   s.value = 1.0f + (sus - 1.0f) * shapeEase(s.el / dct, (int)p[6]); break;
+    case TP_SUSTAIN: s.value = sus; break;
+    case TP_RELEASE: s.value = s.from * (1.0f - shapeEase(s.el / rt, (int)p[9])); break;
+    default:         s.value = 0.0f; break;
+  }
+  return s.value * amp;
+}
+
+// one frame of a Sound node: level = tanh(band · gain), peaks fall by decay per 1/60 s
+static inline float stepSound(float& v, bool& init, float level, float gain, float decay, float dt) {
+  const float raw = tanhf(level * (gain < 0.1f ? 0.1f : gain));
+  const float d = decay < 0 ? 0 : (decay > 0.99f ? 0.99f : decay);
+  const float fall = v * powf(d, dt * 60.0f);
+  v = !init ? raw : (raw > fall ? raw : fall);
+  init = true;
+  return clamp01f(v);
+}
 
 static inline float noise3(float x, float y, float z) {
   const float flx = floorf(x), fly = floorf(y), flz = floorf(z);
@@ -92,7 +163,7 @@ static inline void hsv2rgb(float h, float s, float v, uint8_t &r, uint8_t &g, ui
 static inline int arity(int op) {
   switch (op) {
     case OP_CONST: case OP_LOAD: case OP_U: case OP_V: case OP_T: case OP_I: case OP_PADX: case OP_PADY:
-    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: return 0;
+    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_FRAME: return 0;
     case OP_WAVE: case OP_FRACT: case OP_ABS: case OP_FLOOR: case OP_SQRT: case OP_CLAMP01: case OP_NEG:
     case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_STORE: return 1;
     case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: case OP_ANGLE: return 2;
@@ -100,23 +171,29 @@ static inline int arity(int op) {
     case OP_DIST: return 4;
     case OP_REMAP: return 5;
     case OP_FB: return 5;
+    case OP_SOUND: return 3;
+    case OP_TRIG: return 11;
     default: return -1;
   }
 }
-static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB; }
+static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB || op == OP_FRAME || op == OP_TRIG || op == OP_SOUND; }
+static inline bool frameOnly(int op) { return op == OP_TRIG || op == OP_SOUND; }
 
 // Returns nullptr when the program is safe to run (no stack under/overflow, valid registers, one output).
-static inline const char* verify(const float* code, int len) {
+// frame: a frame program (Trigger / Sound ops, no output, ends with END and an empty stack).
+static inline const char* verify(const float* code, int len, bool frame = false) {
   int sp = 0;
   for (int pc = 0; pc < len; pc++) {
     const int op = (int)code[pc];
-    if (op == OP_END) return "no output";
+    if (op == OP_END) return frame ? (sp == 0 ? nullptr : "values left on stack") : "no output";
     const int a = arity(op);
     if (a < 0) return "unknown op";
+    if (frameOnly(op) && !frame) return "frame op outside frame program";
+    if (frame && (op == OP_FB || (op >= OP_OUT_HSV && op <= OP_OUT_PAL))) return "output in frame program";
     sp -= a;
     if (sp < 0) return "stack underflow";
     if (op >= OP_OUT_HSV && op <= OP_OUT_PAL) return sp == 0 ? nullptr : "values left on stack";
-    if (op != OP_STORE && op != OP_FB) sp++;
+    if (op != OP_STORE && op != OP_FB && !frameOnly(op)) sp++;
     if (sp > MAX_STACK) return "stack too deep";
     if (hasImm(op)) {
       if (++pc >= len) return "missing value";
@@ -125,13 +202,15 @@ static inline const char* verify(const float* code, int len) {
         if (r < 0 || r >= MAX_REGS) return "bad register";
       }
       if (op == OP_FB && !(code[pc] >= 0 && code[pc] < (float)FB_MODES)) return "bad blend mode";
+      if ((op == OP_FRAME || frameOnly(op)) && !(code[pc] >= 0 && code[pc] < (float)MAX_FRAME)) return "bad frame value";
     }
   }
-  return "no output";
+  return frame ? "missing end" : "no output";
 }
 
 // Run a verified program for one LED. fb (optional) receives the feedback settings, if the program has any.
-static inline Result run(const float* code, int len, const Env& e, Feedback* fb = nullptr) {
+// fs/dt: only for a frame program, whose Trigger / Sound ops update fs (and read earlier values from it).
+static inline Result run(const float* code, int len, const Env& e, Feedback* fb = nullptr, FrameState* fs = nullptr, float dt = 0) {
   if (fb) fb->on = false;
   float st[MAX_STACK];
   float reg[MAX_REGS] = {0};
@@ -189,6 +268,22 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       } break;
       case OP_STORE: reg[(int)code[pc++]] = LS_POP(); break;
       case OP_LOAD:  LS_PUSH(reg[(int)code[pc++]]); break;
+      case OP_FRAME: { const int k = (int)code[pc++]; LS_PUSH(fs ? fs->val[k] : e.fr[k]); } break;
+      case OP_TRIG: {
+        const int k = (int)code[pc++];
+        float p[10];
+        for (int j = 9; j >= 0; j--) p[j] = LS_POP();
+        const float in = LS_POP();
+        if (!fs) return { R_NONE, 0, 0, 0 };
+        fs->val[k] = stepTrigger(fs->tr[k], in, p, dt);
+      } break;
+      case OP_SOUND: {
+        const int k = (int)code[pc++];
+        const float decay = LS_POP(), gain = LS_POP(), bandF = LS_POP();
+        if (!fs) return { R_NONE, 0, 0, 0 };
+        const int band = bandF < 0 ? 0 : (bandF > BANDS - 1 ? BANDS - 1 : (int)bandF);
+        fs->val[k] = stepSound(fs->snd[k], fs->sndInit[k], e.band[band], gain, decay, dt);
+      } break;
       case OP_FB: {
         const float rot = LS_POP(), zoom = LS_POP(), oy = LS_POP(), ox = LS_POP(), decay = LS_POP();
         const int mode = (int)code[pc++];
@@ -203,6 +298,12 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
   #undef LS_POP
   #undef LS_PUSH
   return { R_NONE, 0, 0, 0 };
+}
+
+// Run a verified frame program once for this frame and hand its values to the LED programs (e.fr).
+static inline void runFrame(const float* code, int len, Env& e, FrameState& fs, float dt) {
+  if (len > 0) run(code, len, e, nullptr, &fs, dt);
+  for (int k = 0; k < MAX_FRAME; k++) e.fr[k] = fs.val[k];
 }
 
 // Where pixel (x, y) of a w×h grid reads the previous frame: around the grid centre, rotated

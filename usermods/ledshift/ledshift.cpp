@@ -9,6 +9,10 @@
     /ledmap.json, so every controller of a map works in the same coordinates.
   - Time is strip.now, which WLED's UDP sync keeps aligned between controllers.
   - JSON state {"ls":{"reload":true}} drops cached programs and re-reads the map info.
+  - Trigger / Sound nodes run once per frame in the program's "frame" part; their state lives in
+    the segment's effect data, before the previous frame Feedback keeps.
+  - Sound comes from the LEDshift app (phone mic, UDP "LSA1" packets on PHONE_AUDIO_PORT) while
+    it sends, otherwise from the audioreactive usermod (controller mic).
 */
 #include "wled.h"
 #include "ls_vm.h"
@@ -21,6 +25,9 @@ namespace {
 constexpr int CACHE_SLOTS = 4;     // programs kept in RAM (about 2 KB each)
 constexpr size_t MAX_FILE = 8192;  // largest program file accepted
 constexpr int MAX_SLOT = 31;       // custom3 range
+constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
+constexpr unsigned PHONE_AUDIO_MS = 500;       // phone sound counts this long after a packet
+constexpr size_t PHONE_AUDIO_LEN = 4 + lsvm::BANDS; // "LSA1" + one byte per band
 
 struct CachedProgram {
   int8_t   slot = -1;   // -1 = empty
@@ -29,8 +36,22 @@ struct CachedProgram {
   uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
   int16_t  pal = -1;        // fixed gradient of the Palette node ("pal", WLED palette id); -1 = segment palette
   uint16_t len = 0;
+  uint16_t flen = 0;        // frame program ("frame"), 0 = none
   float    code[lsvm::MAX_CODE];
+  float    frame[lsvm::MAX_FRAME_CODE];
 };
+
+// per-segment state of the frame values, at the start of the segment's effect data
+struct FrameHeader {
+  uint16_t magic;          // FRAME_MAGIC + slot: anything else (new data, other graph) starts over
+  uint32_t lastMs;
+  lsvm::FrameState fs;
+};
+constexpr uint16_t FRAME_MAGIC = 0x4C00;
+
+uint8_t phoneBand[lsvm::BANDS];
+unsigned long phoneMs = 0;
+bool phoneSeen = false;
 
 struct MapInfo {
   bool  valid = false;
@@ -90,7 +111,23 @@ void loadMapInfo() {
   DEBUG_PRINTF_P(PSTR("LEDshift map: cell %.2f at %.1f,%.1f span %.1f\n"), mapInfo.cell, mapInfo.ox, mapInfo.oy, mapInfo.span);
 }
 
-// Parse /lsg<slot>.json ({"v":1,"n":"..","code":[...]}) into a cache entry.
+// reads the numbers of the JSON array starting at q (just after its "[") into out; returns how many
+int readNumbers(char* q, float* out, int max) {
+  int n = 0;
+  while (n < max) {
+    while (*q == ' ' || *q == '\n' || *q == '\r' || *q == '\t') q++;
+    if (*q == ']' || *q == '\0') break;
+    char* next;
+    const float v = strtof(q, &next);
+    if (next == q) break; // not a number
+    out[n++] = v;
+    q = next;
+    while (*q == ' ' || *q == ',') q++;
+  }
+  return n;
+}
+
+// Parse /lsg<slot>.json ({"v":1,"n":"..","frame":[...],"code":[...]}) into a cache entry.
 void loadProgram(int slot) {
   CachedProgram &p = cache[nextVictim];
   nextVictim = (nextVictim + 1) % CACHE_SLOTS;
@@ -100,6 +137,7 @@ void loadProgram(int slot) {
   p.rx = p.ry = 0;
   p.pal = -1;
   p.len = 0;
+  p.flen = 0;
 
   char path[20];
   snprintf_P(path, sizeof(path), PSTR("/lsg%d.json"), slot);
@@ -119,19 +157,12 @@ void loadProgram(int slot) {
         }
         float pal = -1.0f;
         if (numberAfter(buf, "\"pal\":", pal) && pal >= 0.0f && pal <= 255.0f) p.pal = (int16_t)pal;
+        const char* fr = strstr(buf, "\"frame\":[");
+        if (fr) p.flen = readNumbers(const_cast<char*>(fr) + 9, p.frame, lsvm::MAX_FRAME_CODE);
         *const_cast<char*>(c) = '"';
-        char* q = const_cast<char*>(c) + 8;
-        while (p.len < lsvm::MAX_CODE) {
-          while (*q == ' ' || *q == '\n' || *q == '\r' || *q == '\t') q++;
-          if (*q == ']' || *q == '\0') break;
-          char* next;
-          const float v = strtof(q, &next);
-          if (next == q) break; // not a number
-          p.code[p.len++] = v;
-          q = next;
-          while (*q == ' ' || *q == ',') q++;
-        }
+        p.len = readNumbers(const_cast<char*>(c) + 8, p.code, lsvm::MAX_CODE);
         const char* err = lsvm::verify(p.code, p.len);
+        if (!err && p.flen) err = lsvm::verify(p.frame, p.flen, true);
         p.ok = (err == nullptr);
         for (int pc = 0; p.ok && pc < p.len; pc++) {
           const int op = (int)p.code[pc];
@@ -147,8 +178,22 @@ void loadProgram(int slot) {
   p.slot = slot; // publish (also when missing, so it is not re-read every frame)
 }
 
+/*
+  Sound for the graph: bass/mid/high/vol (Audio node) and six bands (Sound node). The phone's
+  levels while the app sends them, else the controller mic's 16 GEQ bands grouped as
+  bass 0-2, low mid 3-5, mid 6-8, high mid 9-11, high 12-15, full = volume.
+*/
 void fillAudio(lsvm::Env &e) {
   e.bass = e.mid = e.high = e.vol = 0.0f;
+  for (float &b : e.band) b = 0.0f;
+  if (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) {
+    for (int k = 0; k < lsvm::BANDS; k++) e.band[k] = phoneBand[k] / 255.0f;
+    e.bass = e.band[0];
+    e.mid  = (e.band[1] + e.band[2] + e.band[3]) / 3.0f;
+    e.high = e.band[4];
+    e.vol  = e.band[5];
+    return;
+  }
   um_data_t *um = nullptr;
   if (!UsermodManager::getUMData(&um, USERMOD_ID_AUDIOREACTIVE) || !um) return;
   const float volume = *(float*)um->u_data[0];
@@ -161,6 +206,13 @@ void fillAudio(lsvm::Env &e) {
   e.mid  = m / (6.0f * 255.0f);
   e.high = h / (6.0f * 255.0f);
   e.vol  = constrain(volume / 255.0f, 0.0f, 1.0f);
+  static const uint8_t first[lsvm::BANDS - 1] = { 0, 3, 6, 9, 12 }, count[lsvm::BANDS - 1] = { 3, 3, 3, 3, 4 };
+  for (int k = 0; k < lsvm::BANDS - 1; k++) {
+    unsigned sum = 0;
+    for (int j = 0; j < count[k]; j++) sum += fft[first[k] + j];
+    e.band[k] = sum / (count[k] * 255.0f);
+  }
+  e.band[lsvm::BANDS - 1] = e.vol;
 }
 
 // the program's fixed gradient for this frame (see mode_lsgraph); unused while usePal is false
@@ -223,6 +275,7 @@ static void mode_lsgraph(void) {
   if (!prog->ok) { SEGMENT.fill(BLACK); return; }
 
   lsvm::Env e;
+  for (float &v : e.fr) v = 0.0f;
   e.t = (strip.now % 3600000UL) * 0.001f; // seconds, wraps every hour
   e.padX = SEGMENT.custom1 / 255.0f;
   e.padY = SEGMENT.custom2 / 255.0f;
@@ -235,11 +288,23 @@ static void mode_lsgraph(void) {
   const int count = twoD ? w * h : (int)SEGLEN;
   const float iScale = count > 1 ? 1.0f / (count - 1) : 0.0f;
 
+  // Effect data: [FrameHeader when the graph has Trigger / Sound][previous frame when it has Feedback].
   // Feedback reads the previous frame while this one is drawn, so keep a copy of it first.
+  const size_t head = prog->flen ? sizeof(FrameHeader) : 0, pixels = prog->feedback ? count * sizeof(uint32_t) : 0;
   uint32_t* prev = nullptr;
-  if (prog->feedback && SEGMENT.allocateData(count * sizeof(uint32_t))) {
-    prev = reinterpret_cast<uint32_t*>(SEGENV.data);
-    if (SEGENV.call == 0) memset(prev, 0, count * sizeof(uint32_t));
+  const bool haveData = head + pixels > 0 && SEGMENT.allocateData(head + pixels);
+  if (haveData && head) {
+    FrameHeader* fh = reinterpret_cast<FrameHeader*>(SEGENV.data);
+    float dt = 0.0f;
+    if (SEGENV.call == 0 || fh->magic != FRAME_MAGIC + slot) { fh->magic = FRAME_MAGIC + slot; lsvm::resetFrame(fh->fs); }
+    else dt = min((strip.now - fh->lastMs) * 0.001f, 1.0f);
+    fh->lastMs = strip.now;
+    e.u = e.v = e.i = 0.0f;
+    lsvm::runFrame(prog->frame, prog->flen, e, fh->fs, dt);
+  }
+  if (haveData && pixels) {
+    prev = reinterpret_cast<uint32_t*>(SEGENV.data + head);
+    if (SEGENV.call == 0) memset(prev, 0, pixels);
     else if (twoD) { for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) prev[y * w + x] = SEGMENT.getPixelColorXY(x, y); }
     else for (int i = 0; i < count; i++) prev[i] = SEGMENT.getPixelColor(i);
   }
@@ -299,7 +364,22 @@ class LEDshiftUsermod : public Usermod {
     uint16_t beatSec = 10;
     unsigned long lastBeat = 0;
     bool groupsPending = true; // apply /lsgroups.json once the strip runs
+    bool phoneAudio = true;    // listen for the app's sound levels
+    bool phoneUdpOn = false;
+    WiFiUDP phoneUdp;
     static const char _name[];
+
+    // the app's sound: "LSA1" and one byte (0..255) per band; anything else is ignored
+    void readPhoneAudio() {
+      for (int n = 0; n < 8 && phoneUdp.parsePacket(); n++) {
+        uint8_t buf[PHONE_AUDIO_LEN + 1];
+        const int len = phoneUdp.read(buf, sizeof(buf));
+        if (len != (int)PHONE_AUDIO_LEN || memcmp(buf, "LSA1", 4) != 0) continue;
+        memcpy(phoneBand, buf + 4, lsvm::BANDS);
+        phoneMs = millis();
+        phoneSeen = true;
+      }
+    }
 
     // Map groups are segments. /lsgroups.json is a /json/state body ({"seg":[...]}, one named
     // segment per group) written by the map editor; applying it at boot keeps the groups across
@@ -383,7 +463,13 @@ class LEDshiftUsermod : public Usermod {
       strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
     }
 
+    void connected() override {
+      if (phoneUdpOn) phoneUdp.stop();
+      phoneUdpOn = phoneAudio && phoneUdp.begin(PHONE_AUDIO_PORT);
+    }
+
     void loop() override {
+      if (phoneUdpOn) readPhoneAudio();
       if (mc.on) {
         const unsigned long now = millis();
         if ((long)(now - mc.until) >= 0) stopMapCode();
@@ -406,6 +492,7 @@ class LEDshiftUsermod : public Usermod {
       JsonObject top = root.createNestedObject(FPSTR(_name));
       top[F("clockLeader")] = clockLeader;
       top[F("beatSec")] = beatSec;
+      top[F("phoneAudio")] = phoneAudio;
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -414,6 +501,9 @@ class LEDshiftUsermod : public Usermod {
       bool configComplete = getJsonValue(top[F("clockLeader")], clockLeader, false);
       configComplete &= getJsonValue(top[F("beatSec")], beatSec, (uint16_t)10);
       if (beatSec < BEAT_MIN_SEC) beatSec = BEAT_MIN_SEC;
+      const bool wasPhone = phoneAudio;
+      configComplete &= getJsonValue(top[F("phoneAudio")], phoneAudio, true);
+      if (phoneAudio != wasPhone && WLED_CONNECTED) connected(); // start or stop listening now
       return configComplete;
     }
 
@@ -442,6 +532,7 @@ class LEDshiftUsermod : public Usermod {
       else clk.add(F("own"));
       JsonObject ls = root.createNestedObject(F("ls"));
       ls[F("clk")] = (clockLeader && sendNotifications) ? 1 : (receiveNotificationEffects ? 2 : 0);
+      ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 

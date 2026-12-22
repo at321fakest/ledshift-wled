@@ -144,6 +144,14 @@ plays the graph, as a tap would (in the Brightness picker of a layer without a m
 Cancel, or a hand-off older than 6 hours, is dropped. `host` must be an address and `ret` a page of the
 same site, or the editor ignores the parameters.
 
+## Sound (phone mic)
+
+In the Android app, Settings › Sound has **Phone mic to the lights**. The app asks for the
+microphone, then sends six band levels to every controller while it is on screen (`LSApp.micStart`
+with the controller list; it stops in the background and resumes when the app is back). Sound
+nodes in graphs use them; without them they use the controller's own mic. The bars show what is
+sent. The card only shows in the app. See docs/ledshift/nodes.md, Sound and Trigger.
+
 ## Hidden effects and palettes
 
 Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)

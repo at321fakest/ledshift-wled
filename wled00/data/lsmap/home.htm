@@ -170,6 +170,9 @@ button.icon svg { width: 22px; height: 22px; }
 #fxGrid .live { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: var(--ok); }
 #fxGrid .t { font-size: 11px; color: var(--mut); }
 #fxGrid .newfx { border-style: dashed; border-color: var(--line); }
+.micbars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
+.micbars div { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; color: var(--mut); }
+.micbars i { display: block; width: 100%; height: 40px; border-radius: 4px; background: var(--acc); transform-origin: bottom; transform: scaleY(.02); transition: transform .08s linear; }
 #fxGrid .newfx .plus { height: 22px; line-height: 22px; text-align: center; font-size: 20px; color: var(--acc); }
 @media (min-width: 720px) { #fxGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } #fxSheet > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; } }
 /* save preset sheet */
@@ -1864,6 +1867,35 @@ async function goLive() {
 }
 
 // ---------- settings ----------
+/*
+	Phone mic → lights: the app listens and sends six band levels to every controller; graphs'
+	Sound and Audio nodes use them while they arrive, else the controller's own mic. The bars show
+	what is sent.
+*/
+const MIC_BANDS = ['Bass', 'Low mid', 'Mid', 'High mid', 'High', 'Full'];
+let micTimer = 0;
+function micState() { try { return JSON.parse(LSApp.micState()); } catch (e) { return { on: false, want: false, perm: false, lv: [] }; } }
+function micCard() {
+	const st = micState();
+	const card = el('div', 'card', `<h2>Sound</h2><div class="line"><div class="grow">Phone mic to the lights<div class="mut" id="micNote"></div></div><label class="sw"><input type="checkbox" id="micSw"${st.want ? ' checked' : ''}><span></span></label></div><div class="micbars" id="micBars">${MIC_BANDS.map(b => `<div><i></i><span>${b}</span></div>`).join('')}</div>`);
+	card.querySelector('#micSw').onchange = e => {
+		if (e.target.checked) LSApp.micStart(JSON.stringify(hosts)); else LSApp.micStop();
+		updMic();
+	};
+	clearInterval(micTimer);
+	micTimer = setInterval(() => { if (!document.body.contains(card)) { clearInterval(micTimer); micTimer = 0; } else updMic(); }, 100);
+	setTimeout(updMic);
+	return card;
+}
+function updMic() {
+	const st = micState(), note = gId('micNote'), bars = gId('micBars');
+	if (!note) return;
+	note.textContent = st.on ? `Sending to ${hosts.length} controller${hosts.length === 1 ? '' : 's'} while the app is open. Sound nodes use it; without it they use the controller's mic.`
+		: st.want && !st.perm ? 'Allow the microphone when Android asks.' : 'Off: Sound nodes use the controller\'s mic, if it has one.';
+	bars.hidden = !st.on;
+	bars.querySelectorAll('i').forEach((b, k) => { b.style.transform = `scaleY(${Math.max(0.02, st.lv[k] || 0)})`; });
+}
+
 function chipRow(items, on, pick, cls) {
 	const row = el('div', 'swrow');
 	items.forEach(([v, label, html]) => {
@@ -1911,6 +1943,9 @@ function updSettings() {
 		cc.appendChild(row);
 	});
 	box.appendChild(cc);
+
+	// phone mic: only in the Android app, which records and streams it (MicStreamer)
+	if (window.LSApp && LSApp.micStart) box.appendChild(micCard());
 
 	// effects and palettes the lists show
 	const hc = el('div', 'card', '<h2>Effects & palettes</h2>');

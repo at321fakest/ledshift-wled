@@ -124,11 +124,38 @@ Every node shows a live thumbnail of its output over the map (the **V** button h
 numbers as grey, x/y pairs as red/green, colours as colours. Feedback's thumbnail shows the
 colour going into it.
 
+## Sound and Trigger
+
+Parameter names, ranges and defaults follow Auragen's Sound and Trigger modifiers; the code is
+LEDshift's own.
+
+| Node | What it does |
+|---|---|
+| **Sound** | One band of the sound, 0 to 1: Bass, Low Mid, Mid, High Mid, High or Full. `gain` (0.1–8, 1.5) multiplies before a soft limit (tanh); the level jumps up at once and falls back by `decay` (0–0.99, 0.85) per 1/60 s. |
+| **Trigger** | An attack-hold-decay-sustain-release envelope. When `input` rises above `threshold` (0.5) it rises over `attackTime` (0.05 s) from wherever it is, stays at 1 for `holdTime` (0), falls to `sustainLevel` (0.5) over `decayTime` (0.1 s) and stays there while input stays above; when input drops it fades to 0 over `releaseTime` (0.3 s). Each segment has a shape (Linear, Ease In, Ease Out, Ease In-Out, quadratic). `amplitude` (0–1) scales the output. |
+
+Both keep state from frame to frame, so they run once per frame before the LEDs, in a separate
+frame program (`"frame"` in the program file). The LED program reads their outputs with
+`FRAME k` (92). A Trigger's inputs must be the same for every LED: Sound, Pad, Macros, Time,
+LFO, Value or maths on those (the editor refuses Position, Index and generators there). Up to 8
+Sound and Trigger nodes per graph. The state lives in the segment's effect data and starts over
+when the effect or graph changes.
+
+Where the sound comes from: the phone mic while the Android app streams it (Settings › Sound),
+else the controller's mic through the audioreactive usermod. The app sends UDP packets to port
+21330 of each controller, about 43 a second: `LSA1` and six bytes, the band levels 0–255,
+each levelled by its own slowly falling peak. A controller uses them for 500 ms after the last
+packet. The controller mic's 16 GEQ bands are grouped as bass 0–2, low mid 3–5, mid 6–8, high
+mid 9–11, high 12–15, and full is its volume. The old Audio node (bass, mid, high, vol) follows
+the same source. The usermod setting `phoneAudio` (on by default) turns the listener off;
+`/json/info` `ls.snd` says which source is live (2 phone, 1 controller mic, 0 none). The
+editor's preview uses the phone's levels while the app streams, else the Audio slider.
+
 ## Files
 
 | File | Content |
 |---|---|
-| `/lsg<slot>.json` (every controller) | the compiled program `{"v":1,"n":"name","code":[...]}` |
+| `/lsg<slot>.json` (every controller) | the compiled program `{"v":1,"n":"name","frame":[...],"code":[...]}` (`frame` only with Sound / Trigger) |
 | `/lsg<slot>.src.json` (first controller) | the graph itself, so the editor can reopen it |
 | `/lsgindex.json` (first controller) | `{"slots":{"<slot>":"name"}}`, the scene names shown in `/perform` |
 
@@ -150,7 +177,12 @@ identical:
 colours. It needs a C++ compiler, so it only runs with `LSVM_NATIVE=1`
 (default compiler: zig through `uv`; set `LSVM_CXX` to use another).
 
-Limits: 512 numbers per program, 32 stack entries, 16 registers. The controller verifies a
+The frame program uses `TRIG` (120, pops 11) and `SOUND` (121, pops 3), each with the frame value
+index as immediate; it has no output and ends with `END` on an empty stack.
+`tools/lsvm-parity-test.js` also runs the same input sequence through both frame runners.
+
+Limits: 512 numbers per program (192 in the frame program), 32 stack entries, 16 registers, 8
+frame values. The controller verifies a
 program before running it and draws black if it is invalid.
 
 <!-- AI: end -->

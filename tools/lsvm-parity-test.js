@@ -101,5 +101,63 @@ describe('VM parity (native)', { skip: !enabled && 'set LSVM_NATIVE=1 to compile
 		// float (C++) vs double (JS): allow a couple of steps, mostly from hue wrap-around at large t
 		assert.ok(worst <= 2, `max difference ${worst} at ${where}`);
 	});
+
+	/*
+		Trigger and Sound: the same input sequence through both frame runners. Gates step between
+		fixed levels (not slow ramps), so float vs double never puts a threshold crossing on
+		different frames.
+	*/
+	it('JS and C++ give the same Trigger and Sound values', () => {
+		const cxx = process.env.LSVM_CXX || 'uv run --no-project --with ziglang python -m ziglang c++';
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsvm-'));
+		const exe = path.join(dir, process.platform === 'win32' ? 'fr.exe' : 'fr');
+		execSync(`${cxx} -O2 -std=c++17 -o "${exe}" "${path.join(__dirname, '../usermods/ledshift/test/frame_parity.cpp')}"`, { stdio: 'inherit' });
+		const rand = rng(7), FRAMES = 150;
+		const graphs = [];
+		for (let shape = 0; shape < 4; shape++) {
+			graphs.push({ v: 1, name: 'sound→trigger shape ' + shape, nodes: [
+				{ id: 's', type: 'sound', params: { band: shape, gain: 2, decay: 0.8 } },
+				{ id: 'tr', type: 'trigger', params: { threshold: 0.4, attackShape: shape, decayShape: (shape + 1) % 4, releaseShape: (shape + 2) % 4, attackTime: 0.08, holdTime: 0.05, decayTime: 0.2, sustainLevel: 0.6, releaseTime: 0.4, amplitude: 0.9 } },
+				{ id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }
+			], links: [{ from: ['s', 'out'], to: ['tr', 'input'] }, { from: ['tr', 'out'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+		}
+		graphs.push({ v: 1, name: 'pad gate → chained triggers, zero times', nodes: [
+			{ id: 'k', type: 'pad', params: {} },
+			{ id: 'a', type: 'trigger', params: { threshold: 0.5, attackTime: 0, holdTime: 0, decayTime: 0, releaseTime: 0.1 } },
+			{ id: 'b', type: 'trigger', params: { threshold: 0.3, attackTime: 0.3, releaseTime: 0 } },
+			{ id: 's', type: 'sound', params: { band: 5, decay: 0 } },
+			{ id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }
+		], links: [{ from: ['k', 'x'], to: ['a', 'input'] }, { from: ['a', 'out'], to: ['b', 'input'] }, { from: ['k', 'y'], to: ['b', 'threshold'] },
+			{ from: ['b', 'out'], to: ['c', 'h'] }, { from: ['s', 'out'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+		const LEVELS = [0, 0.2, 0.45, 0.8, 1];
+		const cases = graphs.map(g => {
+			const { frame, errors } = G.compile(g);
+			assert.deepStrictEqual(errors, [], g.name);
+			const seq = [];
+			let gate = 0, padY = 0.3;
+			for (let f = 0; f < FRAMES; f++) {
+				if (rand() < 0.12) gate = LEVELS[Math.floor(rand() * LEVELS.length)];
+				if (rand() < 0.05) padY = rand() < 0.5 ? 0.3 : 0.7;
+				const dt = [0.016, 0.02, 0.033, 0.25][Math.floor(rand() * 4)];
+				seq.push({ dt, padX: gate, padY, speed: 0.5, intensity: 0.5, band: [0, 1, 2, 3, 4, 5].map(b => gate * (0.6 + 0.08 * b)) });
+			}
+			return { name: g.name, frame, seq };
+		});
+		const input = cases.map(c => [c.frame.length, ...c.frame, c.seq.length, ...c.seq.flatMap(e => [e.dt, e.padX, e.padY, e.speed, e.intensity, ...e.band])].join(' ')).join('\n') + '\n';
+		const lines = execSync(`"${exe}"`, { input }).toString().trim().split(/\r?\n/);
+		assert.strictEqual(lines.length, cases.length * FRAMES);
+		let worst = 0, where = '', line = 0;
+		cases.forEach(c => {
+			const st = G.newFrameState();
+			c.seq.forEach((e, f) => {
+				const env = { u: 0, v: 0, i: 0, t: 0, padX: e.padX, padY: e.padY, speed: e.speed, intensity: e.intensity, bass: 0, mid: 0, high: 0, vol: 0, band: e.band };
+				G.runFrame(c.frame, env, st, e.dt);
+				const nat = lines[line++].split(' ');
+				assert.notStrictEqual(nat[0], 'E', `${c.name}: native rejected the frame program: ${nat.join(' ')}`);
+				nat.map(Number).forEach((x, k) => { const d = Math.abs(x / 1e5 - env.fr[k]); if (d > worst) { worst = d; where = `${c.name} frame ${f} value ${k}: js ${env.fr[k]} c ${x / 1e5}`; } });
+			});
+		});
+		assert.ok(worst <= 1e-3, `max difference ${worst} at ${where}`);
+	});
 });
 // AI: end

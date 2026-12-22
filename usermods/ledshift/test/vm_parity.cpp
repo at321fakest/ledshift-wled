@@ -8,7 +8,7 @@
 #include "../ls_vm.h"
 
 int main() {
-  lsvm::Env e;
+  lsvm::Env e{};
   static float code[lsvm::MAX_CODE];
   while (scanf("%f %f %f %f %f %f %f %f %f %f %f %f", &e.u, &e.v, &e.t, &e.i, &e.padX, &e.padY,
                &e.speed, &e.intensity, &e.bass, &e.mid, &e.high, &e.vol) == 12) {

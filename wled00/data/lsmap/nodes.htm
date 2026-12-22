@@ -187,6 +187,7 @@ const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 24, ROW = 20, PAD_TOP = 4, PAD_BOT = 6, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
 let probes = {}, pvLast = 0, fbField = null, fbLast = 0;
+let fState = null, fLast = 0; // Trigger / Sound state between preview frames (LSGraph.newFrameState)
 const PORT_V = 16, PORT_GAP = 34; // top-to-bottom: height of a port strip, room per port along an edge
 const phone = () => matchMedia('(max-width: 700px)').matches;
 // flow direction: top to bottom on phones unless chosen otherwise; each node keeps a position per direction (x/y, vx/vy)
@@ -388,7 +389,7 @@ function recompile() {
 		const progs = ports.map(p => LSGraph.compile(G, { id: n.id, port: p }));
 		if (progs.every(p => !p.errors.length && !LSGraph.verify(p.code))) { probes[n.id] = progs.map(p => p.code); probes[n.id].pal = progs[0].pal; }
 	});
-	pvLast = 0; fbField = null;
+	pvLast = 0; fbField = null; fState = LSGraph.newFrameState(); fLast = 0;
 	const ms = compiled.ops * Math.max(leds.length, 1) * 0.125e-3; // ~0.125 µs per op on a 240 MHz ESP32
 	gId('cost').textContent = `${compiled.ops} ops per LED · about ${ms.toFixed(1)} ms per frame on ESP32`;
 }
@@ -635,10 +636,22 @@ function palPicker(n) {
 }
 
 // ---------- preview ----------
+// the phone mic's levels while the Android app streams them (Settings › Sound), else null
+let micLv = null, micAt = 0;
+function phoneMic(now) {
+	if (!(window.LSApp && LSApp.micState) || now - micAt < 50) return micLv;
+	micAt = now;
+	try { const st = JSON.parse(LSApp.micState()); micLv = st.on && st.lv && st.lv.length === 6 ? st.lv : null; } catch (e) { micLv = null; }
+	return micLv;
+}
 function simEnv(now) {
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const lv = phoneMic(now);
+	if (lv) return { t: ((reduce ? 0 : now - t0) / 1000) % 3600, padX: sim.padX, padY: sim.padY, speed: sim.speed, intensity: sim.intensity,
+		bass: lv[0], mid: (lv[1] + lv[2] + lv[3]) / 3, high: lv[4], vol: lv[5], band: lv.slice() };
 	const a = sim.audio;
-	return { t: ((reduce ? 0 : now - t0) / 1000) % 3600, padX: sim.padX, padY: sim.padY, speed: sim.speed, intensity: sim.intensity, bass: a, mid: a * 0.7, high: a * 0.4, vol: a };
+	return { t: ((reduce ? 0 : now - t0) / 1000) % 3600, padX: sim.padX, padY: sim.padY, speed: sim.speed, intensity: sim.intensity, bass: a, mid: a * 0.7, high: a * 0.4, vol: a,
+		band: [a, a * 0.85, a * 0.7, a * 0.55, a * 0.4, a] };
 }
 // map-frame position of grid cell (x, y) on a gw×gh grid covering the map box
 function cellUV(x, y, gw, gh) {
@@ -694,6 +707,10 @@ function frame(now) {
 	ctx.fillStyle = '#000';
 	ctx.fillRect(0, 0, W, H);
 	const env = simEnv(now);
+	// Trigger / Sound: once per frame, before the LEDs, like the controller
+	const dt = fLast ? Math.min(1, (now - fLast) / 1000) : 0;
+	fLast = now;
+	if (fState && compiled.frame && compiled.frame.length && !compiled.errors.length) LSGraph.runFrame(compiled.frame, env, fState, dt);
 	if (compiled.code.length && !compiled.errors.length) {
 		const box = leds.box, k = Math.min((W - pad * 2) / box.w, (H - pad * 2) / box.h);
 		const ox = (W - box.w * k) / 2, oy = (H - box.h * k) / 2;
@@ -720,7 +737,7 @@ function frame(now) {
 async function saveToControllers(quiet) {
 	if (compiled.errors.length) { toast('Fix the graph first: ' + compiled.errors[0], true); return false; }
 	if (!hosts.length) { toast('No controllers: open this page from a controller, or add them in /map', true); return false; }
-	const prog = LSGraph.programJson(G, compiled.code, compiled.pal);
+	const prog = LSGraph.programJson(G, compiled.code, compiled.pal, compiled.frame);
 	G.saved = Date.now();
 	const failed = [];
 	for (const h of hosts) {

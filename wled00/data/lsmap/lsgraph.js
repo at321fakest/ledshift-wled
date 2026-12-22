@@ -22,6 +22,9 @@
 	const MAX_CODE = 512;   // numbers in a program
 	const MAX_STACK = 32;
 	const MAX_REGS = 16;
+	const MAX_FRAME = 8;         // Trigger / Sound nodes per graph
+	const MAX_FRAME_CODE = 192;  // numbers in a frame program
+	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
 	const TWO_PI = Math.PI * 2;
 
 	const OP = {
@@ -36,14 +39,19 @@
 		MIX: 60, CLAMP: 61, SMOOTH: 62, NOISE: 63, DIST: 70, REMAP: 71, ANGLE: 72,
 		// registers
 		STORE: 90, LOAD: 91,
+		// immediate = frame value k (a Trigger / Sound output); pushes it
+		FRAME: 92,
 		// outputs (pop 3, finish)
 		OUT_HSV: 100, OUT_RGB: 101, OUT_PAL: 102,
 		// feedback: pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
-		FB: 110
+		FB: 110,
+		// frame program only (once per frame, before the LEDs); immediate = frame value k; push nothing
+		TRIG: 120,  // pops input, threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
+		SOUND: 121  // pops band, gain, decay
 	};
 	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference'];
 	const ARITY = {};
-	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD].forEach(o => ARITY[o] = 0);
+	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD, OP.FRAME].forEach(o => ARITY[o] = 0);
 	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE].forEach(o => ARITY[o] = 1);
 	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.ANGLE].forEach(o => ARITY[o] = 2);
 	[OP.MIX, OP.CLAMP, OP.SMOOTH, OP.NOISE, OP.OUT_HSV, OP.OUT_RGB].forEach(o => ARITY[o] = 3);
@@ -51,7 +59,10 @@
 	ARITY[OP.DIST] = 4;
 	ARITY[OP.REMAP] = 5;
 	ARITY[OP.FB] = 5;
-	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB]);
+	ARITY[OP.SOUND] = 3;
+	ARITY[OP.TRIG] = 11;
+	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB, OP.FRAME, OP.TRIG, OP.SOUND]);
+	const FRAME_ONLY = new Set([OP.TRIG, OP.SOUND]);
 
 	// ---------- shared maths (keep identical to the C++ side) ----------
 	function hash3(x, y, z) { // integer lattice -> 0..1
@@ -110,15 +121,82 @@
 		return out;
 	}
 
+	/*
+		Frame values, kept between frames (ls_vm.h FrameState). Trigger: an attack-hold-decay-
+		sustain-release envelope started when its input rises above the threshold and released when
+		it falls below. Sound: a band level that jumps up at once and falls back by decay per 1/60 s.
+		Maths in float32 (Math.fround) where it carries over frames, like the controller.
+	*/
+	const TP = { IDLE: 0, ATTACK: 1, HOLD: 2, DECAY: 3, SUSTAIN: 4, RELEASE: 5 };
+	function newFrameState() {
+		const s = { tr: [], snd: new Float32Array(MAX_FRAME), sndInit: [], val: new Float32Array(MAX_FRAME) };
+		for (let k = 0; k < MAX_FRAME; k++) { s.tr.push({ phase: TP.IDLE, above: false, value: 0, el: 0, from: 0 }); s.sndInit.push(false); }
+		return s;
+	}
+	// envelope segment shapes: 0 linear, 1 ease in, 2 ease out, 3 ease in-out (quadratic)
+	function shapeEase(t, shape) {
+		t = clamp01(t);
+		switch (shape) {
+			case 1: return t * t;
+			case 2: return 1 - (1 - t) * (1 - t);
+			case 3: return t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+			default: return t;
+		}
+	}
+	// p = threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
+	function stepTrigger(s, inp, p, dt) {
+		const f = Math.fround;
+		const thr = p[0], amp = clamp01(p[1]), at = Math.max(0, p[2]), ht = Math.max(0, p[4]), dct = Math.max(0, p[5]), sus = clamp01(p[7]), rt = Math.max(0, p[8]);
+		const above = inp > thr;
+		if (above && !s.above) { s.phase = TP.ATTACK; s.el = 0; s.from = s.value; } // (re)start from where it is: no jump
+		else if (!above && s.above && s.phase !== TP.RELEASE && s.phase !== TP.IDLE) { s.phase = TP.RELEASE; s.el = 0; s.from = s.value; }
+		else s.el = f(s.el + dt);
+		s.above = above;
+		// move through every timed segment this frame has finished, carrying the time left over
+		for (let guard = 0; guard < 8; guard++) {
+			const dur = s.phase === TP.ATTACK ? at : s.phase === TP.HOLD ? ht : s.phase === TP.DECAY ? dct : s.phase === TP.RELEASE ? rt : -1;
+			if (dur < 0 || s.el < dur) break;
+			s.el = f(s.el - dur);
+			if (s.phase === TP.ATTACK) s.phase = TP.HOLD;
+			else if (s.phase === TP.HOLD) s.phase = TP.DECAY;
+			else if (s.phase === TP.DECAY) s.phase = TP.SUSTAIN;
+			else { s.phase = TP.IDLE; s.el = 0; }
+		}
+		let v;
+		switch (s.phase) {
+			case TP.ATTACK: v = s.from + (1 - s.from) * shapeEase(s.el / at, p[3] | 0); break;
+			case TP.HOLD: v = 1; break;
+			case TP.DECAY: v = 1 + (sus - 1) * shapeEase(s.el / dct, p[6] | 0); break;
+			case TP.SUSTAIN: v = sus; break;
+			case TP.RELEASE: v = s.from * (1 - shapeEase(s.el / rt, p[9] | 0)); break;
+			default: v = 0;
+		}
+		s.value = f(v);
+		return f(s.value * amp);
+	}
+	function stepSound(s, k, level, gain, decay, dt) {
+		const raw = Math.tanh(level * Math.max(0.1, gain)), d = Math.min(0.99, Math.max(0, decay));
+		const fall = s.snd[k] * Math.pow(d, dt * 60);
+		s.snd[k] = !s.sndInit[k] ? raw : Math.max(raw, fall);
+		s.sndInit[k] = true;
+		return clamp01(s.snd[k]);
+	}
+	// run a frame program once for this frame and hand its values to the LED programs (env.fr)
+	function runFrame(code, env, fs, dt) {
+		if (code && code.length) run(code, env, undefined, fs, dt);
+		env.fr = Array.from(fs.val);
+	}
+
 	// stand-in for the segment palette in previews (the controller uses the real one)
 	function previewPalette(i, v) { return hsv(i, 0.85, v); }
 
 	/*
 		Evaluate a program for one LED.
-		env: {u, v, t, i, padX, padY, speed, intensity, bass, mid, high, vol}
+		env: {u, v, t, i, padX, padY, speed, intensity, bass, mid, high, vol, band[6], fr[8]}
 		returns [r, g, b] 0..255
+		fs, dt: only for a frame program, whose Trigger / Sound ops update fs
 	*/
-	function run(code, env, palette = previewPalette) {
+	function run(code, env, palette = previewPalette, fs = null, dt = 0) {
 		env.fb = null; // set by an FB op: {mode, decay, ox, oy, zoom, rot}
 		const st = new Float64Array(MAX_STACK), reg = new Float64Array(MAX_REGS);
 		let sp = 0, pc = 0;
@@ -170,6 +248,21 @@
 				case OP.REMAP: e = pop(); d = pop(); c = pop(); b = pop(); a = pop(); push(d + (e - d) * ((a - b) / ((c - b) || 1e-6))); break;
 				case OP.STORE: reg[code[pc++]] = pop(); break;
 				case OP.LOAD: push(reg[code[pc++]]); break;
+				case OP.FRAME: a = code[pc++]; push(fs ? fs.val[a] : (env.fr && env.fr[a]) || 0); break;
+				case OP.TRIG: {
+					const kk = code[pc++], p = new Array(10);
+					for (let j = 9; j >= 0; j--) p[j] = pop();
+					const inp = pop();
+					if (!fs) return [0, 0, 0];
+					fs.val[kk] = stepTrigger(fs.tr[kk], inp, p, dt);
+				} break;
+				case OP.SOUND: {
+					const kk = code[pc++];
+					c = pop(); b = pop(); a = pop();
+					if (!fs) return [0, 0, 0];
+					const band = Math.max(0, Math.min(BANDS.length - 1, Math.trunc(a)));
+					fs.val[kk] = stepSound(fs, kk, (env.band && env.band[band]) || 0, b, c, dt);
+				} break;
 				case OP.FB: e = pop(); d = pop(); c = pop(); b = pop(); a = pop(); env.fb = { mode: code[pc++], decay: clamp01(a), ox: b, oy: c, zoom: d, rot: e }; break;
 				case OP.OUT_HSV: c = pop(); b = pop(); a = pop(); return hsv(a, b, c);
 				case OP.OUT_RGB: c = pop(); b = pop(); a = pop(); return [a, b, c].map(x => Math.round(clamp01(x) * 255));
@@ -198,6 +291,10 @@
 	def('pad', 'Inputs', 'XY pad', [], ['x', 'y'], (n, port) => [port === 'x' ? OP.PADX : OP.PADY], 'Live XY pad from the phone (effect custom 1 and 2).');
 	def('macro', 'Inputs', 'Macros', [], ['a', 'b'], (n, port) => [port === 'a' ? OP.SPEED : OP.INTENS], 'Effect speed (a) and intensity (b) sliders.');
 	def('audio', 'Inputs', 'Audio', [], ['bass', 'mid', 'high', 'vol'], (n, port) => [{ bass: OP.BASS, mid: OP.MID, high: OP.HIGH, vol: OP.VOL }[port]], 'Microphone bands, 0 to 1.');
+	def('sound', 'Inputs', 'Sound', [['gain', 1.5], ['decay', 0.85]], ['out'], null,
+		'Level of one band of the sound, 0 to 1: the phone mic when the app sends it, else the controller mic. Jumps up at once, then falls back by decay (per 1/60 s).');
+	def('trigger', 'Inputs', 'Trigger', [['input', 0], ['threshold', 0.5], ['amplitude', 1]], ['out'], null,
+		'An envelope, 0 to 1: when input rises above threshold it goes up (attack), stays (hold), falls to sustain (decay) while input stays above, and fades out (release) when it drops. Input must be the same for every LED (sound, pad, macros, time, LFO).');
 	def('value', 'Inputs', 'Value', [['value', 0.5]], ['out'], () => [], 'A constant.');
 	def('lfo', 'Inputs', 'LFO', [['rate', 0.25], ['phase', 0]], ['out'], () => [OP.ADD], 'Smooth wave 0 to 1 over time. Rate in cycles per second.');
 	// lfo is expanded specially in compile (needs T)
@@ -246,6 +343,10 @@
 	T.ramp.select = { direction: ['Horizontal', 'Vertical', 'Diagonal', 'Radial', 'Angular'], loop: ['Loop', 'Once (hold at 1)', 'Ping-pong'], invert: ['Off', 'On'] };
 	T.ramp.opts = [['repeat', 1], ['feather', 0], ['radialScale', 1]];
 	T.noisegen.select = { type: ['FBM', 'Smooth', 'Ridge', 'Billow'] };
+	T.sound.select = { band: BANDS };
+	const SHAPES = ['Linear', 'Ease In', 'Ease Out', 'Ease In-Out'];
+	T.trigger.select = { attackShape: SHAPES, decayShape: SHAPES, releaseShape: SHAPES };
+	T.trigger.opts = [['attackTime', 0.05], ['holdTime', 0], ['decayTime', 0.1], ['sustainLevel', 0.5], ['releaseTime', 0.3]];
 	T.noisegen.opts = [['octaves', 4], ['persistence', 0.5], ['lacunarity', 2], ['seed', 0], ['exponent', 1], ['offsetX', 0], ['offsetY', 0], ['thresholdMin', 0], ['thresholdMax', 1]];
 	Object.values(T).forEach(t => { if (!t.opts) t.opts = []; });
 	const ranges = {
@@ -253,6 +354,8 @@
 		displace: { amount: [0, 0.5], angle: [0, 1] },
 		noisewarp: { amount: [0, 0.5], scale: [0.5, 20], speed: [0, 2] },
 		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, lfo: { rate: [0, 4] },
+		sound: { gain: [0.1, 8], decay: [0, 0.99] },
+		trigger: { threshold: [0, 1], amplitude: [0, 1], attackTime: [0, 5], holdTime: [0, 5], decayTime: [0, 5], sustainLevel: [0, 1], releaseTime: [0, 5] },
 		palette: { repeat: [0.1, 16], offset: [-1, 1], speed: [-2, 2] },
 		ramp: { offset: [-1, 1], speed: [-2, 2], repeat: [1, 16], feather: [0, 1], radialScale: [0.05, 10] },
 		noisegen: { scale: [0.1, 20], speed: [0, 3], amplitude: [0, 2], octaves: [1, 6], persistence: [0, 1], lacunarity: [1, 4], seed: [0, 999], exponent: [0.1, 8], offsetX: [-20, 20], offsetY: [-20, 20], thresholdMin: [0, 1], thresholdMax: [0, 1] }
@@ -295,10 +398,48 @@
 		// fan-out count per output port, to reuse values through registers
 		const uses = {};
 		g.links.forEach(l => { const key = l.from[0] + ':' + l.from[1]; uses[key] = (uses[key] || 0) + 1; });
-		const regOf = {};
+		let regOf = {};
 		let nextReg = 0;
 		const visiting = new Set();
-		const code = [];
+		let code = [];
+		/*
+			Trigger and Sound keep state from frame to frame, so they run once per frame, before the
+			LEDs, in a frame program; the LED program reads their outputs with FRAME k. Every one in
+			the graph runs, numbered in node order, so probes and the whole graph share the values.
+			The frame program has its own registers; inFrame() points code/regOf/nextReg at it.
+		*/
+		const FRAME_TYPES = ['trigger', 'sound'];
+		const frameIds = g.nodes.filter(n => FRAME_TYPES.includes(n.type)).map(n => n.id);
+		if (frameIds.length > MAX_FRAME) errors.push(`At most ${MAX_FRAME} Trigger and Sound nodes`);
+		const frameK = {};
+		frameIds.slice(0, MAX_FRAME).forEach((id, k) => { frameK[id] = k; });
+		const frameCode = [], frameDone = new Set(), frameBusy = new Set();
+		let fRegOf = {}, fNextReg = 0, inFrameNow = false;
+		function inFrame(fn) {
+			if (inFrameNow) { fn(); return; }
+			const sc = code, sr = regOf, sn = nextReg;
+			code = frameCode; regOf = fRegOf; nextReg = fNextReg; inFrameNow = true;
+			try { fn(); } finally { fNextReg = nextReg; code = sc; regOf = sr; nextReg = sn; inFrameNow = false; }
+		}
+		function emitFrame(n) {
+			if (frameDone.has(n.id) || frameK[n.id] === undefined) return;
+			if (frameBusy.has(n.id)) { errors.push(`Loop through ${T[n.type].label}`); return; }
+			frameBusy.add(n.id);
+			const k = frameK[n.id], sel = name => Math.round(param(n, name, 0));
+			inFrame(() => {
+				if (n.type === 'sound') {
+					code.push(OP.CONST, Math.max(0, Math.min(BANDS.length - 1, sel('band'))));
+					input(n, 'gain', 1.5); input(n, 'decay', 0.85);
+					code.push(OP.SOUND, k);
+				} else {
+					input(n, 'input', 0); input(n, 'threshold', 0.5); input(n, 'amplitude', 1);
+					code.push(OP.CONST, opt(n, 'attackTime'), OP.CONST, sel('attackShape'), OP.CONST, opt(n, 'holdTime'), OP.CONST, opt(n, 'decayTime'),
+						OP.CONST, sel('decayShape'), OP.CONST, opt(n, 'sustainLevel'), OP.CONST, opt(n, 'releaseTime'), OP.CONST, sel('releaseShape'), OP.TRIG, k);
+				}
+			});
+			frameBusy.delete(n.id);
+			frameDone.add(n.id);
+		}
 
 		function param(n, name, dflt) {
 			const v = n.params && n.params[name];
@@ -350,6 +491,7 @@
 		function value(id, port) {
 			const n = byId[id];
 			if (!n) { errors.push('Link from a missing node'); code.push(OP.CONST, 0); return; }
+			if (FRAME_TYPES.includes(n.type)) { emitFrame(n); code.push(OP.FRAME, frameK[n.id] || 0); return; }
 			const key = id + ':' + port;
 			if (regOf[key] !== undefined) { code.push(OP.LOAD, regOf[key]); return; }
 			if (visiting.has(id)) { errors.push(`Loop through ${T[n.type] ? T[n.type].label : n.type}`); code.push(OP.CONST, 0); return; }
@@ -463,6 +605,18 @@
 			code.push(OP.CONST, opt(n, 'thresholdMin'), OP.CONST, opt(n, 'thresholdMax'), OP.CONST, 0, OP.CONST, 1, OP.REMAP, OP.CLAMP01);
 		}
 
+		// the frame program: all Trigger / Sound nodes; per-LED inputs make no sense there
+		frameIds.forEach(id => emitFrame(byId[id]));
+		if (frameCode.length) {
+			for (let pc = 0; pc < frameCode.length; pc++) {
+				const op = frameCode[pc];
+				if (op === OP.U || op === OP.V || op === OP.I) { errors.push('Trigger input must be the same for every LED: use Sound, Pad, Macros, Time, LFO or Value, not Position, Index or a generator'); break; }
+				if (HAS_IMM.has(op)) pc++;
+			}
+			frameCode.push(OP.END);
+			if (frameCode.length > MAX_FRAME_CODE) errors.push(`Trigger and Sound nodes are too big (${frameCode.length} of ${MAX_FRAME_CODE})`);
+		}
+
 		if (probe) {
 			const pn = byId[probe.id], pt = pn && T[pn.type];
 			if (!pt) return { code: [], errors: ['no node'], ops: 0 };
@@ -475,7 +629,7 @@
 			} else {
 				value(probe.id, probe.port);
 				code.push(OP.STORE, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.OUT_RGB, OP.END);
-				return { code, errors, ops: countOps(code) };
+				return { code, errors, ops: countOps(code), frame: frameCode };
 			}
 		}
 		let src = linkTo[out.id + ':color'];
@@ -512,7 +666,7 @@
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
 		// a Palette node's fixed gradient (WLED palette id), null = the segment's palette
 		const pal = cn && cn.type === 'palette' ? Math.round(param(cn, 'pal', -1)) : -1;
-		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null };
+		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode };
 	}
 
 	function countOps(code) {
@@ -522,25 +676,29 @@
 	}
 
 	// checks a program the way the controller does before running it
-	function verify(code) {
+	// frame: a frame program (Trigger / Sound ops, no output, ends with END and an empty stack)
+	function verify(code, frame = false) {
 		let sp = 0, maxSp = 0;
 		for (let pc = 0; pc < code.length; pc++) {
 			const op = code[pc];
 			if (ARITY[op] === undefined && op !== OP.END) return 'unknown op ' + op;
-			if (op === OP.END) return null;
+			if (op === OP.END) return frame ? (sp === 0 ? null : 'values left on the stack') : null;
+			if (FRAME_ONLY.has(op) && !frame) return 'frame op outside frame program';
+			if (frame && (op === OP.FB || (op >= OP.OUT_HSV && op <= OP.OUT_PAL))) return 'output in frame program';
 			sp -= ARITY[op];
 			if (sp < 0) return 'stack underflow at ' + pc;
 			if (op >= OP.OUT_HSV && op <= OP.OUT_PAL) return sp === 0 ? null : 'values left on the stack';
-			if (op !== OP.STORE && op !== OP.FB) sp++;
+			if (op !== OP.STORE && op !== OP.FB && !FRAME_ONLY.has(op)) sp++;
 			maxSp = Math.max(maxSp, sp);
 			if (maxSp > MAX_STACK) return 'stack too deep';
 			if (HAS_IMM.has(op)) {
 				pc++;
 				if ((op === OP.STORE || op === OP.LOAD) && !(code[pc] >= 0 && code[pc] < MAX_REGS)) return 'bad register';
 				if (op === OP.FB && !(code[pc] >= 0 && code[pc] < FB_MODES.length)) return 'bad blend mode';
+				if ((op === OP.FRAME || FRAME_ONLY.has(op)) && !(code[pc] >= 0 && code[pc] < MAX_FRAME)) return 'bad frame value';
 			}
 		}
-		return 'no output';
+		return frame ? 'missing end' : 'no output';
 	}
 
 	/*
@@ -563,14 +721,16 @@
 		return [(i % res.x + 0.5) / m, (Math.floor(i / res.x) % res.y + 0.5) / m];
 	}
 	// pal: the fixed gradient of the graph's Palette node (compile().pal), if any
-	function programJson(g, code, pal) {
+	// frame: compile().frame, the Trigger / Sound program run once per frame ("frame", before "code")
+	function programJson(g, code, pal, frame) {
 		const o = { v: VERSION, n: String(g.name || '').slice(0, 32) }, r = resOf(g);
 		if (r) { o.rx = r.x; o.ry = r.y; }
 		if (pal != null && pal >= 0) o.pal = pal;
+		if (frame && frame.length) o.frame = frame.map(v => Math.round(v * 1e5) / 1e5);
 		o.code = code.map(v => Math.round(v * 1e5) / 1e5);
 		return JSON.stringify(o);
 	}
 
-	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
+	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, MAX_FRAME, MAX_FRAME_CODE, BANDS, newFrameState, runFrame, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
 });
 // AI: end

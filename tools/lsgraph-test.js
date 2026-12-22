@@ -273,4 +273,34 @@ describe('colour times number', () => {
 		assert.ok(num.errors.some(e => /gives a colour/.test(e)));
 	});
 });
+
+describe('Trigger and Sound (frame program)', () => {
+	const env = band => ({ u: 0, v: 0, t: 0, i: 0, padX: 0, padY: 0, speed: 0, intensity: 0, band });
+	const g = () => graph([n('s', 'sound', { band: 0, gain: 2, decay: 0.5 }), n('tr', 'trigger', { threshold: 0.3, attackTime: 0.1, holdTime: 0, decayTime: 0.1, sustainLevel: 0.5, releaseTime: 0.2 }), n('c', 'hsv'), n('o', 'out')],
+		[l('s', 'out', 'tr', 'input'), l('tr', 'out', 'c', 'v'), l('c', 'color', 'o', 'color')]);
+	it('compiles to a frame program the LED program reads', () => {
+		const c = G.compile(g());
+		assert.deepStrictEqual(c.errors, []);
+		assert.strictEqual(G.verify(c.frame, true), null);
+		assert.strictEqual(G.verify(c.code), null);
+		assert.ok(c.code.includes(G.OP.FRAME));
+		assert.ok(G.verify(c.frame) !== null, 'frame ops are refused in an LED program');
+		assert.ok(G.programJson(g(), c.code, null, c.frame).includes('"frame":['));
+	});
+	it('runs attack, sustain and release', () => {
+		const c = G.compile(g()), st = G.newFrameState(), e = env([0, 0, 0, 0, 0, 0]), v = [];
+		for (let f = 0; f < 60; f++) { e.band[0] = f >= 5 && f < 30 ? 1 : 0; G.runFrame(c.frame, e, st, 0.02); v.push(e.fr[1]); }
+		assert.strictEqual(v[4], 0);
+		assert.ok(v[8] > 0.4 && v[8] < 1, 'attack ' + v[8]);
+		assert.ok(Math.abs(v[25] - 0.5) < 1e-6, 'sustain ' + v[25]);
+		assert.ok(v[59] < 0.05, 'released ' + v[59]);
+	});
+	it('refuses a per-LED trigger input and too many nodes', () => {
+		const pos = G.compile(graph([n('p', 'position'), n('tr', 'trigger'), n('c', 'hsv'), n('o', 'out')], [l('p', 'x', 'tr', 'input'), l('tr', 'out', 'c', 'v'), l('c', 'color', 'o', 'color')]));
+		assert.ok(pos.errors.some(e => /same for every LED/.test(e)));
+		const many = [];
+		for (let k = 0; k <= G.MAX_FRAME; k++) many.push(n('s' + k, 'sound'));
+		assert.ok(G.compile(graph(many.concat([n('c', 'hsv'), n('o', 'out')]), [l('c', 'color', 'o', 'color')])).errors.some(e => /At most/.test(e)));
+	});
+});
 // AI: end
