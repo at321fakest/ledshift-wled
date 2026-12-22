@@ -107,6 +107,17 @@ Under the pinned live strip each piece (see Adjust splits) gets a bracket with i
 with its LEDs; overlapping pieces take another row. A tap chooses that group. Not shown for map
 layouts.
 
+## Strip length
+
+**⇥ Strip length** (Layers) sets the LED count of each output of the controller (`hw.led.ins[].len`
+in `/json/cfg`), with « ‹ › » steps of 10 and 1. Apply posts the whole `ins` array as read with
+only lengths and starts changed (WLED rebuilds every output from it); an output that followed on from
+the one before keeps doing so. WLED applies it without a restart and trims segments that no longer
+fit; layers that reached the old end grow to the new end. The last LED of each output then lights
+white until the sheet closes.
+
+The Split and Adjust splits sheets use the same « ‹ › » steps.
+
 ## Rename
 
 Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share

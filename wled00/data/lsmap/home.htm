@@ -47,8 +47,11 @@ nav button.on { color: var(--acc); }
 .adScale { display: flex; justify-content: space-between; color: var(--mut); font-size: 11px; margin-top: -6px; }
 .adDot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 #saveSheet .nudge { flex: none; width: 48px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
-#saveSheet .line:has(.nudge) { gap: 6px; }
-.adOpen { justify-self: start; padding: 0; }
+.stepper { display: flex; gap: 6px; align-items: center; }
+.stepper input { width: 72px !important; text-align: center; }
+.outrow { display: grid; gap: 6px; }
+.adOpen { justify-content: center; gap: 24px; }
+.adOpen button { padding: 0; }
 .ren .pen { color: var(--mut); font-size: 13px; }
 .mut { color: var(--mut); font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
@@ -623,11 +626,16 @@ function updLayers() {
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const grp = curGroup();
+	const tools = el('div', 'line adOpen');
 	if (stripPieces(c).length > 1) {
-		const ad = el('button', 'ghost adOpen', '↔ Adjust splits');
+		const ad = el('button', 'ghost', '↔ Adjust splits');
 		ad.onclick = openAdjust;
-		box.appendChild(ad);
+		tools.appendChild(ad);
 	}
+	const sl = el('button', 'ghost', '⇥ Strip length');
+	sl.onclick = openStripLen;
+	tools.appendChild(sl);
+	box.appendChild(tools);
 	looks(c, grp).forEach(g => {
 		const m = LSUI.maskOf(g, c.state.seg);
 		if (m) { box.appendChild(pairCard(g, m)); return; }
@@ -850,6 +858,74 @@ function stripPieces(c) {
 	return segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && (g.stopY || 1) - (g.startY || 0) <= 1 && !(g.start === 0 && g.stop >= n))
 		.sort((a, b) => a.start - b.start || a.stop - b.stop);
 }
+// « ‹ [n] › »: a number with steps of 1 and 10; step(d) is called with ±1 / ±10
+function stepper(id) {
+	return `<div class="stepper"><button class="nudge" data-st="-10" aria-label="10 LEDs left">«</button><button class="nudge" data-st="-1" aria-label="One LED left">‹</button><input type="number" id="${id}"><button class="nudge" data-st="1" aria-label="One LED right">›</button><button class="nudge" data-st="10" aria-label="10 LEDs right">»</button></div>`;
+}
+function bindStepper(box, step) { box.querySelectorAll('.stepper [data-st]').forEach(b => b.onclick = () => step(+b.dataset.st)); }
+
+// ---------- strip length ----------
+/*
+	The LED count of each output (hw.led.ins[].len in /json/cfg). The whole ins array goes back as
+	read, with only lengths and starts changed: WLED rebuilds every output from it. Outputs that
+	followed on from the one before keep doing so. WLED applies it without a restart and trims
+	segments that no longer fit. After Apply the last LED of each output lights white.
+*/
+const MAX_OUT_LEDS = 2000;
+async function openStripLen() {
+	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
+	let cfg;
+	try { cfg = await fetchJson(cur, '/json/cfg'); } catch (e) { toast('Could not read the LED settings', true); return; }
+	const ins = (cfg.hw && cfg.hw.led && cfg.hw.led.ins) || [];
+	if (!ins.length) { toast('No LED outputs on this controller', true); return; }
+	const lens = ins.map(o => o.len | 0);
+	const chained = ins.map((o, i) => i > 0 && (o.start | 0) === (ins[i - 1].start | 0) + (ins[i - 1].len | 0));
+	const starts = () => { const s = []; ins.forEach((o, i) => s.push(chained[i] ? s[i - 1] + lens[i - 1] : o.start | 0)); return s; };
+	card.innerHTML = `<h2>Strip length · ${esc(hostName(cur))}</h2>
+		<div class="mut">LEDs on each output. Apply sets it on the controller (no restart) and lights the last LED of each output white, so you can see where it ends.</div>
+		${ins.map((o, i) => `<div class="outrow"><div class="line"><b>Output ${i + 1}</b><span class="mut">GPIO ${(o.pin || []).join(', ')}</span><span class="grow"></span><span class="mut" data-o="${i}"></span></div>${stepper('olen' + i)}</div>`).join('')}
+		<div class="mut" id="olTotal"></div>
+		<div class="line"><button style="flex:1" data-a="close">Close</button><button class="pri" style="flex:1" data-a="apply">Apply</button></div>`;
+	const show = () => {
+		const st = starts();
+		ins.forEach((o, i) => {
+			gId('olen' + i).value = lens[i];
+			card.querySelector(`[data-o="${i}"]`).textContent = `LEDs ${st[i]}–${st[i] + lens[i] - 1}`;
+		});
+		gId('olTotal').textContent = `${lens.reduce((a, b) => a + b, 0)} LEDs in all (now ${ledCount(c)})`;
+	};
+	ins.forEach((o, i) => {
+		const row = card.querySelectorAll('.outrow')[i], set = v => { lens[i] = Math.max(1, Math.min(MAX_OUT_LEDS, Math.round(v) || 1)); show(); };
+		bindStepper(row, d => set(lens[i] + d));
+		gId('olen' + i).onchange = e => set(+e.target.value);
+	});
+	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; clearCut(); };
+	card.querySelector('[data-a=apply]').onclick = async () => {
+		const st = starts(), out = ins.map((o, i) => Object.assign({}, o, { start: st[i], len: lens[i] }));
+		const total = out.reduce((m, o) => Math.max(m, o.start + o.len), 0);
+		await clearCut();
+		const oldN = ledCount(c);
+		try {
+			await postJson(cur, '/json/cfg', { hw: { led: { total, ins: out } } });
+			await new Promise(r => setTimeout(r, 1500)); // the outputs are rebuilt in the next loop
+			c.info = await fetchJson(cur, '/json/info');
+			c.state = LSUI.noTemp(await fetchJson(cur, '/json/state'));
+			ins.forEach((o, i) => { o.start = st[i]; o.len = lens[i]; });
+			// layers that reached the old end grow with the strip (WLED itself only trims)
+			const n = ledCount(c), grow = n > oldN ? c.state.seg.filter(g => g.stop === oldN && (g.stopY || 1) - (g.startY || 0) <= 1) : [];
+			if (grow.length) await segChange(grow.map(g => ({ id: g.id, stop: n, n: g.n || segName(g) })));
+			show();
+			if (pinLive) pinLive.setLen(ledCount(c));
+			updLayers(); updGroups();
+			layoutChanged(cur, true);
+			toast(`${hostName(cur)} has ${ledCount(c)} LEDs`);
+			// the last LED of each output, white, until the sheet closes
+			tempShow(out.map(o => ({ start: o.start + o.len - 1, stop: o.start + o.len, col: [[255, 255, 255]] })), out.length);
+		} catch (e) { toast('Could not set the length: ' + e.message, true); }
+	};
+	show();
+	sh.hidden = false;
+}
 function openAdjust() {
 	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
 	const n = ledCount(c), pieces = stripPieces(c);
@@ -862,7 +938,7 @@ function openAdjust() {
 	card.innerHTML = `<h2>Adjust splits</h2>
 		<div class="mut">Drag a line to move where one piece ends and the next starts. The lights show each piece in its colour, the white LED is the chosen line.</div>
 		<div id="adBar"></div><div class="adScale"><span>0</span><span>${n - 1}</span></div>
-		<div class="line"><span class="mut">Line at LED</span><button class="nudge" data-a="m" aria-label="One LED left">‹</button><input type="number" id="adNum" style="width:72px"><button class="nudge" data-a="p" aria-label="One LED right">›</button><span class="grow"></span></div>
+		<div class="mut">Line at LED</div>${stepper('adNum')}
 		<div id="adList"></div>
 		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="ok">Apply</button></div>`;
 	const bar = gId('adBar'), num = gId('adNum');
@@ -895,8 +971,7 @@ function openAdjust() {
 	bar.onpointermove = e => { if (drag) move(selE, at(e)); };
 	bar.onpointerup = bar.onpointercancel = () => { drag = false; };
 	num.onchange = () => move(selE, +num.value || 0);
-	card.querySelector('[data-a=m]').onclick = () => move(selE, pos[selE] - 1);
-	card.querySelector('[data-a=p]').onclick = () => move(selE, pos[selE] + 1);
+	bindStepper(card, d => move(selE, pos[selE] + d));
 	card.querySelector('[data-a=cancel]').onclick = () => { sh.hidden = true; clearCut(); };
 	card.querySelector('[data-a=ok]').onclick = () => {
 		const segs = [];
@@ -953,7 +1028,7 @@ function openSplit(g, m) {
 	card.innerHTML = `<h2>Split ${esc(segName(g))}</h2>
 		${is2d ? '<div class="chips" id="spDir"><button data-dir="0" class="on">Columns</button><button data-dir="1">Rows</button></div>' : ''}
 		<div class="slider"><span id="spLbl">Cut before</span><input type="range" id="spAt"></div>
-		<div class="line"><button class="nudge" data-a="spL" aria-label="One LED left">‹</button><input type="number" id="spNum" style="width:72px"><button class="nudge" data-a="spR" aria-label="One LED right">›</button><div class="grow mut" id="spNote" style="white-space:pre-line"></div></div>
+		${stepper('spNum')}<div class="mut" id="spNote" style="white-space:pre-line"></div>
 		<label class="mut">Name of the new piece<input id="spName" maxlength="32" value="${esc(def)}"></label>
 		<div class="mut">On the lights: <b style="color:#0bd">cyan</b> stays, <b style="color:#d3a">magenta</b> is the new piece, the <b>white</b> LED is its first.</div>
 		<div class="mut">Both pieces keep the current look${m ? ' and mask' : ''}. Change one afterwards to give it its own effect.</div>
@@ -977,8 +1052,7 @@ function openSplit(g, m) {
 	};
 	at.oninput = show;
 	const nudge = d => { const [a, b] = range(); at.value = Math.min(b - 1, Math.max(a + 1, +at.value + d)); show(); };
-	card.querySelector('[data-a=spL]').onclick = () => nudge(-1);
-	card.querySelector('[data-a=spR]').onclick = () => nudge(1);
+	bindStepper(card, nudge);
 	num.onchange = () => { const [a, b] = range(); at.value = Math.min(b - 1, Math.max(a + 1, +num.value || 0)); show(); };
 	if (is2d) gId('spDir').onclick = e => {
 		const b = e.target.closest('button');
