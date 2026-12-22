@@ -132,6 +132,18 @@ Pickers show their type plus Both: Brightness → Brightness + Both, Colour and 
 Both; **All types** shows everything. Settings › Effects sets each type (or Hide); choices that differ
 from the guess are kept by name in `fxType` in the app settings.
 
+### New in nodes
+
+The first tile of every picker, **New in nodes**, opens the node editor on the first graph slot that is
+free on the controller and in the editor's local drafts. The page passes `?new=<slot>&host=<controller>&ret=<page>`
+and keeps the layer, picker mode and slot in `localStorage['ls-newgraph']`. In that mode the editor shows
+a fresh graph with **Save & use** and **Cancel** (slot picker, New, Run and Import / export are hidden).
+Save & use saves to the controllers (the gallery's controller first, so its `/lsgindex.json` gets the
+name), marks the hand-off saved and goes back; the layers page then opens the picker on that layer and
+plays the graph, as a tap would (in the Brightness picker of a layer without a mask, it adds the mask).
+Cancel, or a hand-off older than 6 hours, is dropped. `host` must be an address and `ret` a page of the
+same site, or the editor ignores the parameters.
+
 ## Hidden effects and palettes
 
 Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)

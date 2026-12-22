@@ -169,6 +169,8 @@ button.icon svg { width: 22px; height: 22px; }
 #fxGrid .n span:first-child { flex-grow: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #fxGrid .live { font-size: 10px; font-weight: 700; letter-spacing: .6px; color: var(--ok); }
 #fxGrid .t { font-size: 11px; color: var(--mut); }
+#fxGrid .newfx { border-style: dashed; border-color: var(--line); }
+#fxGrid .newfx .plus { height: 22px; line-height: 22px; text-align: center; font-size: 20px; color: var(--acc); }
 @media (min-width: 720px) { #fxGrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } #fxSheet > * { width: 100%; max-width: 760px; margin-left: auto; margin-right: auto; } }
 /* save preset sheet */
 #saveSheet { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
@@ -1742,6 +1744,12 @@ function renderFxGrid() {
 	fxObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fxSeen.add(e.target); else fxSeen.delete(e.target); }), { root: box }) : null;
 	box.innerHTML = '';
 	const list = fxList();
+	if (graphFx() >= 0 && !gId('fxQ').value.trim()) {
+		const nb = el('button', 'newfx', '<div class="plus">+</div><div class="n"><span>New in nodes</span></div><div class="t">Build an effect, save, it plays here</div>');
+		nb.setAttribute('aria-label', 'Build a new effect in the node editor');
+		nb.onclick = newInNodes;
+		box.appendChild(nb);
+	}
 	if (!list.length) { box.appendChild(el('div', 'empty', fxCat === '★' ? 'No favourites yet: tap ☆ on an effect.' : 'No effects match.')); box.lastChild.style.gridColumn = '1 / -1'; return; }
 	list.forEach(o => {
 		const fl = fxFlags(o.i), rec = fxData && fxData.fx.get(o.n);
@@ -1802,6 +1810,37 @@ function bindFx() {
 	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); });
 }
 // puts the chosen effect (cueFx) on the lights of the gallery's layer, a tap on an effect
+/*
+	"New in nodes": the gallery hands this layer to the node editor on a free graph slot. The editor's
+	Save & use marks the hand-off saved and comes back here; init() then plays the slot on the layer
+	the same way a tap in the gallery does. A hand-off that was not saved is dropped.
+*/
+const NEW_GRAPH_KEY = 'ls-newgraph', NEW_GRAPH_MAX_AGE = 6 * 3600e3, GRAPH_SLOTS = 31;
+function newInNodes() {
+	let drafts = {};
+	try { drafts = JSON.parse(localStorage.getItem('lsgraphs')) || {}; } catch (e) {}
+	let slot = 0;
+	for (let i = 1; i <= GRAPH_SLOTS && !slot; i++) if (!(i in graphSlots) && !(i in drafts)) slot = i;
+	if (!slot) { toast('All graph slots are used: replace one in the node editor', true); return; }
+	localStorage.setItem(NEW_GRAPH_KEY, JSON.stringify({ host: cur, seg: fxSeg, make: fxMake ? fxMake.id : null, mode: fxMode, slot, t: Date.now() }));
+	const ret = homeHost ? location.pathname : 'home.htm';
+	location.href = (homeHost ? '/nodes' : 'nodes.htm') + `?new=${slot}&host=${encodeURIComponent(cur)}&ret=${encodeURIComponent(ret)}`;
+}
+async function useNewGraph() {
+	let p = null;
+	try { p = JSON.parse(localStorage.getItem(NEW_GRAPH_KEY)); } catch (e) {}
+	localStorage.removeItem(NEW_GRAPH_KEY);
+	if (!p || !p.saved || Date.now() - p.t > NEW_GRAPH_MAX_AGE || !hosts.includes(p.host)) return;
+	if (p.host !== cur) await selectHost(p.host);
+	const c = ctl[cur], g = c && c.state && c.state.seg.find(x => x.id === (p.make != null ? p.make : p.seg));
+	if (!g || graphFx() < 0) { toast('The layer for the new effect is gone', true); return; }
+	showTab('tLayers');
+	openFx(g, { mode: p.mode, make: p.make != null }); // not awaited: the previews load meanwhile
+	cueFx = GRAPH_KEY + p.slot;
+	await goLive();
+	toast('Playing ' + fxKeyName(cueFx));
+}
+
 async function goLive() {
 	if (fxMake) { // the first brightness effect of a colour layer: add the mask, then work on it
 		const base = fxMake;
@@ -2037,6 +2076,7 @@ async function init() {
 	if (hosts.length) { cur = hosts[0]; await loadLists(cur); }
 	bindUi();
 	showTab(location.hash === '#settings' ? 'tSet' : 'tLights');
+	useNewGraph();
 	setInterval(async () => {
 		if (document.hidden || tab !== 'tLights') return;
 		await Promise.all(hosts.map(h => ctl[h].busy ? null : refresh(h)));
