@@ -106,6 +106,13 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #grpRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 button.icon { width: 44px; min-height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
 button.icon svg { width: 22px; height: 22px; }
+.palbtn { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; padding: 8px 12px; height: auto; }
+.palbtn .chg { color: var(--acc); font-size: 12px; flex-shrink: 0; }
+.palbtn > i { display: block; height: 10px; border-radius: 5px; }
+.plist { display: grid; gap: 6px; }
+.plist button { display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; min-height: 0; padding: 8px 10px; text-align: left; font-size: 13px; }
+.plist button > i { display: block; height: 14px; border-radius: 7px; }
+.plist button.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
 .fxbtn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
 .fxbtn span:last-child { color: var(--acc); font-size: 12px; flex-shrink: 0; }
 /* effect gallery */
@@ -575,7 +582,7 @@ function updLayers() {
 	const box = gId('tLayers'), c = ctl[cur];
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
-	const palo = palOrder().map(i => ({ n: palNames[i], i })), grp = curGroup();
+	const grp = curGroup();
 	if (stripPieces(c).length > 1) {
 		const ad = el('button', 'ghost adOpen', '↔ Adjust splits');
 		ad.onclick = openAdjust;
@@ -590,7 +597,7 @@ function updLayers() {
 			<button class="ghost" data-a="col">Color</button>
 			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
 			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
-			<div class="pick"><span>Palette</span><select data-k="pal"></select></div>
+			<div class="pick"><span>Palette</span><button class="palbtn" data-a="pal"><span class="line"><span class="name grow">${esc(palNames[g.pal] || 'Palette ' + g.pal)}</span><span class="chg">Change ›</span></span><i style="background:${palCssFor(g.pal, g) || 'var(--s2)'}"></i></button></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
 			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
@@ -598,9 +605,8 @@ function updLayers() {
 		card.querySelector('[data-a=mask]').onclick = () => addMask(g);
 		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
 		card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
-		const ps = card.querySelector('[data-k=pal]');
 		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
-		palo.forEach(o => ps.add(new Option(o.n, o.i)));
+		card.querySelector('[data-a=pal]').onclick = () => openPalPick(g);
 		card.querySelectorAll('[data-k]').forEach(inp => {
 			const k = inp.dataset.k;
 			// speed is the segment tempo (tm, 128 = normal): the effect speeds up from where it is instead of jumping; 0 (off) is never sent
@@ -924,7 +930,7 @@ function pairCard(g, m) {
 			<div class="slider"><span>Amount</span><input type="range" min="0" max="255" data-s="m" data-k="bri"></div></div>
 		<div class="blendrow">× <select data-s="m" data-k="bm">${blends}</select></div>
 		<div class="lyr"><div class="head"><b>Colour</b><button data-a="cpal">${esc(palNames[g.pal] || 'Palette ' + g.pal)} ▾</button></div>
-			<div class="gbar" style="background:${palGradient(g.pal) || 'var(--s1)'}"></div>
+			<div class="gbar" style="background:${palCssFor(g.pal, g) || 'var(--s1)'}"></div>
 			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
 			<div class="slider"><span>${esc(cs)}</span><input type="range" min="0" max="255" data-s="g" data-k="sx"></div>
 			<div class="slider"><span>${esc(ci)}</span><input type="range" min="0" max="255" data-s="g" data-k="ix"></div>
@@ -972,13 +978,7 @@ function openLayerPick(kind, g, m) {
 		more.appendChild(b);
 	} else {
 		more.appendChild(el('div', 'mut', 'Gradients'));
-		const pr = gradRow();
-		palOrder().forEach(i => {
-			const b = el('button', 'grd' + (g.pal === i ? ' on' : ''), `<i style="background:${palGradient(i) || 'var(--s2)'}"></i><span>${esc(palNames[i])}</span>`);
-			b.onclick = () => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); };
-			pr.appendChild(b);
-		});
-		more.appendChild(pr);
+		more.appendChild(palList(g, i => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); }));
 	}
 	card.querySelector('[data-a=close]').onclick = () => sh.hidden = true;
 	sh.hidden = false;
@@ -1096,6 +1096,42 @@ function palGradient(i) {
 	return 'linear-gradient(90deg,' + p.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${(s[0] / 2.55).toFixed(1)}%`).join(',') + ')';
 }
 // palette IDs in menu order: the first six built-ins, then custom palettes, then the rest by name
+// CSS for palette i as layer g shows it: its gradient, or for the colour palettes (Default, * Color 1,
+// ...) the layer's own colours; null for Random
+function palCssFor(i, g) {
+	const grd = palGradient(i);
+	if (grd) return grd;
+	const cols = ((g && g.col) || []).map(c => Array.isArray(c) ? c : [0, 0, 0]), p = palPrev[i];
+	const rgb = c => `rgb(${(c || [0, 0, 0]).slice(0, 3).join(',')})`;
+	if (Array.isArray(p) && p.length && p.every(x => /^c[123]$/.test(x))) {
+		const cs = p.map(x => rgb(cols[+x[1] - 1]));
+		return cs.length > 1 ? `linear-gradient(90deg,${cs.join(',')})` : cs[0];
+	}
+	if (i === 0) return rgb(cols[0] || [255, 160, 0]); // Default: most effects draw with colour 1
+	return null;
+}
+// the palette list: every palette drawn as its gradient, pick(i) on a tap
+function palList(g, pick) {
+	const box = el('div', 'plist');
+	palOrder().forEach(i => {
+		const css = palCssFor(i, g);
+		const b = el('button', g.pal === i ? 'on' : '', `<span>${esc(palNames[i])}</span><i style="background:${css || 'repeating-linear-gradient(90deg,#f33 0 8%,#3f3 0 16%,#33f 0 24%,#ff3 0 32%)'}"></i>`);
+		b.onclick = () => pick(i);
+		box.appendChild(b);
+	});
+	return box;
+}
+function openPalPick(g) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	card.innerHTML = `<h2>Palette · ${esc(segName(g))}</h2>`;
+	card.appendChild(palList(g, i => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); }));
+	const close = el('button', '', 'Close');
+	close.onclick = () => sh.hidden = true;
+	card.appendChild(close);
+	sh.hidden = false;
+	const on = card.querySelector('.plist .on');
+	if (on) on.scrollIntoView({ block: 'center' });
+}
 function palOrder() {
 	const rank = i => i < 6 ? 0 : i > 100 ? 1 : 2;
 	return Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD'))
