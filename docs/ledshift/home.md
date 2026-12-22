@@ -37,15 +37,18 @@ settings of its first segment) onto the group instead of loading the whole prese
 
 The effect of a layer opens a full-screen gallery instead of a list. Each effect plays as a
 small dot strip; search and the 1D / 2D / Audio / favourites filters narrow the list (categories
-come from `/json/fxdata`). A tap cues an effect: the big strip plays it while the lights keep the
-live effect, and **Go live** sends `{"seg":{"id":n,"fx":i,"fxdef":true}}` (the effect's own
-defaults, as in the preview). On the live effect the big strip shows the real lights.
+come from `/json/fxdata`). A tap puts an effect on the lights at once:
+`{"seg":{"id":n,"fx":i,"fxdef":true,"pal":p}}`, the effect's own speed and settings with the
+layer's palette and colours kept (WLED reads `pal` after `fx`). A mask gets its white colours
+instead. The big strip shows the real lights.
 
 The thumbnails are recordings: Settings › Effect previews plays every effect on a controller for
 about two seconds, samples the live LED stream into 32 dots × 20 frames (80 ms apart), brightens
 each recording to full scale and uploads `/lsfx.bin` to every online controller. The controller's
-state from before is put back afterwards. Effects are found by name. Recordings use default
-colours and palette 0, so the real effect can look different with other colours, and 2D effects
+state from before is put back afterwards. Effects are found by name. Recordings use an orange
+first colour and palette 0; the thumbnails are recoloured with the layer's palette, or with its
+first colour on palette 0 (Default), where WLED draws most effects in the segment colours. They
+can still differ from the real effect, and 2D effects
 only show on a 2D layout. Code: `wled00/data/lsmap/lsfx.js`.
 
 ## Settings

@@ -251,7 +251,7 @@ button.icon svg { width: 22px; height: 22px; }
 	<div id="fxCue">
 		<div class="line"><span id="fxTag">LIVE</span><span class="grow name" id="fxName"></span><button id="fxFav" aria-label="Favourite">☆</button></div>
 		<canvas id="fxCueCv"></canvas>
-		<div class="line"><div class="grow mut" id="fxNote"></div><button class="pri" id="fxGo">Go live</button></div>
+		<div class="mut" id="fxNote"></div>
 	</div>
 	<div id="fxFilt">
 		<input type="search" id="fxQ" placeholder="Search effects" aria-label="Search effects" autocomplete="off">
@@ -1196,13 +1196,14 @@ function updSched() {
 
 // ---------- effect gallery ----------
 // Every effect plays as a small dot strip, from recordings made on a controller (lsfx.js). A tap
-// cues an effect: the big strip plays it while the lights keep the live one until "Go live".
+// puts it on the layer at once; the big strip shows the real lights.
 const FX_CATS = ['All', '★', '1D', '2D', 'Audio'];
 /*
 	Preview colours for the layer the gallery is for. Recordings use palette 0 and an orange first
 	colour, so: effects drawing with a palette get the layer's palette, the place on it chosen by
 	where the dot's hue sits in the hues that effect's recording uses (its brightness when the
-	recording has one hue); effects drawing with colours get the layer's first colour where the
+	recording has one hue); effects drawing with colours, and every effect on palette 0 (Default, where WLED uses the
+	segment colours), get the layer's first colour where the
 	recording shows the orange. Brightness always stays as recorded. Returns null to keep a recording.
 */
 const REC_HUE = 0.104; // hue of the orange first colour (255, 160, 0) the recorder sets
@@ -1237,7 +1238,8 @@ function fxTint(fxi) {
 	if (g) {
 		const meta = String(fxMeta[fxi] || '').split(';'), usesPal = meta.length < 3 || meta[2] !== '';
 		const c0 = Array.isArray(g.col && g.col[0]) ? g.col[0] : [255, 160, 0];
-		if (usesPal) {
+		// palette 0 (Default): most effects draw with the layer's colours instead (WLED color_from_palette)
+		if (usesPal && g.pal) {
 			const lut = palLut(g);
 			if (lut) fn = (r, gg, b, data) => {
 				const mx = Math.max(r, gg, b);
@@ -1330,7 +1332,7 @@ function renderFxGrid() {
 		const b = el('button', o.i === cueFx ? 'on' : '', `<canvas></canvas><div class="n"><span>${esc(o.n)}</span>${o.i === live ? '<span class="live">LIVE</span>' : ''}</div><div class="t">${tags}</div>`);
 		b.setAttribute('aria-label', 'Cue ' + o.n);
 		b._rec = rec || null; b._i = o.i;
-		b.onclick = () => { cueFx = o.i; box.querySelectorAll('button.on').forEach(x => x.classList.remove('on')); b.classList.add('on'); updCue(); };
+		b.onclick = () => { cueFx = o.i; goLive(); };
 		box.appendChild(b);
 		if (fxObs) fxObs.observe(b); else fxSeen.add(b);
 	});
@@ -1344,10 +1346,6 @@ function updCue() {
 	gId('fxName').textContent = name;
 	gId('fxNote').textContent = isLive ? 'What this layer shows now.'
 		: (recd ? 'Preview, with default colours.' : 'No preview recorded for this effect (Settings › Effect previews).') + ` The lights still show ${fxNames[live] || 'the live effect'}.`;
-	const go = gId('fxGo');
-	go.textContent = isLive ? 'On the lights' : 'Go live';
-	go.className = isLive ? '' : 'pri';
-	go.disabled = isLive;
 	const fav = fxFavs().includes(name);
 	gId('fxFav').textContent = fav ? '★' : '☆';
 	gId('fxFav').classList.toggle('on', fav);
@@ -1368,16 +1366,6 @@ function fxTick() {
 function bindFx() {
 	gId('fxBack').onclick = () => { if (history.state && history.state.fx) history.back(); else closeFx(); };
 	gId('fxQ').oninput = renderFxGrid;
-	gId('fxGo').onclick = () => {
-		const g = fxSegObj();
-		if (!g) return;
-		// fxdef: the effect starts with its own default settings, as in the preview
-		// a mask stays white: the effect's own default palette would colour it
-		send(cur, { on: true, seg: Object.assign({ id: g.id, fx: cueFx, fxdef: true }, LSUI.isMask(g, ctl[cur].state.seg) ? LSUI.MASK_WHITE : {}) });
-		g.fx = cueFx;
-		toast(`${fxNames[cueFx]} is live`);
-		renderFxGrid(); updCue();
-	};
 	gId('fxFav').onclick = () => {
 		const n = fxNames[cueFx], fav = fxFavs(), k = fav.indexOf(n);
 		if (k < 0) fav.push(n); else fav.splice(k, 1);
@@ -1386,6 +1374,18 @@ function bindFx() {
 		if (fxCat === '★') renderFxGrid();
 	};
 	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); });
+}
+// puts the chosen effect (cueFx) on the lights of the gallery's layer, a tap on an effect
+function goLive() {
+	const g = fxSegObj();
+	if (!g || g.fx === cueFx) { renderFxGrid(); updCue(); return; }
+	// fxdef: the effect starts with its own default settings, as in the preview; the layer keeps
+	// its palette and colours, so what plays matches the tinted previews.
+	// A mask stays white: the effect's own default palette would colour it.
+	const mask = LSUI.isMask(g, ctl[cur].state.seg);
+	send(cur, { on: true, seg: Object.assign({ id: g.id, fx: cueFx, fxdef: true }, mask ? LSUI.MASK_WHITE : { pal: g.pal }) });
+	g.fx = cueFx;
+	renderFxGrid(); updCue();
 }
 
 // ---------- settings ----------
