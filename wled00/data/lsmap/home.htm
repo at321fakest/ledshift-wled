@@ -93,6 +93,15 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 canvas.live { display: block; width: 100%; height: 30px; background: #07080A; border-radius: 10px; }
 #pin { flex-shrink: 0; padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
 #pin.off { display: none; }
+#pinRuler { position: relative; margin-top: 4px; }
+#pinRuler[hidden] { display: none; }
+#pinRuler .rp { position: absolute; height: 18px; min-height: 0; padding: 0 3px; border: 0; border-top: 2px solid color-mix(in srgb, var(--tx) 45%, transparent); border-radius: 0; background: none; color: var(--mut); font-size: 10px; line-height: 14px; overflow: hidden; }
+#pinRuler .rp::before, #pinRuler .rp::after { content: ""; position: absolute; top: -2px; width: 1px; height: 6px; background: color-mix(in srgb, var(--tx) 45%, transparent); }
+#pinRuler .rp::before { left: 0; }
+#pinRuler .rp::after { right: 0; }
+#pinRuler .rp span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+#pinRuler .rp.on { border-top-color: var(--acc); color: var(--acc); }
+#pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
 #pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
 #psRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 #psRow::-webkit-scrollbar { display: none; }
@@ -218,7 +227,7 @@ button.icon svg { width: 22px; height: 22px; }
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
 <div id="pin" class="off">
-	<div class="bar"><canvas class="live" id="pinCv"></canvas></div>
+	<div class="bar"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
 	<div id="grpRow" aria-label="Controls drive" hidden></div>
 	<div id="psRow"></div>
 </div>
@@ -437,7 +446,37 @@ function curGroup() { const c = ctl[cur]; return c && c.state ? LSUI.activeGroup
 function updGroups() {
 	const c = ctl[cur], segs = c && c.state ? c.state.seg : [];
 	LSUI.renderChips(gId('grpRow'), LSUI.groupsOf(segs), LSUI.activeGroup(segs), pickGroup);
+	updRuler();
 }
+// Names of the pieces under the pinned strip, lined up with their LEDs. Overlapping pieces take
+// another row. Only for a strip preview (a map shows fixtures in place). A tap chooses the group.
+function updRuler() {
+	const box = gId('pinRuler'), c = ctl[cur], lay = pinLive && pinLive.lay;
+	if (!box) return;
+	if (!c || !c.state || !lay || lay.kind !== 'strip' || !lay.pts.length) { box.hidden = true; return; }
+	const pieces = stripPieces(c);
+	if (!pieces.length) { box.hidden = true; return; }
+	const W = gId('pinCv').clientWidth, n = ledCount(c), PAD = 8; // PAD: the strip's side padding (lslive.js)
+	const last = lay.pts[lay.pts.length - 1].x * lay.per;
+	const xOf = i => i <= 0 ? 0 : i >= n ? W : PAD + (last ? (i - 0.5) / last : 0) * (W - 2 * PAD); // between LED i-1 and i
+	const lanes = [], grp = curGroup();
+	box.innerHTML = '';
+	pieces.forEach(g => {
+		let lane = lanes.findIndex(end => end <= g.start);
+		if (lane < 0) { lane = lanes.length; lanes.push(0); }
+		lanes[lane] = g.stop;
+		const name = segName(g), a = xOf(g.start), b = xOf(g.stop);
+		const t = el('button', 'rp' + (grp === name ? ' on' : ''), `<span>${esc(name)}</span>`);
+		Object.assign(t.style, { left: a + 'px', width: Math.max(2, b - a) + 'px', top: lane * 20 + 'px' });
+		t.title = `${name}: LEDs ${g.start}–${g.stop - 1}`;
+		t.onclick = () => pickGroup(grp === name ? '' : name);
+		box.appendChild(t);
+	});
+	box.style.height = lanes.length * 20 + 'px';
+	box.hidden = false;
+}
+addEventListener('resize', () => updRuler());
+
 function pickGroup(name) {
 	const c = ctl[cur];
 	if (!c || !c.state) return;
