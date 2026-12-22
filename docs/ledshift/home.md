@@ -118,6 +118,14 @@ white until the sheet closes.
 
 The Split and Adjust splits sheets use the same « ‹ › » steps.
 
+## Hidden effects and palettes
+
+Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)
+or palette (as its gradient) with a switch. Hidden ones leave the effect gallery, the palette
+lists, the Colors tab and Perform's next / previous / random effect and next palette buttons and
+palette knob. They are kept by name in the app settings (`hideFx`, `hidePal` in `lsui.json` on every
+controller). Solid always stays; a layer that uses a hidden one still shows it.
+
 ## Rename
 
 Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share

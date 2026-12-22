@@ -257,7 +257,7 @@ function connect(host) {
 		}
 		if (d.state && host === hosts[0]) applyState(d.state);
 	};
-	fetchJson(host, '/json/effects').then(fx => { c.fx = fx.indexOf('LEDshift Graph'); if (host === hosts[0]) fxCount = fx.length; }).catch(() => {});
+	fetchJson(host, '/json/effects').then(fx => { c.fx = fx.indexOf('LEDshift Graph'); c.fxNames = fx; if (host === hosts[0]) fxCount = fx.length; }).catch(() => {});
 	return c;
 }
 
@@ -532,10 +532,14 @@ const ACTIONS = {
 	preset: { n: 'Play preset', val: 'Preset #', down: w => send({ on: true, ps: +w.value || 1 }, w.host) },
 	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0 } }) },
 	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: `${psIds[0]}~${psIds[psIds.length - 1]}~` }, w.host) : toast('No presets saved', true) },
-	nextfx: { n: 'Next effect', down: w => sendW(w, { seg: { fx: '~' } }) },
-	prevfx: { n: 'Previous effect', down: w => sendW(w, { seg: { fx: '~-' } }) },
-	randfx: { n: 'Random effect', down: w => sendW(w, { seg: { fx: 'r' } }) },
-	nextpal: { n: 'Next palette', down: w => sendW(w, { seg: { pal: '~' } }) },
+	nextfx: { n: 'Next effect', down: w => stepFx(w, 1) },
+	prevfx: { n: 'Previous effect', down: w => stepFx(w, -1) },
+	randfx: { n: 'Random effect', down: w => stepFx(w, 0) },
+	nextpal: { n: 'Next palette', down: w => {
+		if (!palIds.length) { sendW(w, { seg: { pal: '~' } }); return; }
+		const v = readFor(w, TARGETS.pal);
+		sendW(w, { seg: { pal: palIds[((v == null ? -1 : v) + 1) % palIds.length] } });
+	} },
 	flash: { n: 'Flash (hold)', color: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout (hold)', down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	set: { n: 'Set a value', val: 'Value', down: w => {
@@ -587,6 +591,20 @@ function mergeMsg(c, a, b) {
 	return a;
 }
 function sendW(w, obj) { send(obj, w.host, w.part); }
+// effects the next / previous / random buttons step through: not hidden in Settings, not reserved
+function fxIds(c) {
+	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
+	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && n !== 'LEDshift Graph' && (i === 0 || !hid.has(n)); });
+}
+// d = 1 next, -1 previous, 0 random
+function stepFx(w, d) {
+	const ids = fxIds(conns[w.host || hosts[0]]);
+	if (!ids.length) { sendW(w, { seg: { fx: d > 0 ? '~' : d < 0 ? '~-' : 'r' } }); return; }
+	const cur = readFor(w, TARGETS.fx), k = ids.indexOf(cur);
+	const next = d === 0 ? ids[Math.floor(Math.random() * ids.length)]
+		: k < 0 ? ids[d > 0 ? 0 : ids.length - 1] : ids[(k + d + ids.length) % ids.length];
+	sendW(w, { seg: { fx: next } });
+}
 // the next free segment id on a controller: above every segment it reported and every hold sent since
 function nextId(c) { return Math.max(c.top == null ? 0 : c.top, ...(c.held || [])) + 1; }
 
@@ -1088,7 +1106,8 @@ async function loadPalettes(h) {
 		const ids = [];
 		for (let j = 0; j < (info.cpalcount || 0); j++) { palNames[200 - j] = custom[j] || 'Custom ' + j; ids.push(200 - j); }
 		names.forEach((n, i) => { if (n && n !== '-' && !n.startsWith('RSVD')) ids.push(i); });
-		palIds = ids;
+		const hid = new Set(LSUI.get().hidePal || []);
+		palIds = ids.filter(i => !hid.has(palNames[i]));
 		boardSync();
 	} catch (e) {}
 }

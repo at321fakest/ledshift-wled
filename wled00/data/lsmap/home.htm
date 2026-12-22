@@ -47,6 +47,13 @@ nav button.on { color: var(--acc); }
 .adScale { display: flex; justify-content: space-between; color: var(--mut); font-size: 11px; margin-top: -6px; }
 .adDot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
 #saveSheet .nudge { flex: none; width: 48px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
+.hlist { display: grid; gap: 2px; }
+.hrow { min-height: 48px; gap: 10px; }
+.hrow.off .hname { opacity: .45; }
+.hname { display: grid; gap: 4px; min-width: 0; }
+.hname > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hname canvas { display: block; width: 100%; height: 14px; background: #07080A; border-radius: 7px; }
+.hname i { display: block; height: 10px; border-radius: 5px; }
 .stepper { display: flex; gap: 6px; align-items: center; }
 .stepper input { width: 72px !important; text-align: center; }
 .outrow { display: grid; gap: 6px; }
@@ -617,8 +624,10 @@ function applyPreset(id) {
 
 // ---------- layers ----------
 function segName(g) { return g.n || `Layer ${g.id + 1}`; }
-function fxOptions() {
-	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-')
+// effects in menu order, without the hidden ones (Settings) unless all
+function fxOptions(all) {
+	const hid = new Set(all ? [] : LSUI.get().hideFx || []);
+	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && (o.i === 0 || !hid.has(o.n)))
 		.sort((a, b) => a.i === 0 ? -1 : b.i === 0 ? 1 : a.n.localeCompare(b.n));
 }
 function updLayers() {
@@ -899,7 +908,20 @@ async function openStripLen() {
 		bindStepper(row, d => set(lens[i] + d));
 		gId('olen' + i).onchange = e => set(+e.target.value);
 	});
-	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; clearCut(); };
+	// the previews play while the list is open (only rows on screen are drawn)
+	let frame = 0;
+	const timer = fx ? setInterval(() => {
+		if (sh.hidden || !card.contains(list)) { clearInterval(timer); return; }
+		if (!fxData || document.hidden || reducedMotion()) return;
+		frame = (frame + 1) % fxData.frames;
+		const top = sh.querySelector('.card').getBoundingClientRect();
+		list.querySelectorAll('.hrow').forEach(row => {
+			if (!row._rec) return;
+			const b = row.getBoundingClientRect();
+			if (b.bottom > top.top && b.top < innerHeight) LSFX.draw(row._cv, row._rec, fxData.dots, frame, fxTint(row._i));
+		});
+	}, 80) : 0;
+	card.querySelector('[data-a=close]').onclick = () => { clearInterval(timer); sh.hidden = true; clearCut(); };
 	card.querySelector('[data-a=apply]').onclick = async () => {
 		const st = starts(), out = ins.map((o, i) => Object.assign({}, o, { start: st[i], len: lens[i] }));
 		const total = out.reduce((m, o) => Math.max(m, o.start + o.len), 0);
@@ -925,6 +947,55 @@ async function openStripLen() {
 	};
 	show();
 	sh.hidden = false;
+}
+// ---------- hidden effects and palettes ----------
+/*
+	Settings › Effects / Palettes: a switch per effect or palette. Hidden ones leave the effect
+	gallery, the palette lists and Perform's next / previous / random buttons. They are kept by
+	name in the app settings (LSUI hideFx / hidePal), so they hold on every controller. A layer that
+	already uses a hidden one still shows it.
+*/
+function openHideList(kind) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), fx = kind === 'fx', key = fx ? 'hideFx' : 'hidePal';
+	if (fx) { const g = curSegObj(); if (g) { fxSeg = g.id; tintCache = new Map(); } }
+	const items = fx ? fxOptions(true).filter(o => o.i > 0) : palOrder(true).map(i => ({ n: palNames[i], i }));
+	let hidden = new Set(LSUI.get()[key] || []);
+	card.innerHTML = `<h2>${fx ? 'Effects' : 'Palettes'}</h2>
+		<div class="mut">Switch off the ones you don't use: they leave the lists in the app and Perform. ${fx ? 'Solid always stays.' : ''}</div>
+		<input type="search" id="hlQ" placeholder="Search" autocomplete="off">
+		<div class="line"><span class="grow mut" id="hlN"></span><button class="ghost" data-a="all">Show all</button><button class="ghost" data-a="none">Hide all</button></div>
+		<div class="hlist" id="hlList"></div>
+		<button data-a="close">Done</button>`;
+	const list = gId('hlList');
+	const save = () => {
+		const s = LSUI.set({ [key]: [...hidden] });
+		hosts.forEach(h => { if (ctl[h].ok) LSUI.upload(url(h, ''), s); });
+		gId('hlN').textContent = `${items.length - items.filter(o => hidden.has(o.n)).length} of ${items.length} shown`;
+	};
+	const draw = () => {
+		const q = gId('hlQ').value.trim().toLowerCase();
+		list.innerHTML = '';
+		items.filter(o => !q || o.n.toLowerCase().includes(q)).forEach(o => {
+			const row = el('label', 'line hrow' + (hidden.has(o.n) ? ' off' : ''));
+			const look = fx ? '<canvas></canvas>' : `<i style="background:${palCssFor(o.i, null) || 'repeating-linear-gradient(90deg,#f33 0 8%,#3f3 0 16%,#33f 0 24%,#ff3 0 32%)'}"></i>`;
+			row.innerHTML = `<span class="grow hname"><span>${esc(o.n)}</span>${look}</span><span class="sw"><input type="checkbox"${hidden.has(o.n) ? '' : ' checked'}><span></span></span>`;
+			row.querySelector('input').onchange = e => { if (e.target.checked) hidden.delete(o.n); else hidden.add(o.n); row.classList.toggle('off', !e.target.checked); save(); };
+			list.appendChild(row);
+			if (fx) { row._i = o.i; row._cv = row.querySelector('canvas'); row._rec = fxData ? fxData.fx.get(o.n) || null : null; if (fxData) LSFX.draw(row._cv, row._rec, fxData.dots, 0, fxTint(o.i)); }
+		});
+		gId('hlN').textContent = `${items.length - items.filter(o => hidden.has(o.n)).length} of ${items.length} shown`;
+	};
+	gId('hlQ').oninput = draw;
+	card.querySelector('[data-a=all]').onclick = () => { hidden = new Set(); save(); draw(); };
+	card.querySelector('[data-a=none]').onclick = () => {
+		const q = gId('hlQ').value.trim().toLowerCase();
+		items.filter(o => !q || o.n.toLowerCase().includes(q)).forEach(o => hidden.add(o.n));
+		save(); draw();
+	};
+	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; updSettings(); buildPals(); if (tab === 'tLayers') updLayers(); };
+	sh.hidden = false;
+	draw();
+	if (fx && fxData === null) LSFX.load([...new Set([cur, homeHost])]).then(d => { fxData = d || false; if (!sh.hidden) draw(); });
 }
 function openAdjust() {
 	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
@@ -1263,8 +1334,9 @@ function palCssFor(i, g) {
 }
 // the palette list: every palette drawn as its gradient, pick(i) on a tap
 function palList(g, pick) {
-	const box = el('div', 'plist');
-	palOrder().forEach(i => {
+	const box = el('div', 'plist'), ids = palOrder();
+	if (g && palNames[g.pal] && !ids.includes(g.pal)) ids.unshift(g.pal);
+	ids.forEach(i => {
 		const css = palCssFor(i, g);
 		const b = el('button', g.pal === i ? 'on' : '', `<span>${esc(palNames[i])}</span><i style="background:${css || 'repeating-linear-gradient(90deg,#f33 0 8%,#3f3 0 16%,#33f 0 24%,#ff3 0 32%)'}"></i>`);
 		b.onclick = () => pick(i);
@@ -1283,9 +1355,10 @@ function openPalPick(g) {
 	const on = card.querySelector('.plist .on');
 	if (on) on.scrollIntoView({ block: 'center' });
 }
-function palOrder() {
+function palOrder(all) {
+	const hid = new Set(all ? [] : LSUI.get().hidePal || []);
 	const rank = i => i < 6 ? 0 : i > 100 ? 1 : 2;
-	return Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD'))
+	return Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD') && !hid.has(palNames[i]))
 		.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? palNames[a].localeCompare(palNames[b]) : rank(a) === 1 ? b - a : a - b));
 }
 function buildPals() {
@@ -1389,7 +1462,7 @@ const FX_CATS = ['All', '★', '1D', '2D', 'Audio'];
 	Preview colours for the layer the gallery is for. Recordings use palette 0 and an orange first
 	colour, so: effects drawing with a palette get the layer's palette, the place on it chosen by
 	where the dot's hue sits in the hues that effect's recording uses (its brightness when the
-	recording has one hue); effects drawing with colours, and every effect on palette 0 (Default, where WLED uses the
+	recording has one hue: its place along the strip); effects drawing with colours, and every effect on palette 0 (Default, where WLED uses the
 	segment colours), get the layer's first colour where the
 	recording shows the orange. Brightness always stays as recorded. Returns null to keep a recording.
 */
@@ -1423,16 +1496,19 @@ function fxTint(fxi) {
 	const g = fxSegObj();
 	let fn = null;
 	if (g) {
-		const meta = String(fxMeta[fxi] || '').split(';'), usesPal = meta.length < 3 || meta[2] !== '';
+		const meta = String(fxMeta[fxi] || '').split(';'), usesPal = fxi > 0 && (meta.length < 3 || meta[2] !== ''); // Solid (0) draws colour 1 only
 		const c0 = Array.isArray(g.col && g.col[0]) ? g.col[0] : [255, 160, 0];
 		// palette 0 (Default): most effects draw with the layer's colours instead (WLED color_from_palette)
 		if (usesPal && g.pal) {
 			const lut = palLut(g);
-			if (lut) fn = (r, gg, b, data) => {
+			// a recording in one hue (most: palette 0 draws in colour 1) takes the palette along the
+			// strip, as most palette effects lay it out; one in many hues maps its hues onto the palette
+			if (lut) fn = (r, gg, b, data, i, dots) => {
 				const mx = Math.max(r, gg, b);
 				if (mx < 6) return [r, gg, b];
 				if (!data._hr) data._hr = hueRange(data);
-				const [lo, hi] = data._hr, h = rgbHue(r, gg, b), pos = hi - lo > 0.05 && h >= 0 ? (h - lo) / (hi - lo) : mx / 255;
+				const [lo, hi] = data._hr, h = rgbHue(r, gg, b);
+				const pos = hi - lo > 0.05 && h >= 0 ? (h - lo) / (hi - lo) : dots > 1 ? i / (dots - 1) : mx / 255;
 				const c = lut[Math.max(0, Math.min(255, Math.round(pos * 255)))], v = mx / 255;
 				return [c[0] * v, c[1] * v, c[2] * v];
 			};
@@ -1486,7 +1562,9 @@ function closeFx() {
 }
 function fxList() {
 	const q = gId('fxQ').value.trim().toLowerCase(), fav = fxFavs();
-	return fxOptions().filter(o => {
+	const g = fxSegObj(), opts = fxOptions();
+	if (g && fxNames[g.fx] && !opts.some(o => o.i === g.fx)) opts.unshift({ n: fxNames[g.fx], i: g.fx });
+	return opts.filter(o => {
 		if (q && !o.n.toLowerCase().includes(q)) return false;
 		const fl = fxFlags(o.i);
 		if (fxCat === '★') return fav.includes(o.n);
@@ -1623,6 +1701,15 @@ function updSettings() {
 		cc.appendChild(row);
 	});
 	box.appendChild(cc);
+
+	// effects and palettes the lists show
+	const hc = el('div', 'card', '<h2>Effects & palettes</h2>');
+	[['fx', 'Effects', (ui.hideFx || []).length], ['pal', 'Palettes', (ui.hidePal || []).length]].forEach(([k, n, h]) => {
+		const b = el('button', 'fxbtn', `<span>${n}<span class="mut" style="display:block;font-size:12px">${h ? h + ' hidden' : 'All shown'}</span></span><span>Choose ›</span>`);
+		b.onclick = () => openHideList(k);
+		hc.appendChild(b);
+	});
+	box.appendChild(hc);
 
 	// look
 	const lc = el('div', 'card', '<h2>Theme</h2>');

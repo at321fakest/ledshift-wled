@@ -20,7 +20,7 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system' };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [] };
 	// corners of cards, buttons and fields: as each page draws them, small, or square
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
 	// card borders: auto = the gradient when the accent is one, else the theme's line; or always one of these
