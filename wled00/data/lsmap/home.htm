@@ -39,6 +39,8 @@ nav button.on { color: var(--acc); }
 .line { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .line .grow { flex-grow: 1; min-width: 0; }
 .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ren { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ren .pen { color: var(--mut); font-size: 13px; }
 .mut { color: var(--mut); font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
 .dot.ok { background: var(--ok); }
@@ -569,7 +571,7 @@ function updLayers() {
 		const m = LSUI.maskOf(g, c.state.seg);
 		if (m) { box.appendChild(pairCard(g, m)); return; }
 		const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
-		card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
+		card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
 			<div class="mut">LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}</div></div>
 			<button class="ghost" data-a="col">Color</button>
 			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
@@ -581,6 +583,7 @@ function updLayers() {
 			<div class="line"><button class="ghost" data-a="mask" style="padding:0">+ Add a mask</button><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
 		card.querySelector('[data-a=mask]').onclick = () => addMask(g);
 		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
+		card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
 		const ps = card.querySelector('[data-k=pal]');
 		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
 		palo.forEach(o => ps.add(new Option(o.n, o.i)));
@@ -742,6 +745,27 @@ function clearCut() {
 }
 addEventListener('pagehide', clearCut);
 document.addEventListener('visibilitychange', () => { if (document.hidden) clearCut(); });
+// renames layer g (and its mask m, which shares the name). Empty = no name ("Layer N").
+function openRename(g, m) {
+	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
+	card.innerHTML = `<h2>Rename ${esc(segName(g))}</h2><input id="rnName" maxlength="32" value="${esc(g.n || '')}" placeholder="${esc(`Layer ${g.id + 1}`)}">
+		<div class="mut">Layers with the same name are one group: the chips choose them together. Perform buttons that act on the old name need to be pointed at the new one.</div>
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="ok">Rename</button></div>`;
+	const inp = gId('rnName'), ok = () => {
+		const n = inp.value.trim().slice(0, 32);
+		if (m && !n) { toast('A layer with a mask needs a name', true); return; }
+		if (n && c.state.seg.some(x => x.id !== g.id && (!m || x.id !== m.id) && segName(x) === n) && !confirm(`${n} is taken. Put this layer in the ${n} group?`)) return;
+		const segs = [{ id: g.id, n }];
+		if (m) segs.push({ id: m.id, n });
+		sh.hidden = true;
+		segChange(segs);
+	};
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	card.querySelector('[data-a=ok]').onclick = ok;
+	inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
+	sh.hidden = false;
+	inp.focus(); inp.select();
+}
 function openSplit(g, m) {
 	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
 	const is2d = (g.stopY || 1) - (g.startY || 0) > 1;
@@ -793,7 +817,7 @@ function pairCard(g, m) {
 	const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
 	const [ms, mi] = sliderNames(m.fx), [cs, ci] = sliderNames(g.fx);
 	const blends = Object.keys(LSUI.MASK_BLENDS).map(k => `<option value="${k}"${+k === m.bm ? ' selected' : ''}>${LSUI.MASK_BLENDS[k]}</option>`).join('');
-	card.innerHTML = `<div class="line"><div class="grow"><div class="name">${esc(segName(g))}</div>
+	card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
 			<div class="mut">LEDs ${g.start}–${g.stop - 1} · mask + colour</div></div>
 			<label class="sw"><input type="checkbox" data-s="g" data-k="on"><span></span></label></div>
 		<div class="lyr"><div class="head"><b>Mask</b><button data-a="mfx">${esc(fxNames[m.fx] || 'Effect ' + m.fx)} ▾</button></div>
@@ -824,6 +848,7 @@ function pairCard(g, m) {
 	card.querySelector('[data-a=scol]').onclick = () => openLayerSave('colour', g);
 	card.querySelector('[data-a=rm]').onclick = () => removeMask(m);
 	card.querySelector('[data-a=split]').onclick = () => openSplit(g, m);
+	card.querySelector('[data-a=ren]').onclick = () => openRename(g, m);
 	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
 	return card;
 }

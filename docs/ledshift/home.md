@@ -78,6 +78,12 @@ the masks or only the layers under masks, so any mask goes with any colours. The
 (or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
 from Home they play on the chosen group. Partial presets, Colors and Perform leave masks alone.
 
+## Rename
+
+Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share
+the name. Layers with the same name are one group, so a name already in use asks first. An empty
+name clears it ("Layer N"). Perform widgets that act on a name keep the old one.
+
 ## Split
 
 **Split…** on a layer cuts it in two at an LED (on a matrix, at a column or a row). The first
