@@ -134,6 +134,9 @@ from the guess are kept by name in `fxType` in the app settings.
 
 ### New in nodes
 
+The Brightness picker of a layer with a mask (the sheet behind the Brightness row) lists the saved
+node effects to play as the mask, and has New in nodes too.
+
 The first tile of every picker, **New in nodes**, opens the node editor on the first graph slot that is
 free on the controller and in the editor's local drafts. The page passes `?new=<slot>&host=<controller>&ret=<page>`
 and keeps the layer, picker mode and slot in `localStorage['ls-newgraph']`. In that mode the editor shows
@@ -164,8 +167,13 @@ controller). Solid always stays; a layer that uses a hidden one still shows it.
 
 `LSUI.gateSliders()` (Home, Nodes, Map) stops sliders from moving when a scroll starts on them. Range
 inputs get `pointer-events: none` and their containers `touch-action: pan-y`; the page drives them: a
-drag that goes sideways first (10 px) moves the slider relative to where it was, one that goes up or
-down first scrolls, a tap does nothing. Input and change events fire as before. Perform's board
+drag moves the slider relative to where it was once it has gone 12 px sideways and 1.5× more sideways
+than up or down; one that goes 6 px up or down first scrolls; a tap does nothing. A thumb's scroll often
+starts with a sideways curve, which can grab the slider and stops the browser from scrolling: when such
+a touch then goes 24 px mostly up or down, the slider gets its value back and the page is scrolled by
+hand for the rest of the touch. If the browser cancels the touch (it scrolled after all), the value goes
+back too. Touches within 250 ms of a scroll (stopping a fling) do not grab sliders. Input and change
+events fire as before (a cancelled grab sends one input with the old value). Perform's board
 keeps native sliders (no scrolling there); `data-nogate` opts a slider out.
 
 ## Rename

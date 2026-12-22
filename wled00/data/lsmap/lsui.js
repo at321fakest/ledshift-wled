@@ -262,7 +262,11 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		scroll (touch-action: pan-y); a tap does nothing. The input still gets its input and change
 		events, and the keyboard works as before. Ranges marked data-nogate keep the native handling.
 	*/
-	const GATE_PX = 10; // movement before a gesture counts as a drag
+	const GATE_PX = 12;     // sideways movement before a touch drags a slider
+	const GATE_RATIO = 1.5; // ...and it must be this much more sideways than up or down
+	const SCROLL_PX = 6;    // vertical movement that makes it a scroll
+	const FLING_MS = 250;   // touches this soon after the page scrolled are not slider drags
+	const TURN_PX = 24;     // a grabbed slider whose touch then goes this far, mostly up or down, was a scroll
 	function gateSliders() {
 		if (gateSliders.on) return;
 		gateSliders.on = true;
@@ -280,18 +284,46 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 			}
 			return null;
 		};
-		let g = null;
+		let g = null, lastScroll = 0;
+		// a touch that stops a fling (the page still moving) is not a slider drag
+		document.addEventListener('scroll', () => { lastScroll = performance.now(); }, { capture: true, passive: true });
 		document.addEventListener('pointerdown', e => {
 			if (e.button > 0) return;
+			if (performance.now() - lastScroll < FLING_MS) { g = null; return; }
 			const r = find(e.target, e.clientX, e.clientY);
-			g = r ? { r, id: e.pointerId, x: e.clientX, y: e.clientY, v: +r.value, on: false } : null;
+			g = r ? { r, id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, v: +r.value, on: false, scroll: null } : null;
 		}, true);
+		// the element that scrolls the page around el
+		const scroller = el => {
+			for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+				const oy = getComputedStyle(p).overflowY;
+				if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+			}
+			return document.scrollingElement || document.documentElement;
+		};
 		document.addEventListener('pointermove', e => {
 			if (!g || e.pointerId !== g.id) return;
+			if (g.scroll) { g.scroll.el.scrollTop += g.scroll.y - e.clientY; g.scroll.y = e.clientY; e.preventDefault(); return; }
 			const dx = e.clientX - g.x, dy = e.clientY - g.y;
+			/*
+				A scroll that began with a sideways curve can grab the slider, and then the browser no
+				longer scrolls (it decided on "sideways" at the start). When the touch turns mostly
+				vertical, put the value back and scroll the page by hand for the rest of the touch.
+			*/
+			const ty = e.clientY - g.y0, tx = e.clientX - g.x0;
+			if (g.on && Math.abs(ty) > TURN_PX && Math.abs(ty) > Math.abs(tx)) {
+				g.r.classList.remove('gated');
+				if (+g.r.value !== g.v) { g.r.value = g.v; g.r.dispatchEvent(new Event('input', { bubbles: true })); }
+				g.on = false;
+				g.scroll = { el: scroller(g.r), y: e.clientY };
+				g.scroll.el.scrollTop -= ty;
+				e.preventDefault();
+				return;
+			}
 			if (!g.on) {
-				if (Math.abs(dy) > GATE_PX && Math.abs(dy) >= Math.abs(dx)) { g = null; return; } // a scroll
-				if (Math.abs(dx) < GATE_PX) return;
+				// a thumb's scroll often starts with a sideways curve: only a clearly sideways move counts
+				if (Math.abs(dy) > SCROLL_PX && Math.abs(dy) * GATE_RATIO > Math.abs(dx)) { g = null; return; } // a scroll
+				if (Math.abs(dx) < GATE_PX || Math.abs(dx) < Math.abs(dy) * GATE_RATIO) return;
 				g.on = true; g.x = e.clientX; // start from here: no jump
 				g.r.classList.add('gated');
 				try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
@@ -305,7 +337,12 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		}, { capture: true, passive: false });
 		const end = e => {
 			if (!g || e.pointerId !== g.id) return;
-			if (g.on) { g.r.classList.remove('gated'); g.r.dispatchEvent(new Event('change', { bubbles: true })); }
+			if (g.on) {
+				g.r.classList.remove('gated');
+				// cancelled: the browser turned the touch into a scroll after all, so put the value back
+				if (e.type === 'pointercancel' && +g.r.value !== g.v) { g.r.value = g.v; g.r.dispatchEvent(new Event('input', { bubbles: true })); }
+				else g.r.dispatchEvent(new Event('change', { bubbles: true }));
+			}
 			g = null;
 		};
 		document.addEventListener('pointerup', end, true);

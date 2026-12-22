@@ -1289,7 +1289,7 @@ function layerPresets(kind) { return Object.keys(presets).filter(k => layerKind(
 // the mask picker (saved masks, then every effect) or the colour picker (saved colours, then gradients)
 function openLayerPick(kind, g, m) {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), saved = layerPresets(kind);
-	card.innerHTML = `<h2>${kind === 'mask' ? 'Mask' : 'Colour'}</h2>` + (saved.length ? `<div class="mut">Saved ${kind === 'mask' ? 'masks' : 'colours'}</div><div class="chips" id="lpSaved"></div>` : '')
+	card.innerHTML = `<h2>${kind === 'mask' ? 'Brightness' : 'Colour'}</h2>` + (saved.length ? `<div class="mut">Saved ${kind === 'mask' ? 'masks' : 'colours'}</div><div class="chips" id="lpSaved"></div>` : '')
 		+ `<div id="lpMore" style="display:grid;gap:8px"></div><button data-a="close">Close</button>`;
 	const row = card.querySelector('#lpSaved');
 	saved.forEach(([id, p]) => {
@@ -1301,6 +1301,23 @@ function openLayerPick(kind, g, m) {
 	});
 	const more = card.querySelector('#lpMore');
 	if (kind === 'mask') {
+		// node graphs: play one here, or build a new one
+		const graphs = graphOptions();
+		if (graphs.length) {
+			more.appendChild(el('div', 'mut', 'Node effects'));
+			const gr = el('div', 'chips'), live = liveKey(m);
+			graphs.forEach(o => {
+				const b = el('button', o.i === live ? 'on' : '', esc(o.n.replace(/^Graph: /, '')));
+				b.onclick = () => { send(cur, { on: true, seg: Object.assign({ id: m.id }, fxMsg(o.i), LSUI.MASK_WHITE) }); Object.assign(m, fxMsg(o.i)); sh.hidden = true; updLayers(); };
+				gr.appendChild(b);
+			});
+			more.appendChild(gr);
+		}
+		if (graphFx() >= 0) {
+			const nb = el('button', 'fxbtn', '<span>New in nodes<span class="mut" style="display:block;font-size:12px">Build a brightness effect, save, it plays here</span></span><span>Open ›</span>');
+			nb.onclick = () => { sh.hidden = true; newInNodes(m.id, 'mask', null); };
+			more.appendChild(nb);
+		}
 		const b = el('button', 'fxbtn', '<span>All effects, with previews</span><span>Open ›</span>');
 		b.onclick = () => { sh.hidden = true; openFx(m); };
 		more.appendChild(b);
@@ -1750,7 +1767,7 @@ function renderFxGrid() {
 	if (graphFx() >= 0 && !gId('fxQ').value.trim()) {
 		const nb = el('button', 'newfx', '<div class="plus">+</div><div class="n"><span>New in nodes</span></div><div class="t">Build an effect, save, it plays here</div>');
 		nb.setAttribute('aria-label', 'Build a new effect in the node editor');
-		nb.onclick = newInNodes;
+		nb.onclick = () => newInNodes();
 		box.appendChild(nb);
 	}
 	if (!list.length) { box.appendChild(el('div', 'empty', fxCat === '★' ? 'No favourites yet: tap ☆ on an effect.' : 'No effects match.')); box.lastChild.style.gridColumn = '1 / -1'; return; }
@@ -1819,13 +1836,14 @@ function bindFx() {
 	the same way a tap in the gallery does. A hand-off that was not saved is dropped.
 */
 const NEW_GRAPH_KEY = 'ls-newgraph', NEW_GRAPH_MAX_AGE = 6 * 3600e3, GRAPH_SLOTS = 31;
-function newInNodes() {
+// seg/mode/make: the layer, picker mode and "add a mask over it" of the hand-off (default: the open gallery's)
+function newInNodes(seg = fxSeg, mode = fxMode, make = fxMake ? fxMake.id : null) {
 	let drafts = {};
 	try { drafts = JSON.parse(localStorage.getItem('lsgraphs')) || {}; } catch (e) {}
 	let slot = 0;
 	for (let i = 1; i <= GRAPH_SLOTS && !slot; i++) if (!(i in graphSlots) && !(i in drafts)) slot = i;
 	if (!slot) { toast('All graph slots are used: replace one in the node editor', true); return; }
-	localStorage.setItem(NEW_GRAPH_KEY, JSON.stringify({ host: cur, seg: fxSeg, make: fxMake ? fxMake.id : null, mode: fxMode, slot, t: Date.now() }));
+	localStorage.setItem(NEW_GRAPH_KEY, JSON.stringify({ host: cur, seg, make, mode, slot, t: Date.now() }));
 	const ret = homeHost ? location.pathname : 'home.htm';
 	location.href = (homeHost ? '/nodes' : 'nodes.htm') + `?new=${slot}&host=${encodeURIComponent(cur)}&ret=${encodeURIComponent(ret)}`;
 }
