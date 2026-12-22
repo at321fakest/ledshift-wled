@@ -40,6 +40,13 @@ nav button.on { color: var(--acc); }
 .line .grow { flex-grow: 1; min-width: 0; }
 .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ren { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+#adBar { position: relative; height: 56px; border-radius: 10px; background: var(--s1); overflow: hidden; touch-action: none; }
+.adPc { position: absolute; top: 0; bottom: 0; display: flex; align-items: flex-end; padding: 0 4px 4px; overflow: hidden; color: #000; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.adLn { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: rgba(255,255,255,.5); }
+.adLn.on { width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
+.adScale { display: flex; justify-content: space-between; color: var(--mut); font-size: 11px; margin-top: -6px; }
+.adDot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.adOpen { justify-self: start; padding: 0; }
 .ren .pen { color: var(--mut); font-size: 13px; }
 .mut { color: var(--mut); font-size: 12px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--err); flex-shrink: 0; }
@@ -567,6 +574,11 @@ function updLayers() {
 	box.innerHTML = '';
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const palo = palOrder().map(i => ({ n: palNames[i], i })), grp = curGroup();
+	if (stripPieces(c).length > 1) {
+		const ad = el('button', 'ghost adOpen', '↔ Adjust splits');
+		ad.onclick = openAdjust;
+		box.appendChild(ad);
+	}
 	looks(c, grp).forEach(g => {
 		const m = LSUI.maskOf(g, c.state.seg);
 		if (m) { box.appendChild(pairCard(g, m)); return; }
@@ -722,19 +734,100 @@ function cutSend(body) {
 	});
 	return cutPrev.busy;
 }
-// shows the cut on the lights of the current controller
-function showCut(g, cut, rows) {
+// shows rects on the lights of the current controller in count temporary segments (count is
+// fixed while a preview is open; unused ones are switched off)
+function tempShow(rects, count) {
 	const c = ctl[cur];
 	if (!c || !c.state) return;
 	if (!cutPrev.ids.length) {
 		const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32, top = Math.max(...c.state.seg.map(x => x.id));
-		if (top + 3 >= max) return; // no room: the sheet still works without the preview
-		cutPrev.host = cur; cutPrev.ids = [top + 1, top + 2, top + 3];
+		if (top + count >= max) return; // no room: the sheet still works without the preview
+		cutPrev.host = cur; cutPrev.ids = Array.from({ length: count }, (_, i) => top + 1 + i);
 	}
-	const rects = cutRects(g, cut, rows), seg = cutPrev.ids.map((id, i) => rects[i]
+	const seg = cutPrev.ids.map((id, i) => rects[i]
 		? Object.assign({ id, n: LSUI.TEMP, fx: 0, bri: 255, on: true, sel: false, bm: 0, rev: false, mi: false, grp: 1, spc: 0, of: 0, frz: false }, rects[i])
 		: { id, stop: 0 });
 	cutSend({ tt: 0, seg });
+}
+// shows the cut of seg g at cut on the lights
+function showCut(g, cut, rows) { tempShow(cutRects(g, cut, rows), 3); }
+
+// ---------- adjust splits ----------
+/*
+	The pieces are the layers along the strip: not masks, not matrices, and not a layer that covers
+	every LED (that one stays under the others). Every start and stop is an edge; dragging an edge
+	moves all pieces that start or stop there, so neighbours stay joined. An edge stays between the
+	edges next to it, so no piece can turn inside out.
+*/
+const PIECE_HUES = [[0, 80, 100], [100, 0, 70], [100, 80, 0], [0, 100, 30], [110, 40, 0], [30, 30, 120], [90, 90, 90], [70, 0, 0]];
+function stripPieces(c) {
+	const segs = c.state.seg, n = ledCount(c);
+	return segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && (g.stopY || 1) - (g.startY || 0) <= 1 && !(g.start === 0 && g.stop >= n))
+		.sort((a, b) => a.start - b.start || a.stop - b.stop);
+}
+function openAdjust() {
+	const c = ctl[cur], sh = gId('saveSheet'), card = sh.querySelector('.card');
+	const n = ledCount(c), pieces = stripPieces(c);
+	if (!pieces.length) { toast('Split a layer first', true); return; }
+	const edges = [...new Set(pieces.flatMap(g => [g.start, g.stop]))].sort((a, b) => a - b), pos = edges.slice();
+	const ends = pieces.map(g => [edges.indexOf(g.start), edges.indexOf(g.stop)]);
+	const css = rgb => `rgb(${rgb.map(v => Math.min(255, v * 2.4)).join(',')})`;
+	let selE = edges.findIndex(e => e > 0 && e < n);
+	if (selE < 0) selE = 0;
+	card.innerHTML = `<h2>Adjust splits</h2>
+		<div class="mut">Drag a line to move where one piece ends and the next starts. The lights show each piece in its colour, the white LED is the chosen line.</div>
+		<div id="adBar"></div><div class="adScale"><span>0</span><span>${n - 1}</span></div>
+		<div class="line"><span class="mut">Line at LED</span><button data-a="m">−</button><input type="number" id="adNum" style="width:84px"><button data-a="p">+</button><span class="grow"></span></div>
+		<div id="adList"></div>
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="ok">Apply</button></div>`;
+	const bar = gId('adBar'), num = gId('adNum');
+	const lim = k => [k > 0 ? pos[k - 1] + 1 : 0, k < pos.length - 1 ? pos[k + 1] - 1 : n];
+	const draw = () => {
+		bar.innerHTML = pieces.map((g, i) => {
+			const a = pos[ends[i][0]], b = pos[ends[i][1]];
+			return `<div class="adPc" style="left:${a / n * 100}%;width:${(b - a) / n * 100}%;background:${css(PIECE_HUES[i % PIECE_HUES.length])}"><span>${esc(segName(g))}</span></div>`;
+		}).join('') + pos.map((p, k) => `<div class="adLn${k === selE ? ' on' : ''}" style="left:${p / n * 100}%"></div>`).join('');
+		gId('adList').innerHTML = pieces.map((g, i) => {
+			const a = pos[ends[i][0]], b = pos[ends[i][1]];
+			return `<div class="line"><span class="adDot" style="background:${css(PIECE_HUES[i % PIECE_HUES.length])}"></span><span class="grow">${esc(segName(g))}</span><span class="mut">LEDs ${a}–${b - 1} (${b - a})</span></div>`;
+		}).join('');
+		num.value = pos[selE];
+		const rects = pieces.map((g, i) => ({ start: pos[ends[i][0]], stop: pos[ends[i][1]], col: [PIECE_HUES[i % PIECE_HUES.length]] }));
+		const e = Math.min(pos[selE], n - 1);
+		rects.push({ start: e, stop: e + 1, col: [[255, 255, 255]] });
+		tempShow(rects, pieces.length + 1);
+	};
+	const move = (k, v) => { const [lo, hi] = lim(k); pos[k] = Math.max(lo, Math.min(hi, Math.round(v))); draw(); };
+	let drag = false;
+	const at = e => { const r = bar.getBoundingClientRect(); return (e.clientX - r.left) / r.width * n; };
+	bar.onpointerdown = e => {
+		const v = at(e), px = bar.getBoundingClientRect().width / n;
+		let best = -1, d = 1e9;
+		pos.forEach((p, k) => { const dd = Math.abs(p - v); if (dd < d) { d = dd; best = k; } });
+		if (best < 0 || d * px > 28) return;
+		selE = best; drag = true; bar.setPointerCapture(e.pointerId); draw();
+	};
+	bar.onpointermove = e => { if (drag) move(selE, at(e)); };
+	bar.onpointerup = bar.onpointercancel = () => { drag = false; };
+	num.onchange = () => move(selE, +num.value || 0);
+	card.querySelector('[data-a=m]').onclick = () => move(selE, pos[selE] - 1);
+	card.querySelector('[data-a=p]').onclick = () => move(selE, pos[selE] + 1);
+	card.querySelector('[data-a=cancel]').onclick = () => { sh.hidden = true; clearCut(); };
+	card.querySelector('[data-a=ok]').onclick = () => {
+		const segs = [];
+		pieces.forEach((g, i) => {
+			const start = pos[ends[i][0]], stop = pos[ends[i][1]];
+			if (start === g.start && stop === g.stop) return;
+			// WLED clears a segment's name when its LEDs change unless it is sent along
+			segs.push({ id: g.id, start, stop, n: segName(g) });
+			const m = LSUI.maskOf(g, c.state.seg);
+			if (m) segs.push({ id: m.id, start, stop, n: m.n || segName(g) });
+		});
+		sh.hidden = true;
+		clearCut().then(() => { if (segs.length) segChange(segs); });
+	};
+	sh.hidden = false;
+	draw();
 }
 // removes the preview; resolves once the controller has it
 function clearCut() {

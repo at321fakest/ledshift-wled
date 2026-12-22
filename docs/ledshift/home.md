@@ -78,6 +78,16 @@ the masks or only the layers under masks, so any mask goes with any colours. The
 (or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
 from Home they play on the chosen group. Partial presets, Colors and Perform leave masks alone.
 
+## Adjust splits
+
+**↔ Adjust splits** (Layers, when there are two or more pieces) shows the whole strip as one bar
+with a line at every start and stop of the pieces. Pieces are the layers along the strip: not
+masks, not matrix layers, and not a layer over every LED (it stays under the others). Dragging a
+line, or − / + / typing its LED, moves every piece that starts or stops there, so neighbours stay
+joined; a line stays between the lines next to it. While the sheet is open the lights show each
+piece in its bar colour and the chosen line as a white LED (temporary `ls-hold` segments, one per
+piece plus one). **Apply** sends the changed pieces with their names (and masks).
+
 ## Rename
 
 Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share
