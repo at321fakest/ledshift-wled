@@ -91,6 +91,22 @@ joined; a line stays between the lines next to it. While the sheet is open the l
 piece in its bar colour and the chosen line as a white LED (temporary `ls-hold` segments, one per
 piece plus one). **Apply** sends the changed pieces with their names (and masks).
 
+## Layers kept across restarts
+
+WLED forgets segments when a controller restarts (firmware update, power cut). Home saves the
+layers as a preset named "LEDshift layers" (the highest free id, 250 first) with segment bounds and
+brightness (`{"psave":id,"n":"LEDshift layers","ib":true,"sb":true,"bootps":id}`) and makes it the
+boot preset. It is saved 2 s after a split, adjust, rename or mask change, and when the app is
+hidden after other changes (effects, colours, brightness), so the controller starts with the last
+look. This replaces any boot preset set before. The preset is left out of the preset chips and of
+Perform. Constant: `LSUI.LAYOUT_PS`.
+
+## Segment ruler
+
+Under the pinned live strip each piece (see Adjust splits) gets a bracket with its name, lined up
+with its LEDs; overlapping pieces take another row. A tap chooses that group. Not shown for map
+layouts.
+
 ## Rename
 
 Tap a layer's name (✎) to rename it. A layer with a mask renames its mask too, since they share

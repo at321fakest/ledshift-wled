@@ -327,6 +327,7 @@ function postJson(host, path, obj) {
 function send(host, obj) {
 	const c = ctl[host];
 	if (!c) return;
+	if (obj.seg || obj.on != null || obj.bri != null) layoutChanged(host, false);
 	const q = c.q || (c.q = { top: {}, segs: {} });
 	for (const k in obj) {
 		if (k === 'seg') (Array.isArray(obj.seg) ? obj.seg : [obj.seg]).forEach(s => {
@@ -490,7 +491,7 @@ function pickGroup(name) {
 }
 function updPresets() {
 	const row = gId('psRow'), c = ctl[cur];
-	const ids = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length).sort((a, b) => a - b);
+	const ids = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS).sort((a, b) => a - b);
 	const act = c && c.state ? c.state.ps : -1;
 	const key = ids.map(k => k + (presets[k].n || '')).join(',');
 	if (row.dataset.ids !== key) {
@@ -689,8 +690,45 @@ async function segChange(segs) {
 	try {
 		const s = await postJson(cur, '/json/state', { seg: segs, v: true });
 		if (s && s.seg) { c.state = LSUI.noTemp(s); updLayers(); updGroups(); }
+		layoutChanged(cur, true);
 	} catch (e) { toast('Could not reach the controller', true); }
 }
+// ---------- layers kept across restarts ----------
+/*
+	WLED forgets segments when a controller restarts. So the layers are saved as a preset named
+	LSUI.LAYOUT_PS with segment bounds and brightness, made the boot preset ("bootps"). It is saved
+	2 s after a split, adjust, rename or mask change, and when the app is hidden after other changes
+	(effects, colours), so a restart comes back to the last look. The preset is hidden from lists.
+*/
+const LAYOUT_SAVE_MS = 2000;
+const layoutDirty = new Set(), layoutTimers = {};
+function layoutChanged(host, now) {
+	layoutDirty.add(host);
+	if (!now) return;
+	clearTimeout(layoutTimers[host]);
+	layoutTimers[host] = setTimeout(() => saveLayout(host), LAYOUT_SAVE_MS);
+}
+async function saveLayout(host) {
+	const c = ctl[host];
+	clearTimeout(layoutTimers[host]);
+	if (!c || !c.ok || !layoutDirty.has(host)) return;
+	// a split preview on the lights would be saved with it: try again when it is gone
+	if (cutPrev.ids.length && cutPrev.host === host) { layoutTimers[host] = setTimeout(() => saveLayout(host), LAYOUT_SAVE_MS); return; }
+	layoutDirty.delete(host);
+	try {
+		const ps = await fetchJson(host, '/presets.json');
+		let id = +Object.keys(ps).find(k => ps[k] && ps[k].n === LSUI.LAYOUT_PS) || 0;
+		for (let k = 250; !id && k > 0; k--) if (!ps[k] || !Object.keys(ps[k]).length) id = k;
+		if (!id) return;
+		const body = { psave: id, n: LSUI.LAYOUT_PS, ib: true, sb: true };
+		const leds = c.info && c.info.leds;
+		if (!leds || leds.bootps !== id) body.bootps = id;
+		await postJson(host, '/json/state', body);
+		if (leds) leds.bootps = id;
+	} catch (e) { layoutDirty.add(host); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) [...layoutDirty].forEach(saveLayout); });
+
 function addMask(g) {
 	const c = ctl[cur];
 	if (!c || !c.state) return;

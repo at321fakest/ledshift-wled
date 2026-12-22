@@ -216,6 +216,8 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	const MASK_BLENDS = { 6: 'Multiply', 10: 'Screen', 11: 'Overlay', 8: 'Lighten', 9: 'Darken', 16: 'Stencil' };
 	// palette "* Color Gradient" runs colour 3 → 2 → 1: white, black, white gives palette effects
 	// the whole range from black to white, and effects that paint a background use black (colour 2)
+	// name of the preset that keeps the layers across restarts (home.htm), hidden from preset lists
+	const LAYOUT_PS = 'LEDshift layers';
 	const MASK_WHITE = { pal: 4, col: [[255, 255, 255], [0, 0, 0], [255, 255, 255]] };
 	const sameLeds = (a, b) => a.start === b.start && a.stop === b.stop && (a.startY || 0) === (b.startY || 0) && (a.stopY || 1) === (b.stopY || 1);
 	// is segment m the mask of a layer below it
@@ -252,6 +254,6 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	}
 
 	apply();
-	root.LSUI = { MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

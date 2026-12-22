@@ -450,8 +450,8 @@ async function loadScenes() {
 		} catch (e) {}
 		try {
 			const ps = await fetchJson(h, '/presets.json');
-			psIds = Object.keys(ps).filter(k => +k > 0 && ps[k] && Object.keys(ps[k]).length).map(Number).sort((a, b) => a - b);
-			Object.keys(ps).filter(k => +k > 0 && ps[k].n).sort((a, b) => a - b)
+			psIds = Object.keys(ps).filter(k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS).map(Number).sort((a, b) => a - b);
+			Object.keys(ps).filter(k => +k > 0 && ps[k].n && ps[k].n !== LSUI.LAYOUT_PS).sort((a, b) => a - b)
 				.forEach(k => scenes.push({ key: 'p' + k, name: ps[k].n, ps: +k }));
 		} catch (e) {}
 	}
