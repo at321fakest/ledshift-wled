@@ -46,6 +46,8 @@ nav button.on { color: var(--acc); }
 .adLn.on { width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
 .adScale { display: flex; justify-content: space-between; color: var(--mut); font-size: 11px; margin-top: -6px; }
 .adDot { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+#saveSheet .nudge { flex: none; width: 48px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
+#saveSheet .line:has(.nudge) { gap: 6px; }
 .adOpen { justify-self: start; padding: 0; }
 .ren .pen { color: var(--mut); font-size: 13px; }
 .mut { color: var(--mut); font-size: 12px; }
@@ -777,7 +779,7 @@ function openAdjust() {
 	card.innerHTML = `<h2>Adjust splits</h2>
 		<div class="mut">Drag a line to move where one piece ends and the next starts. The lights show each piece in its colour, the white LED is the chosen line.</div>
 		<div id="adBar"></div><div class="adScale"><span>0</span><span>${n - 1}</span></div>
-		<div class="line"><span class="mut">Line at LED</span><button data-a="m">−</button><input type="number" id="adNum" style="width:84px"><button data-a="p">+</button><span class="grow"></span></div>
+		<div class="line"><span class="mut">Line at LED</span><button class="nudge" data-a="m" aria-label="One LED left">‹</button><input type="number" id="adNum" style="width:72px"><button class="nudge" data-a="p" aria-label="One LED right">›</button><span class="grow"></span></div>
 		<div id="adList"></div>
 		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="ok">Apply</button></div>`;
 	const bar = gId('adBar'), num = gId('adNum');
@@ -868,7 +870,7 @@ function openSplit(g, m) {
 	card.innerHTML = `<h2>Split ${esc(segName(g))}</h2>
 		${is2d ? '<div class="chips" id="spDir"><button data-dir="0" class="on">Columns</button><button data-dir="1">Rows</button></div>' : ''}
 		<div class="slider"><span id="spLbl">Cut before</span><input type="range" id="spAt"></div>
-		<div class="line"><input type="number" id="spNum" style="width:96px"><div class="grow mut" id="spNote" style="white-space:pre-line"></div></div>
+		<div class="line"><button class="nudge" data-a="spL" aria-label="One LED left">‹</button><input type="number" id="spNum" style="width:72px"><button class="nudge" data-a="spR" aria-label="One LED right">›</button><div class="grow mut" id="spNote" style="white-space:pre-line"></div></div>
 		<label class="mut">Name of the new piece<input id="spName" maxlength="32" value="${esc(def)}"></label>
 		<div class="mut">On the lights: <b style="color:#0bd">cyan</b> stays, <b style="color:#d3a">magenta</b> is the new piece, the <b>white</b> LED is its first.</div>
 		<div class="mut">Both pieces keep the current look${m ? ' and mask' : ''}. Change one afterwards to give it its own effect.</div>
@@ -891,6 +893,9 @@ function openSplit(g, m) {
 		show();
 	};
 	at.oninput = show;
+	const nudge = d => { const [a, b] = range(); at.value = Math.min(b - 1, Math.max(a + 1, +at.value + d)); show(); };
+	card.querySelector('[data-a=spL]').onclick = () => nudge(-1);
+	card.querySelector('[data-a=spR]').onclick = () => nudge(1);
 	num.onchange = () => { const [a, b] = range(); at.value = Math.min(b - 1, Math.max(a + 1, +num.value || 0)); show(); };
 	if (is2d) gId('spDir').onclick = e => {
 		const b = e.target.closest('button');
