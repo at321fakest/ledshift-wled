@@ -118,6 +118,20 @@ white until the sheet closes.
 
 The Split and Adjust splits sheets use the same « ‹ › » steps.
 
+## Effect types
+
+Each layer card has a switch: **One effect** (one effect drives brightness and colour) or
+**Brightness + Colour** (a mask over the layer: Brightness is the mask's effect, shown in white; Colour
+is the layer's effect and palette). Switching to two adds a mask (Noise 1); back to one removes it.
+On a layer without a mask, the Brightness picker opens from None and the first pick adds the mask.
+
+Every effect has a type: Brightness, Colour or Both. It is guessed from its preview (one hue: a
+pattern, Brightness; many hues: Colour) or, without a preview, from whether it draws with a palette.
+Node graphs (`/lsgindex.json` slots, played as the LEDshift Graph effect with `c3` = slot) are Both.
+Pickers show their type plus Both: Brightness → Brightness + Both, Colour and One effect → Colour +
+Both; **All types** shows everything. Settings › Effects sets each type (or Hide); choices that differ
+from the guess are kept by name in `fxType` in the app settings.
+
 ## Hidden effects and palettes
 
 Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)

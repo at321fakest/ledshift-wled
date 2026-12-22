@@ -51,10 +51,18 @@ nav button.on { color: var(--acc); }
 .hlist { display: grid; gap: 2px; }
 .hrow { min-height: 48px; gap: 10px; }
 .hrow.off .hname { opacity: .45; }
+.fxrow { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--s2); }
+.tsel { display: flex; border: 1px solid var(--s2); border-radius: 10px; overflow: hidden; }
+.tsel button { flex: 1; min-height: 32px; border: 0; border-radius: 0; background: none; font-size: 12px; color: var(--mut); padding: 0 4px; }
+.tsel button.on { background: var(--s2); color: var(--tx); font-weight: 600; }
+.tsel button[data-t=hide].on { color: var(--mut); }
 .hname { display: grid; gap: 4px; min-width: 0; }
 .hname > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hname canvas { display: block; width: 100%; height: 14px; background: #07080A; border-radius: 7px; }
 .hname i { display: block; height: 10px; border-radius: 5px; }
+.modes { display: flex; gap: 0; border: 1px solid var(--s2); border-radius: 12px; overflow: hidden; }
+.modes button { flex: 1; min-height: 36px; border: 0; border-radius: 0; background: none; font-size: 12px; color: var(--mut); }
+.modes button.on { background: var(--s2); color: var(--tx); font-weight: 600; }
 .stepper { display: flex; gap: 6px; align-items: center; }
 .stepper input { width: 72px !important; text-align: center; }
 .outrow { display: grid; gap: 6px; }
@@ -273,7 +281,7 @@ button.icon svg { width: 22px; height: 22px; }
 <div id="fxSheet" hidden role="dialog" aria-label="Effects">
 	<div class="top">
 		<button class="icon" id="fxBack" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
-		<div style="min-width:0"><h1>Effect</h1><div class="mut" id="fxSub"></div></div>
+		<div style="min-width:0"><h1 id="fxTitle">Effect</h1><div class="mut" id="fxSub"></div></div>
 	</div>
 	<div id="fxCue">
 		<div class="line"><span id="fxTag">LIVE</span><span class="grow name" id="fxName"></span><button id="fxFav" aria-label="Favourite">☆</button></div>
@@ -301,7 +309,7 @@ const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8F
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLights';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let pinLive = null; // live preview of the selected controller, pinned under the header
-let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
+let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
 (function loadCommon() {
 	const s = document.createElement('script');
@@ -388,6 +396,8 @@ async function loadLists(host) {
 		try { names = (await fetchJson(host, '/lspalnames.json')).names || []; } catch (e) {}
 		for (let j = 0; j < cp; j++) palNames[200 - j] = names[j] || 'Custom ' + j;
 	}
+	graphSlots = {};
+	try { graphSlots = (await fetchJson(host, '/lsgindex.json')).slots || {}; } catch (e) {}
 	palPrev = {};
 	try {
 		for (let page = 0, max = 0; page <= max && page < 20; page++) {
@@ -628,7 +638,7 @@ function segName(g) { return g.n || `Layer ${g.id + 1}`; }
 // effects in menu order, without the hidden ones (Settings) unless all
 function fxOptions(all) {
 	const hid = new Set(all ? [] : LSUI.get().hideFx || []);
-	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && (o.i === 0 || !hid.has(o.n)))
+	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && o.n !== 'LEDshift Graph' && (o.i === 0 || !hid.has(o.n)))
 		.sort((a, b) => a.i === 0 ? -1 : b.i === 0 ? 1 : a.n.localeCompare(b.n));
 }
 function updLayers() {
@@ -654,16 +664,17 @@ function updLayers() {
 			<div class="mut">LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}</div></div>
 			<button class="ghost" data-a="col">Color</button>
 			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
-			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
+			${modeSwitch(false)}
+			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxKeyName(liveKey(g)))}</span><span>Change ›</span></button></div>
 			<div class="pick"><span>Palette</span><button class="palbtn" data-a="pal"><span class="line"><span class="name grow">${esc(palNames[g.pal] || 'Palette ' + g.pal)}</span><span class="chg">Change ›</span></span><i style="background:${palCssFor(g.pal, g) || 'var(--s2)'}"></i></button></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
 			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
-			<div class="line"><button class="ghost" data-a="mask" style="padding:0">+ Add a mask</button><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
-		card.querySelector('[data-a=mask]').onclick = () => addMask(g);
+			<div class="line"><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
+		card.querySelector('[data-mode="2"]').onclick = () => addMask(g);
 		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
 		card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
-		card.querySelector('[data-a=fx]').onclick = () => openFx(g);
+		card.querySelector('[data-a=fx]').onclick = () => openFx(g, { mode: 'one' });
 		card.querySelector('[data-a=pal]').onclick = () => openPalPick(g);
 		card.querySelectorAll('[data-k]').forEach(inp => {
 			const k = inp.dataset.k;
@@ -747,11 +758,13 @@ async function saveLayout(host) {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) [...layoutDirty].forEach(saveLayout); });
 
-function addMask(g) {
+// adds a mask (brightness layer) over layer g playing fields fxm (default Noise 1); resolves to its id
+async function addMask(g, fxm) {
 	const c = ctl[cur];
-	if (!c || !c.state) return;
+	if (!c || !c.state) return null;
 	const id = Math.max(...c.state.seg.map(x => x.id)) + 1, noise = fxIndex('Noise 1');
-	const mask = Object.assign({ id, start: g.start, stop: g.stop, n: segName(g), on: true, bri: 255, bm: 6, sel: !!g.sel, fx: noise >= 0 ? noise : 2, fxdef: true }, LSUI.MASK_WHITE);
+	const mask = Object.assign({ id, start: g.start, stop: g.stop, n: segName(g), on: true, bri: 255, bm: 6, sel: !!g.sel, fx: noise >= 0 ? noise : 2, fxdef: true }, LSUI.MASK_WHITE, fxm || {});
+	if (fxm && !fxm.fxdef) delete mask.fxdef;
 	if (g.stopY > 1) Object.assign(mask, { startY: g.startY, stopY: g.stopY });
 	const segs = [mask], gc = { id: g.id };
 	if (!g.n) gc.n = segName(g); // same name: choosing the group chooses both
@@ -759,7 +772,8 @@ function addMask(g) {
 	// (a palette made from its colours draws no gradient: those take the first custom one, else Party)
 	if (g.fx === 0 && pal >= 0) Object.assign(gc, { fx: pal, fxdef: true, pal: g.pal > 5 ? g.pal : palNames[200] ? 200 : 6 });
 	if (Object.keys(gc).length > 1) segs.unshift(gc);
-	segChange(segs);
+	await segChange(segs);
+	return id;
 }
 function removeMask(m) {
 	if (confirm('Remove the mask? The colour layer stays.')) segChange([{ id: m.id, stop: 0 }]);
@@ -956,7 +970,92 @@ async function openStripLen() {
 	name in the app settings (LSUI hideFx / hidePal), so they hold on every controller. A layer that
 	already uses a hidden one still shows it.
 */
+// Settings › Effects: every effect and node graph with its preview and a choice of Brightness,
+// Colour, Both or Hide. A choice equal to the guess is not stored, so better guesses still apply.
+function openFxAudit() {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	const g0 = curSegObj();
+	if (g0) fxSeg = g0.id;
+	fxMode = 'colour'; fxMake = null; tintCache = new Map();
+	const items = fxOptions(true).filter(o => o.i > 0).concat(graphOptions());
+	let filt = 'all';
+	card.innerHTML = `<h2>Effects</h2>
+		<div class="mut">Sort each effect: <b>Brightness</b> ones are patterns for a layer's brightness, <b>Colour</b> ones paint colour, <b>Both</b> show in both pickers (node graphs start there). <b>Hide</b> takes it out of every list. Solid always stays.</div>
+		<input type="search" id="hlQ" placeholder="Search" autocomplete="off">
+		<div class="chips" id="hlF"></div>
+		<div class="mut" id="hlN"></div>
+		<div class="line"><span class="grow"></span><button class="ghost" data-a="all">Show all</button><button class="ghost" data-a="none">Hide all</button></div>
+		<div class="hlist" id="hlList"></div>
+		<button data-a="close">Done</button>`;
+	const list = gId('hlList');
+	const typeOf = o => (LSUI.get().hideFx || []).includes(o.n) ? 'hide' : fxType(o.i);
+	const store = (o, t) => {
+		const ui = LSUI.get(), hid = new Set(ui.hideFx || []), types = Object.assign({}, ui.fxType || {});
+		if (t === 'hide') hid.add(o.n);
+		else {
+			hid.delete(o.n);
+			if (t === fxGuess(o.i)) delete types[o.n]; else types[o.n] = t;
+		}
+		const s = LSUI.set({ hideFx: [...hid], fxType: types });
+		hosts.forEach(h => { if (ctl[h].ok) LSUI.upload(url(h, ''), s); });
+	};
+	const shown = () => {
+		const q = gId('hlQ').value.trim().toLowerCase();
+		return items.filter(o => (!q || o.n.toLowerCase().includes(q)) && (filt === 'all' || typeOf(o) === filt));
+	};
+	const count = () => {
+		const n = { mask: 0, colour: 0, both: 0, hide: 0 };
+		items.forEach(o => n[typeOf(o)]++);
+		gId('hlN').textContent = `${n.mask} brightness · ${n.colour} colour · ${n.both} both · ${n.hide} hidden`;
+	};
+	const filters = () => {
+		const box = gId('hlF');
+		box.innerHTML = '';
+		[['all', 'All'], ['mask', 'Brightness'], ['colour', 'Colour'], ['both', 'Both'], ['hide', 'Hidden']].forEach(([k, n]) => {
+			const b = el('button', k === filt ? 'on' : '', n);
+			b.onclick = () => { filt = k; filters(); draw(); };
+			box.appendChild(b);
+		});
+	};
+	const draw = () => {
+		list.innerHTML = '';
+		shown().forEach(o => {
+			const t = typeOf(o), row = el('div', 'hrow fxrow' + (t === 'hide' ? ' off' : ''));
+			row.innerHTML = `<div class="hname"><span>${esc(o.n)}</span><canvas></canvas></div>
+				<div class="tsel">${[['mask', 'Brightness'], ['colour', 'Colour'], ['both', 'Both'], ['hide', 'Hide']].map(([k, n]) => `<button data-t="${k}"${k === t ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
+			row.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+				store(o, b.dataset.t);
+				row.querySelectorAll('[data-t]').forEach(x => x.classList.toggle('on', x === b));
+				row.classList.toggle('off', b.dataset.t === 'hide');
+				count();
+			});
+			list.appendChild(row);
+			row._i = o.i; row._cv = row.querySelector('canvas'); row._rec = fxData && o.i < GRAPH_KEY ? fxData.fx.get(o.n) || null : null;
+			if (fxData) LSFX.draw(row._cv, row._rec, fxData.dots, 0, fxTint(o.i));
+		});
+		count();
+	};
+	gId('hlQ').oninput = draw;
+	card.querySelector('[data-a=all]').onclick = () => { shown().forEach(o => { if (typeOf(o) === 'hide') store(o, fxGuess(o.i)); }); draw(); };
+	card.querySelector('[data-a=none]').onclick = () => { shown().forEach(o => store(o, 'hide')); draw(); };
+	let frame = 0;
+	const timer = setInterval(() => {
+		if (sh.hidden || !card.contains(list)) { clearInterval(timer); return; }
+		if (!fxData || document.hidden || reducedMotion()) return;
+		frame = (frame + 1) % fxData.frames;
+		list.querySelectorAll('.hrow').forEach(row => {
+			if (!row._rec) return;
+			const b = row.getBoundingClientRect();
+			if (b.bottom > 0 && b.top < innerHeight) LSFX.draw(row._cv, row._rec, fxData.dots, frame, fxTint(row._i));
+		});
+	}, 80);
+	card.querySelector('[data-a=close]').onclick = () => { clearInterval(timer); sh.hidden = true; updSettings(); if (tab === 'tLayers') updLayers(); };
+	sh.hidden = false;
+	filters(); draw();
+	if (fxData === null) LSFX.load([...new Set([cur, homeHost])]).then(d => { fxData = d || false; if (!sh.hidden) draw(); });
+}
 function openHideList(kind) {
+	if (kind === 'fx') { openFxAudit(); return; }
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), fx = kind === 'fx', key = fx ? 'hideFx' : 'hidePal';
 	if (fx) { const g = curSegObj(); if (g) { fxSeg = g.id; tintCache = new Map(); } }
 	const items = fx ? fxOptions(true).filter(o => o.i > 0) : palOrder(true).map(i => ({ n: palNames[i], i }));
@@ -1145,20 +1244,21 @@ function pairCard(g, m) {
 	const [ms, mi] = sliderNames(m.fx), [cs, ci] = sliderNames(g.fx);
 	const blends = Object.keys(LSUI.MASK_BLENDS).map(k => `<option value="${k}"${+k === m.bm ? ' selected' : ''}>${LSUI.MASK_BLENDS[k]}</option>`).join('');
 	card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
-			<div class="mut">LEDs ${g.start}–${g.stop - 1} · mask + colour</div></div>
+			<div class="mut">LEDs ${g.start}–${g.stop - 1}</div></div>
 			<label class="sw"><input type="checkbox" data-s="g" data-k="on"><span></span></label></div>
-		<div class="lyr"><div class="head"><b>Mask</b><button data-a="mfx">${esc(fxNames[m.fx] || 'Effect ' + m.fx)} ▾</button></div>
+		${modeSwitch(true)}
+		<div class="lyr"><div class="head"><b>Brightness</b><button data-a="mfx">${esc(fxKeyName(liveKey(m)))} ▾</button></div>
 			<div class="slider"><span>${esc(ms)}</span><input type="range" min="1" max="255" data-s="m" data-k="tm"></div>
 			<div class="slider"><span>${esc(mi)}</span><input type="range" min="0" max="255" data-s="m" data-k="ix"></div>
 			<div class="slider"><span>Amount</span><input type="range" min="0" max="255" data-s="m" data-k="bri"></div></div>
 		<div class="blendrow">× <select data-s="m" data-k="bm">${blends}</select></div>
 		<div class="lyr"><div class="head"><b>Colour</b><button data-a="cpal">${esc(palNames[g.pal] || 'Palette ' + g.pal)} ▾</button></div>
 			<div class="gbar" style="background:${palCssFor(g.pal, g) || 'var(--s1)'}"></div>
-			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${esc(fxNames[g.fx] || 'Effect ' + g.fx)}</span><span>Change ›</span></button></div>
+			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${esc(fxKeyName(liveKey(g)))}</span><span>Change ›</span></button></div>
 			<div class="slider"><span>${esc(cs)}</span><input type="range" min="0" max="255" data-s="g" data-k="sx"></div>
 			<div class="slider"><span>${esc(ci)}</span><input type="range" min="0" max="255" data-s="g" data-k="ix"></div>
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-s="g" data-k="bri"></div></div>
-		<div class="pairbtns"><button data-a="smask">Save mask</button><button data-a="scol">Save colour</button><button class="ghost" data-a="rm">Remove mask</button><button class="ghost" data-a="split">Split…</button></div>`;
+		<div class="pairbtns"><button data-a="smask">Save brightness</button><button data-a="scol">Save colour</button><button class="ghost" data-a="split">Split…</button></div>`;
 	card.querySelectorAll('[data-k]').forEach(inp => {
 		const seg = inp.dataset.s === 'm' ? m : g, k = inp.dataset.k;
 		if (inp.type === 'checkbox') inp.checked = !!seg[k]; else inp.value = k === 'tm' ? seg.tm || 128 : seg[k];
@@ -1170,10 +1270,10 @@ function pairCard(g, m) {
 	});
 	card.querySelector('[data-a=mfx]').onclick = () => openLayerPick('mask', g, m);
 	card.querySelector('[data-a=cpal]').onclick = () => openLayerPick('colour', g, m);
-	card.querySelector('[data-a=cfx]').onclick = () => openFx(g);
+	card.querySelector('[data-a=cfx]').onclick = () => openFx(g, { mode: 'colour' });
+	card.querySelector('[data-mode="1"]').onclick = () => segChange([{ id: m.id, stop: 0 }]);
 	card.querySelector('[data-a=smask]').onclick = () => openLayerSave('mask', m);
 	card.querySelector('[data-a=scol]').onclick = () => openLayerSave('colour', g);
-	card.querySelector('[data-a=rm]').onclick = () => removeMask(m);
 	card.querySelector('[data-a=split]').onclick = () => openSplit(g, m);
 	card.querySelector('[data-a=ren]').onclick = () => openRename(g, m);
 	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
@@ -1455,6 +1555,42 @@ function updSched() {
 	box.appendChild(el('div', 'mut', 'Sunrise and sunset need the location set in WLED time settings. Times use the controller clock (NTP).'));
 }
 
+// ---------- effect types ----------
+/*
+	Each effect is a brightness effect (a mask: a pattern, shown in white), a colour effect, or
+	both. The type is guessed from the effect's preview (a recording in one hue is a pattern,
+	one in many hues paints colour) or, without one, from whether it draws with a palette; node
+	graphs count as both. Settings › Effects corrects the guesses (LSUI fxType, by name).
+	Gallery keys: a built-in effect is its id, a node graph is GRAPH_KEY + its slot (played as
+	the LEDshift Graph effect with c3 = slot).
+*/
+const GRAPH_KEY = 1000;
+let graphSlots = {}; // slot -> name, from the current controller's /lsgindex.json
+function graphFx() { return fxNames.indexOf('LEDshift Graph'); }
+function fxKeyName(k) { return k >= GRAPH_KEY ? 'Graph: ' + (graphSlots[k - GRAPH_KEY] || 'slot ' + (k - GRAPH_KEY)) : fxNames[k] || 'Effect ' + k; }
+// the gallery key of what segment g plays
+function liveKey(g) { const gf = graphFx(); return !g ? -1 : gf >= 0 && g.fx === gf ? GRAPH_KEY + (g.c3 | 0) : g.fx; }
+// the segment fields that play key k
+function fxMsg(k) { return k >= GRAPH_KEY ? { fx: graphFx(), c3: k - GRAPH_KEY } : { fx: k, fxdef: true }; }
+function graphOptions() { return graphFx() < 0 ? [] : Object.keys(graphSlots).map(s => ({ n: fxKeyName(GRAPH_KEY + +s), i: GRAPH_KEY + +s })); }
+function fxGuess(k) {
+	if (k >= GRAPH_KEY) return 'both';
+	if (k === 0) return 'colour';
+	const rec = fxData && fxData.fx.get(fxNames[k]);
+	if (rec) {
+		if (!rec._hr) rec._hr = hueRange(rec);
+		return rec._hr[1] - rec._hr[0] > 0.08 ? 'colour' : 'mask';
+	}
+	const meta = String(fxMeta[k] || '').split(';');
+	return meta.length >= 3 && meta[2] === '' ? 'mask' : 'colour';
+}
+function fxType(k) { return (LSUI.get().fxType || {})[fxKeyName(k)] || fxGuess(k); }
+// does key k belong in a picker for mode ('mask' = Brightness, 'colour' / 'one' = Colour, One effect)
+function typeFits(k, mode) { const t = fxType(k); return t === 'both' || t === (mode === 'mask' ? 'mask' : 'colour'); }
+const FX_TYPES = { mask: 'Brightness', colour: 'Colour', both: 'Both' };
+// One effect / Brightness + Colour switch of a layer card
+function modeSwitch(two) { return `<div class="modes"><button data-mode="1"${two ? '' : ' class="on"'}>One effect</button><button data-mode="2"${two ? ' class="on"' : ''}>Brightness + Colour</button></div>`; }
+
 // ---------- effect gallery ----------
 // Every effect plays as a small dot strip, from recordings made on a controller (lsfx.js). A tap
 // puts it on the layer at once; the big strip shows the real lights.
@@ -1494,6 +1630,11 @@ function palLut(g) {
 }
 function fxTint(fxi) {
 	if (tintCache.has(fxi)) return tintCache.get(fxi);
+	if (fxMode === 'mask') { // brightness effects show as a pattern in white
+		const fw = (r, gg, b) => { const v = Math.max(r, gg, b); return [v, v, v]; };
+		tintCache.set(fxi, fw);
+		return fw;
+	}
 	const g = fxSegObj();
 	let fn = null;
 	if (g) {
@@ -1541,8 +1682,13 @@ function fxSegObj() { const c = ctl[cur]; return c && c.state ? c.state.seg.find
 function hostName(h) { const c = ctl[h]; return (c && c.info && c.info.name) || h; }
 function reducedMotion() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
-async function openFx(g) {
-	fxSeg = g.id; cueFx = g.fx; fxCat = 'All'; tintCache = new Map();
+// opens the gallery for layer g. opts.mode: 'mask' (Brightness), 'colour' or 'one' (One effect),
+// else from g; opts.make: g is a colour layer and the first pick adds a mask over it.
+async function openFx(g, opts = {}) {
+	fxMode = opts.mode || (LSUI.isMask(g, ctl[cur].state.seg) ? 'mask' : 'colour');
+	fxMake = opts.make ? g : null; fxAny = false;
+	fxSeg = g.id; cueFx = fxMake ? -1 : liveKey(g); fxCat = 'All'; tintCache = new Map();
+	gId('fxTitle').textContent = { mask: 'Brightness', colour: 'Colour', one: 'Effect' }[fxMode];
 	gId('fxSub').textContent = `${segName(g)} · ${hostName(cur)}`;
 	gId('fxQ').value = '';
 	gId('fxSheet').hidden = false;
@@ -1563,10 +1709,11 @@ function closeFx() {
 }
 function fxList() {
 	const q = gId('fxQ').value.trim().toLowerCase(), fav = fxFavs();
-	const g = fxSegObj(), opts = fxOptions();
-	if (g && fxNames[g.fx] && !opts.some(o => o.i === g.fx)) opts.unshift({ n: fxNames[g.fx], i: g.fx });
+	const g = fxSegObj(), live = fxMake ? -1 : liveKey(g), opts = fxOptions().concat(graphOptions());
+	if (live >= 0 && !opts.some(o => o.i === live)) opts.unshift({ n: fxKeyName(live), i: live });
 	return opts.filter(o => {
 		if (q && !o.n.toLowerCase().includes(q)) return false;
+		if (!fxAny && o.i !== live && !typeFits(o.i, fxMode)) return false;
 		const fl = fxFlags(o.i);
 		if (fxCat === '★') return fav.includes(o.n);
 		if (fxCat === '1D') return !fl.d2;
@@ -1583,9 +1730,13 @@ function renderFxCats() {
 		b.onclick = () => { fxCat = n; renderFxCats(); renderFxGrid(); };
 		box.appendChild(b);
 	});
+	// the other type too (an effect sorted as the other kind, used here anyway)
+	const any = el('button', fxAny ? 'on' : '', 'All types');
+	any.onclick = () => { fxAny = !fxAny; renderFxCats(); renderFxGrid(); };
+	box.appendChild(any);
 }
 function renderFxGrid() {
-	const box = gId('fxGrid'), g = fxSegObj(), live = g ? g.fx : -1;
+	const box = gId('fxGrid'), g = fxSegObj(), live = fxMake ? -1 : liveKey(g);
 	if (fxObs) fxObs.disconnect();
 	fxSeen.clear();
 	fxObs = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fxSeen.add(e.target); else fxSeen.delete(e.target); }), { root: box }) : null;
@@ -1594,7 +1745,7 @@ function renderFxGrid() {
 	if (!list.length) { box.appendChild(el('div', 'empty', fxCat === '★' ? 'No favourites yet: tap ☆ on an effect.' : 'No effects match.')); box.lastChild.style.gridColumn = '1 / -1'; return; }
 	list.forEach(o => {
 		const fl = fxFlags(o.i), rec = fxData && fxData.fx.get(o.n);
-		const tags = [fl.d2 ? '2D' : '1D', fl.audio ? 'Audio' : '', rec ? '' : 'no preview'].filter(Boolean).join(' · ');
+		const tags = [o.i >= GRAPH_KEY ? 'Node graph' : fl.d2 ? '2D' : '1D', fl.audio ? 'Audio' : '', FX_TYPES[fxType(o.i)], rec || o.i >= GRAPH_KEY ? '' : 'no preview'].filter(Boolean).join(' · ');
 		const b = el('button', o.i === cueFx ? 'on' : '', `<canvas></canvas><div class="n"><span>${esc(o.n)}</span>${o.i === live ? '<span class="live">LIVE</span>' : ''}</div><div class="t">${tags}</div>`);
 		b.setAttribute('aria-label', 'Cue ' + o.n);
 		b._rec = rec || null; b._i = o.i;
@@ -1605,13 +1756,22 @@ function renderFxGrid() {
 	requestAnimationFrame(() => fxSeen.forEach(b => LSFX.draw(b.firstChild, b._rec, fxData ? fxData.dots : 32, 0, fxTint(b._i))));
 }
 function updCue() {
-	const g = fxSegObj(), live = g ? g.fx : -1, isLive = cueFx === live, name = fxNames[cueFx] || 'Effect ' + cueFx;
-	const recd = fxData && fxData.fx.get(name);
+	const g = fxSegObj(), live = fxMake ? -1 : liveKey(g), isLive = cueFx === live, name = cueFx < 0 ? 'None' : fxKeyName(cueFx);
+	const recd = cueFx >= 0 && fxData && fxData.fx.get(name);
+	if (fxMake) {
+		gId('fxCue').classList.add('cue');
+		gId('fxTag').textContent = 'NEW';
+		gId('fxName').textContent = 'No brightness effect yet';
+		gId('fxNote').textContent = 'Tap one: it goes over this layer as its brightness, and the colour stays.';
+		if (cueLive) { cueLive.stop(); cueLive = null; }
+		LSFX.draw(gId('fxCueCv'), null, fxData ? fxData.dots : 32, 0, null);
+		return;
+	}
 	gId('fxCue').classList.toggle('cue', !isLive);
 	gId('fxTag').textContent = isLive ? 'LIVE' : 'CUE';
 	gId('fxName').textContent = name;
 	gId('fxNote').textContent = isLive ? 'What this layer shows now.'
-		: (recd ? 'Preview, with default colours.' : 'No preview recorded for this effect (Settings › Effect previews).') + ` The lights still show ${fxNames[live] || 'the live effect'}.`;
+		: (recd ? 'Preview, with default colours.' : 'No preview recorded for this effect (Settings › Effect previews).') + ` The lights still show ${fxKeyName(live)}.`;
 	const fav = fxFavs().includes(name);
 	gId('fxFav').textContent = fav ? '★' : '☆';
 	gId('fxFav').classList.toggle('on', fav);
@@ -1625,7 +1785,7 @@ function fxTick() {
 	fxFrame = reducedMotion() ? 0 : (fxFrame + 1) % fxData.frames;
 	fxSeen.forEach(b => { if (b._rec && b.isConnected) LSFX.draw(b.firstChild, b._rec, fxData.dots, fxFrame, fxTint(b._i)); });
 	if (!cueLive) {
-		const recd = fxData.fx.get(fxNames[cueFx]);
+		const recd = cueFx >= 0 && fxData.fx.get(fxKeyName(cueFx));
 		if (recd) LSFX.draw(gId('fxCueCv'), recd, fxData.dots, fxFrame, fxTint(cueFx));
 	}
 }
@@ -1633,7 +1793,7 @@ function bindFx() {
 	gId('fxBack').onclick = () => { if (history.state && history.state.fx) history.back(); else closeFx(); };
 	gId('fxQ').oninput = renderFxGrid;
 	gId('fxFav').onclick = () => {
-		const n = fxNames[cueFx], fav = fxFavs(), k = fav.indexOf(n);
+		const n = fxKeyName(cueFx), fav = fxFavs(), k = fav.indexOf(n);
 		if (k < 0) fav.push(n); else fav.splice(k, 1);
 		localStorage.setItem('ls-fxfav', JSON.stringify(fav));
 		updCue();
@@ -1642,15 +1802,25 @@ function bindFx() {
 	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); });
 }
 // puts the chosen effect (cueFx) on the lights of the gallery's layer, a tap on an effect
-function goLive() {
+async function goLive() {
+	if (fxMake) { // the first brightness effect of a colour layer: add the mask, then work on it
+		const base = fxMake;
+		fxMake = null;
+		const id = await addMask(base, fxMsg(cueFx));
+		if (id != null) fxSeg = id;
+		renderFxGrid(); updCue();
+		return;
+	}
 	const g = fxSegObj();
-	if (!g || g.fx === cueFx) { renderFxGrid(); updCue(); return; }
+	if (!g || liveKey(g) === cueFx) { renderFxGrid(); updCue(); return; }
 	// fxdef: the effect starts with its own default settings, as in the preview; the layer keeps
 	// its palette and colours, so what plays matches the tinted previews.
 	// A mask stays white: the effect's own default palette would colour it.
 	const mask = LSUI.isMask(g, ctl[cur].state.seg);
-	send(cur, { on: true, seg: Object.assign({ id: g.id, fx: cueFx, fxdef: true }, mask ? LSUI.MASK_WHITE : { pal: g.pal }) });
-	g.fx = cueFx;
+	const msg = fxMsg(cueFx);
+	send(cur, { on: true, seg: Object.assign({ id: g.id }, msg, mask ? LSUI.MASK_WHITE : { pal: g.pal }) });
+	Object.assign(g, msg);
+	delete g.fxdef;
 	renderFxGrid(); updCue();
 }
 
