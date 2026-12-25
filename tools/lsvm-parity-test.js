@@ -16,6 +16,9 @@ const G = require('../wled00/data/lsmap/lsgraph.js');
 
 const enabled = process.env.LSVM_NATIVE === '1';
 
+// stand-in gradient, the same as grad() in vm_parity.cpp
+const gradientOf = (i, v, id) => [Math.floor(i * 255 + 0.5), Math.floor((1 - i) * 255 + 0.5), (id + 1) % 256];
+
 function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
 
 function cases() {
@@ -64,6 +67,15 @@ function cases() {
 	});
 	graphs.push({ v: 1, name: 'layer below', nodes: [{ id: 'b', type: 'below', params: {} }, { id: 'c', type: 'hsv', params: { h: 0.3 } }, { id: 'o', type: 'out', params: {} }],
 		links: [{ from: ['b', 'bright'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+	// two gradients blended, one of them fixed
+	graphs.push({ v: 1, name: 'gradient blend', nodes: [
+		{ id: 'k', type: 'pad', params: {} }, { id: 'a', type: 'gradient', params: {} }, { id: 'b', type: 'gradient', params: { pal: 199 } },
+		{ id: 'm', type: 'mix', params: {} }, { id: 'v', type: 'overlay', params: {} }, { id: 'c', type: 'rgb', params: {} }, { id: 'o', type: 'out', params: {} }
+	], links: [
+		{ from: ['k', 'x'], to: ['b', 'i'] }, { from: ['a', 'r'], to: ['m', 'a'] }, { from: ['b', 'r'], to: ['m', 'b'] }, { from: ['k', 'y'], to: ['m', 't'] },
+		{ from: ['a', 'g'], to: ['v', 'a'] }, { from: ['b', 'g'], to: ['v', 'b'] },
+		{ from: ['m', 'out'], to: ['c', 'r'] }, { from: ['v', 'out'], to: ['c', 'g'] }, { from: ['b', 'b'], to: ['c', 'b'] }, { from: ['c', 'color'], to: ['o', 'color'] }
+	] });
 	graphs.forEach(g => {
 		const { code, errors } = G.compile(g);
 		assert.deepStrictEqual(errors, [], g.name);
@@ -92,7 +104,7 @@ describe('VM parity (native)', { skip: !enabled && 'set LSVM_NATIVE=1 to compile
 		list.forEach((c, k) => {
 			const [kind, ...v] = lines[k].split(' ');
 			assert.strictEqual(kind, 'C', `${c.name}: native result ${lines[k]}`);
-			const js = G.run(c.code, c.env);
+			const js = G.run(c.code, c.env, /gradient/.test(c.name) ? gradientOf : undefined);
 			if (c.env.fb) {
 				const f = c.env.fb, src = G.fbSource(f, 3, 2, 8, 5);
 				js.push(G.fbMix(js[0], 100, f), G.fbMix(js[1], 150, f), G.fbMix(js[2], 200, f), Math.round(src[0] * 100), Math.round(src[1] * 100));

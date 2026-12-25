@@ -182,7 +182,7 @@ const homeHost = onDevice ? location.host : '';
 // family colours (nerdGRAPH families: generator amber, math green, texture teal, post purple, io lime)
 const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
 // generators read the LED position on an unconnected x or y
-const posIn = (t, name) => (t.group === 'Generate' && (name === 'x' || name === 'y')) || (t.type === 'palette' && name === 'i');
+const posIn = (t, name) => (t.group === 'Generate' && (name === 'x' || name === 'y')) || ((t.type === 'palette' || t.type === 'gradient') && name === 'i');
 const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 24, ROW = 20, PAD_TOP = 4, PAD_BOT = 6, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
@@ -554,7 +554,7 @@ function renderProps() {
 	}
 	const t = LSGraph.TYPES[n.type];
 	h += `<b>${esc(t.label)}</b>${t.help ? `<p class="mut" style="margin:0">${esc(t.help)}</p>` : ''}`;
-	if (n.type === 'palette') h += palPicker(n);
+	if (n.type === 'palette' || n.type === 'gradient') h += palPicker(n);
 	Object.entries(t.select || {}).forEach(([name, opts]) => {
 		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : 0;
 		h += `<div class="pr">${name}<select data-param="${name}" style="grid-column:span 2">${opts.map((o, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
@@ -622,6 +622,8 @@ function palFn(id) {
 		return [1, 2, 3].map(c => Math.round((a[c] + (b[c] - a[c]) * f) * v));
 	});
 }
+// for LSGraph.run: colour of the graph's gradient id, or of the one a Gradient channels node names (own)
+const palRun = id => (i, v, own) => { const f = palFn(own >= 0 ? own : id); return f ? f(i, v) : LSGraph.hsv(i, 0.85, v); };
 // the Palette node's gradient picker: the choice, and the list while open
 function palPicker(n) {
 	const cur = n.params && n.params.pal >= 0 ? n.params.pal : -1, name = cur < 0 ? 'Segment palette' : (pals.find(p => p.id === cur) || { n: 'Palette ' + cur }).n;
@@ -670,7 +672,7 @@ function stepFeedback(env) {
 	for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
 		[env.u, env.v] = res ? LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh) : cellUV(x, y, gw, gh);
 		env.i = (y * gw + x) / Math.max(1, gw * gh - 1);
-		let c = LSGraph.run(compiled.code, env, palFn(compiled.pal));
+		let c = LSGraph.run(compiled.code, env, palRun(compiled.pal));
 		if (env.fb) {
 			const [sx, sy] = LSGraph.fbSource(env.fb, x, y, gw, gh), p = LSGraph.sampleFrame(F.prev, gw, gh, sx, sy);
 			c = [0, 1, 2].map(k => LSGraph.fbMix(c[k], p[k], env.fb));
@@ -691,7 +693,7 @@ function drawNodePreviews(env) {
 			if (res) [env.u, env.v] = LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh);
 			else { const b = leds.box, span = Math.max(b.w, b.h); env.u = ((x + 0.5) * b.w / gw) / span; env.v = ((y + 0.5) * b.h / gh) / span; }
 			env.i = (y * gw + x) / (gw * gh - 1);
-			const c = LSGraph.run(code[0], env, palFn(code.pal)), o = (y * gw + x) * 4;
+			const c = LSGraph.run(code[0], env, palRun(code.pal)), o = (y * gw + x) * 4;
 			if (code.length > 1) { img.data[o] = c[0]; img.data[o + 1] = LSGraph.run(code[1], env)[0]; img.data[o + 2] = 0; } // x/y outputs as red/green
 			else { img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; }
 			img.data[o + 3] = 255;
@@ -724,7 +726,7 @@ function frame(now) {
 			if (compiled.feedback) {
 				const F = fbField, x = Math.min(F.w - 1, Math.floor((l.x - box.minX) / box.w * F.w)), y = Math.min(F.h - 1, Math.floor((l.y - box.minY) / box.h * F.h)), o = onGrid ? li * 3 : (y * F.w + x) * 3;
 				c = [F.cur[o], F.cur[o + 1], F.cur[o + 2]];
-			} else { env.u = l.u; env.v = l.v; env.i = l.i; c = LSGraph.run(compiled.code, env, palFn(compiled.pal)); }
+			} else { env.u = l.u; env.v = l.v; env.i = l.i; c = LSGraph.run(compiled.code, env, palRun(compiled.pal)); }
 			ctx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
 			ctx.beginPath();
 			ctx.arc(ox + (l.x - box.minX) * k, oy + (l.y - box.minY) * k, r, 0, Math.PI * 2);

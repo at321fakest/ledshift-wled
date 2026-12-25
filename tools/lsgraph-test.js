@@ -396,6 +396,49 @@ describe('Effect step (layer below)', () => {
 	});
 });
 
+describe('Blending gradients', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	// flat stand-in gradients: the layer's is [200, 100, 0], palette 50 is [0, 100, 200]
+	const pal = (i, v, id) => (id === 50 ? [0, 100, 200] : [200, 100, 0]).map(x => Math.round(x * v));
+	const solid = v => { const x = S.newStep('solid'); x.p.value = v; return x; };
+	const colour = (id, blend, amount) => { const x = S.newStep('colour'); x.pal = id; if (blend) x.s.blend = S.COLOUR_BLENDS.indexOf(blend); if (amount != null) x.p.amount = amount; return x; };
+	const play = steps => { const c = G.compile(S.build(S.clean({ steps })).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return G.run(c.code, { u: 0.3, v: 0, t: 0, i: 0.3, par: c.params, fr: new Array(G.MAX_FRAME).fill(0) }, pal); };
+	const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) <= 1, a + ', not ' + b));
+	it('a second Colour mixes in by its amount and keeps the brightness', () => {
+		near(play([solid(1), colour(-1), colour(50)]), [100, 100, 100]);
+		near(play([solid(0.5), colour(-1), colour(50, 'Mix', 0.25)]), [75, 50, 25]);
+		near(play([solid(0.5), colour(-1), colour(50, 'Mix', 0)]), play([solid(0.5), colour(-1)]));
+		near(play([solid(1), colour(-1), colour(50, 'Multiply', 1)]), [0, 39, 0]);
+		near(play([solid(0), colour(-1), colour(50, 'Add', 1)]), [0, 0, 0]);
+		near(play([colour(-1), colour(50, 'Lighten', 1)]), [200, 100, 200]);
+	});
+	it('a group keeps its Colour, and two of them blend', () => {
+		const steps = [solid(1), colour(-1)];
+		const a = S.combine(steps, steps.slice(), 'A');
+		assert.deepStrictEqual(steps, [a]);
+		near(play(steps), [200, 100, 0]);
+		const more = [a, solid(0.5), colour(50)], b = S.combine(more, more.slice(1), 'B');
+		assert.strictEqual(S.BLENDS[b.s.blend], 'Lighten');
+		near(play(more), [200, 100, 100]);
+		assert.deepStrictEqual(S.clean(JSON.parse(JSON.stringify({ steps: more }))).steps, more);
+		near(play([a, solid(0.5)]), [100, 50, 0]);      // a brightness step after it dims it
+		near(play([S.newStep('effect'), a]).slice(2), [0]); // over an effect: its brightness
+	});
+	it('two groups of Noise, Level and Colour with a Trail fit', () => {
+		const steps = [];
+		[-1, 50, 51].forEach((id, k) => { steps.push(S.newStep('noise'), S.newStep('level'), colour(id)); S.combine(steps, steps.slice(k), 'G' + k).s.blend = 4; });
+		const c = G.compile(S.build({ steps: steps.slice(0, 2).concat(S.newStep('trail')) }).graph);
+		assert.deepStrictEqual(c.errors, []);
+		assert.strictEqual(G.verify(c.code), null);
+		const three = G.compile(S.build({ steps }).graph);
+		assert.deepStrictEqual(three.errors, [], 'three: ' + three.code.length);
+	});
+	it('takes at most four gradients of its own', () => {
+		const c = G.compile(S.build({ steps: [colour(-1), colour(50), colour(51), colour(52), colour(53), colour(54)] }).graph);
+		assert.ok(c.errors.some(e => /different gradients/.test(e)));
+	});
+});
+
 describe('Group step', () => {
 	const S = require('../wled00/data/lsmap/lsstack.js');
 	const solid = (v, blend) => { const x = S.newStep('solid'); x.p.value = v; x.s.blend = blend || 0; return x; };

@@ -59,6 +59,10 @@ part shows. **offset** shifts it, and **speed** scrolls it in cycles per second.
 for vertical, diagonal, radial or angular gradients. Steps left at their defaults add no work on the
 controller.
 
+**Gradient channels** gives a gradient's red, green and blue as numbers, so two gradients can be mixed
+or blended channel by channel (Mix, Multiply, **Overlay**, ...) and put together again with RGB. A graph
+can use four fixed gradients this way, besides the segment palette.
+
 ## Dimming a colour
 
 Wires carry numbers. HSV, RGB, Palette and Feedback make a colour, and that colour can go to

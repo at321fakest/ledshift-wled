@@ -19,11 +19,13 @@
 	'use strict';
 
 	const VERSION = 1;
-	const MAX_CODE = 512;   // numbers in a program
+	const MAX_CODE = 640;   // numbers in a program
 	const MAX_STACK = 32;
-	const MAX_REGS = 16;
+	const MAX_REGS = 32;
 	const MAX_FRAME = 16;        // Trigger / Sound / Clock nodes per graph
-	const MAX_PARAMS = 24;       // live controls per graph (PARAM)
+	const MAX_GRADS = 4;         // fixed gradients one graph can blend, besides the segment palette
+	const GRAD_IDS = 257;        // gradients GRAD can name: 0 = the segment palette, 1 + WLED palette id
+	const MAX_PARAMS = 32;       // live controls per graph (PARAM)
 	const ACCUM_WRAP = 1024;     // a Clock wraps here, so float32 keeps fine steps
 	const MAX_FRAME_CODE = 192;  // numbers in a frame program
 	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
@@ -36,10 +38,13 @@
 		SRC: 14, // brightness of this LED in the layer below (0 without one)
 		// binary (pop b, pop a, push f(a, b))
 		ADD: 20, SUB: 21, MUL: 22, DIV: 23, MIN: 24, MAX: 25, POW: 26, MOD: 27, STEP: 28,
+		OVER: 29, // Overlay of b on a: dark parts of a multiply, bright parts screen
 		// unary
 		WAVE: 40, FRACT: 41, ABS: 42, FLOOR: 43, SQRT: 44, CLAMP01: 45, NEG: 46, TRI: 47, SAW: 48, SQUARE: 49,
 		// ternary and wider
-		MIX: 60, CLAMP: 61, SMOOTH: 62, NOISE: 63, DIST: 70, REMAP: 71, ANGLE: 72,
+		MIX: 60, CLAMP: 61, SMOOTH: 62, NOISE: 63,
+		GRAD: 64, // pops a place 0..1; immediate = gradient * 3 + channel (0 red, 1 green, 2 blue); pushes that channel, 0..1
+		DIST: 70, REMAP: 71, ANGLE: 72,
 		// registers
 		STORE: 90, LOAD: 91,
 		// immediate = frame value k (a Trigger / Sound output); pushes it
@@ -59,8 +64,8 @@
 	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay'];
 	const ARITY = {};
 	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.SRC, OP.CONST, OP.LOAD, OP.FRAME, OP.PARAM].forEach(o => ARITY[o] = 0);
-	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.OUT_SRC, OP.STORE, OP.ACCUM].forEach(o => ARITY[o] = 1);
-	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.ANGLE].forEach(o => ARITY[o] = 2);
+	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.OUT_SRC, OP.STORE, OP.ACCUM, OP.GRAD].forEach(o => ARITY[o] = 1);
+	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.OVER, OP.ANGLE].forEach(o => ARITY[o] = 2);
 	[OP.MIX, OP.CLAMP, OP.SMOOTH, OP.NOISE, OP.OUT_HSV, OP.OUT_RGB].forEach(o => ARITY[o] = 3);
 	ARITY[OP.OUT_PAL] = 2;
 	ARITY[OP.DIST] = 4;
@@ -68,7 +73,7 @@
 	ARITY[OP.FB] = 5;
 	ARITY[OP.SOUND] = 3;
 	ARITY[OP.TRIG] = 11;
-	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB, OP.FRAME, OP.PARAM, OP.TRIG, OP.SOUND, OP.ACCUM]);
+	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB, OP.FRAME, OP.PARAM, OP.TRIG, OP.SOUND, OP.ACCUM, OP.GRAD]);
 	const FRAME_ONLY = new Set([OP.TRIG, OP.SOUND, OP.ACCUM]);
 
 	// ---------- shared maths (keep identical to the C++ side) ----------
@@ -88,6 +93,7 @@
 			lerp(lerp(c(0, 0, 0), c(1, 0, 0), fx), lerp(c(0, 1, 0), c(1, 1, 0), fx), fy),
 			lerp(lerp(c(0, 0, 1), c(1, 0, 1), fx), lerp(c(0, 1, 1), c(1, 1, 1), fx), fy), fz);
 	}
+	function overlay(a, b) { a = clamp01(a); return a <= 0.5 ? 2 * a * b : 1 - 2 * (1 - a) * (1 - b); }
 	function fract(x) { return x - Math.floor(x); }
 	function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 	function hsv(h, s, v) { // h in turns, returns 0..255 rgb
@@ -205,6 +211,7 @@
 		Evaluate a program for one LED.
 		env: {u, v, t, i, padX, padY, speed, intensity, bass, mid, high, vol, band[6], fr[8]}
 		returns [r, g, b] 0..255
+		palette(i, v, id): colour of the segment palette, or of WLED palette id when given and not -1
 		fs, dt: only for a frame program, whose Trigger / Sound ops update fs
 	*/
 	function run(code, env, palette = previewPalette, fs = null, dt = 0) {
@@ -241,6 +248,7 @@
 				case OP.POW: b = pop(); a = pop(); push(Math.pow(Math.abs(a), b)); break;
 				case OP.MOD: b = pop(); a = pop(); push(Math.abs(b) < 1e-6 ? 0 : a - b * Math.floor(a / b)); break;
 				case OP.STEP: b = pop(); a = pop(); push(b >= a ? 1 : 0); break; // step(edge, x)
+				case OP.OVER: b = pop(); a = pop(); push(overlay(a, b)); break;
 				case OP.WAVE: push(0.5 + 0.5 * Math.sin(TWO_PI * pop())); break;
 				case OP.FRACT: push(fract(pop())); break;
 				case OP.ABS: push(Math.abs(pop())); break;
@@ -255,6 +263,7 @@
 				case OP.CLAMP: c = pop(); b = pop(); a = pop(); push(Math.min(Math.max(a, b), c)); break;
 				case OP.SMOOTH: c = pop(); b = pop(); a = pop(); { const t = clamp01((c - a) / ((b - a) || 1e-6)); push(t * t * (3 - 2 * t)); } break;
 				case OP.NOISE: c = pop(); b = pop(); a = pop(); push(noise3(a, b, c)); break;
+				case OP.GRAD: a = code[pc++]; push(palette(fract(pop()), 1, Math.floor(a / 3) - 1)[a % 3] / 255); break;
 				case OP.DIST: d = pop(); c = pop(); b = pop(); a = pop(); push(Math.hypot(a - c, b - d)); break;
 				case OP.ANGLE: b = pop(); a = pop(); push(fract(Math.atan2(b, a) * 0.15915494)); break; // turns, 0..1
 				case OP.REMAP: e = pop(); d = pop(); c = pop(); b = pop(); a = pop(); push(d + (e - d) * ((a - b) / ((c - b) || 1e-6))); break;
@@ -346,6 +355,7 @@
 	def('abs', 'Math', 'Abs', [['x', 0]], ['out'], () => [OP.ABS]);
 	def('floor', 'Math', 'Floor', [['x', 0]], ['out'], () => [OP.FLOOR]);
 	def('clamp', 'Math', 'Clamp', [['x', 0], ['lo', 0], ['hi', 1]], ['out'], () => [OP.CLAMP]);
+	def('overlay', 'Math', 'Overlay', [['a', 0.5], ['b', 0.5]], ['out'], () => [OP.OVER], 'b laid over a: dark parts of a get darker, bright parts brighter.');
 	def('mix', 'Math', 'Mix', [['a', 0], ['b', 1], ['t', 0.5]], ['out'], () => [OP.MIX]);
 	def('step', 'Math', 'Step', [['edge', 0.5], ['x', 0]], ['out'], () => [OP.STEP], '1 when x ≥ edge, else 0.');
 	def('smooth', 'Math', 'Smoothstep', [['e0', 0], ['e1', 1], ['x', 0]], ['out'], () => [OP.SMOOTH]);
@@ -368,6 +378,8 @@
 		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the centre or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
 	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
 		'Layered noise, 0 to 1: FBM, smooth, ridge or billow. Octaves add finer detail (each costs time on the controller). x and y default to the LED position.');
+	def('gradient', 'Generate', 'Gradient channels', [['i', 0]], ['r', 'g', 'b'], null,
+		'Red, green and blue of a gradient at i, each 0 to 1. As numbers they can be mixed or blended with another gradient; put them together again with RGB. Unconnected, i is the LED position across.');
 	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The colour of each LED.');
 
 	// editor hints: dropdown params (stored as the option index) and slider ranges
@@ -498,6 +510,17 @@
 			errors.push('Graph is too big (out of registers)');
 			return 0;
 		}
+		const gradReg = {}, grads = []; // Gradient channels: the register its place is in; fixed gradients used
+		function emitGradient(n, port) {
+			if (gradReg[n.id] === undefined) {
+				if (linkTo[n.id + ':i']) input(n, 'i', 0); else code.push(OP.U);
+				gradReg[n.id] = tmpReg();
+				code.push(OP.STORE, gradReg[n.id]);
+			}
+			const p = Math.round(param(n, 'pal', -1)), id = p >= 0 && p <= 255 ? p : -1;
+			if (id >= 0 && !grads.includes(id) && grads.push(id) > MAX_GRADS) errors.push(`At most ${MAX_GRADS} different gradients besides the layer's own`);
+			code.push(OP.LOAD, gradReg[n.id], OP.GRAD, (id + 1) * 3 + ['r', 'g', 'b'].indexOf(port));
+		}
 		function input(n, name, dflt) {
 			const src = linkTo[n.id + ':' + name];
 			if (src) value(src[0], src[1]);
@@ -553,6 +576,8 @@
 				emitRamp(n);
 			} else if (n.type === 'noisegen') {
 				emitNoise(n);
+			} else if (n.type === 'gradient') {
+				emitGradient(n, port);
 			} else if (n.type === 'displace') {
 				// pos + amount·(map − 0.5)·2·dir, dir = (cos, sin)(2π·angle) built from WAVE
 				input(n, port, 0);
@@ -653,7 +678,7 @@
 		if (frameCode.length) {
 			for (let pc = 0; pc < frameCode.length; pc++) {
 				const op = frameCode[pc];
-				if (op === OP.U || op === OP.V || op === OP.I) { errors.push('Trigger input must be the same for every LED: use Sound, Pad, Macros, Time, LFO or Value, not Position, Index or a generator'); break; }
+				if (op === OP.U || op === OP.V || op === OP.I || op === OP.GRAD) { errors.push('Trigger input must be the same for every LED: use Sound, Pad, Macros, Time, LFO or Value, not Position, Index or a generator'); break; }
 				if (HAS_IMM.has(op)) pc++;
 			}
 			frameCode.push(OP.END);
@@ -728,7 +753,7 @@
 			if (ARITY[op] === undefined && op !== OP.END) return 'unknown op ' + op;
 			if (op === OP.END) return frame ? (sp === 0 ? null : 'values left on the stack') : null;
 			if (FRAME_ONLY.has(op) && !frame) return 'frame op outside frame program';
-			if (frame && (op === OP.FB || (op >= OP.OUT_HSV && op <= OP.OUT_SRC))) return 'output in frame program';
+			if (frame && (op === OP.FB || op === OP.GRAD || (op >= OP.OUT_HSV && op <= OP.OUT_SRC))) return 'output in frame program';
 			sp -= ARITY[op];
 			if (sp < 0) return 'stack underflow at ' + pc;
 			if (op >= OP.OUT_HSV && op <= OP.OUT_SRC) return sp === 0 ? null : 'values left on the stack';
@@ -740,6 +765,7 @@
 				if ((op === OP.STORE || op === OP.LOAD) && !(code[pc] >= 0 && code[pc] < MAX_REGS)) return 'bad register';
 				if (op === OP.FB && !(code[pc] >= 0 && code[pc] < FB_MODES.length)) return 'bad blend mode';
 				if ((op === OP.FRAME || FRAME_ONLY.has(op)) && !(code[pc] >= 0 && code[pc] < MAX_FRAME)) return 'bad frame value';
+				if (op === OP.GRAD && !(code[pc] >= 0 && code[pc] < GRAD_IDS * 3)) return 'bad gradient';
 				if (op === OP.PARAM && !(code[pc] >= 0 && code[pc] < MAX_PARAMS)) return 'bad control';
 			}
 		}
@@ -778,6 +804,6 @@
 		return JSON.stringify(o);
 	}
 
-	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, MAX_FRAME, MAX_FRAME_CODE, MAX_PARAMS, BANDS, newFrameState, runFrame, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
+	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, MAX_FRAME, MAX_FRAME_CODE, MAX_PARAMS, MAX_GRADS, BANDS, newFrameState, runFrame, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
 });
 // AI: end

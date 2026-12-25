@@ -7,8 +7,14 @@
 #include <cstdio>
 #include "../ls_vm.h"
 
+// stand-in gradient, the same as gradientOf() in lsvm-parity-test.js
+static void grad(int g, float i, float* rgb) {
+  rgb[0] = floorf(i * 255.0f + 0.5f) / 255.0f; rgb[1] = floorf((1.0f - i) * 255.0f + 0.5f) / 255.0f; rgb[2] = (g % 256) / 255.0f;
+}
+
 int main() {
   lsvm::Env e{};
+  e.grad = grad;
   static float code[lsvm::MAX_CODE];
   while (scanf("%f %f %f %f %f %f %f %f %f %f %f %f %f", &e.u, &e.v, &e.t, &e.i, &e.padX, &e.padY,
                &e.speed, &e.intensity, &e.bass, &e.mid, &e.high, &e.vol, &e.src) == 13) {

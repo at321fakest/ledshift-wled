@@ -27,6 +27,7 @@ namespace {
 
 constexpr int CACHE_SLOTS = 8;     // programs kept in RAM (about 3 KB each): one per layer playing a graph
 constexpr size_t MAX_FILE = 8192;  // largest program file accepted
+constexpr int MAX_GRADS = 4;        // fixed gradients one program can blend, besides the segment palette
 constexpr int MAX_SLOT = 31;       // custom3 range
 constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
 constexpr unsigned PHONE_AUDIO_MS = 500;       // phone sound counts this long after a packet
@@ -40,6 +41,8 @@ struct CachedProgram {
   bool     feedback = false; // program has an FB op: the effect keeps the previous frame
   uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
   int16_t  pal = -1;        // fixed gradient of the Palette node ("pal", WLED palette id); -1 = segment palette
+  uint8_t  grads[MAX_GRADS]; // WLED palette ids the program blends (OP_GRAD); its code names them 1..gradCount
+  uint8_t  gradCount = 0;
   uint16_t len = 0;
   uint16_t flen = 0;        // frame program ("frame"), 0 = none
   float    params[lsvm::MAX_PARAMS]; // live controls ("params" = saved values, then {"ls":{"gp":..}})
@@ -143,6 +146,7 @@ void loadProgram(int slot, CachedProgram &p) {
   p.below = false;
   p.rx = p.ry = 0;
   p.pal = -1;
+  p.gradCount = 0;
   p.len = 0;
   p.flen = 0;
   for (float &v : p.params) v = 0.0f;
@@ -177,6 +181,17 @@ void loadProgram(int slot, CachedProgram &p) {
         for (int pc = 0; p.ok && pc < p.len; pc++) {
           const int op = (int)p.code[pc];
           if (op == lsvm::OP_FB) p.feedback = true;
+          if (op == lsvm::OP_GRAD) { // from the WLED palette id to its place in grads
+            const int k = (int)p.code[pc + 1], id = k / 3 - 1;
+            int j = 0;
+            if (id >= 0) {
+              while (j < p.gradCount && p.grads[j] != id) j++;
+              if (j == MAX_GRADS) { p.ok = false; err = "too many gradients"; break; }
+              if (j == p.gradCount) p.grads[p.gradCount++] = (uint8_t)id;
+              j++;
+            }
+            p.code[pc + 1] = (float)(j * 3 + k % 3);
+          }
           if (op == lsvm::OP_SRC || op == lsvm::OP_OUT_SRC) p.below = true;
           if (lsvm::hasImm(op)) pc++;
         }
@@ -229,6 +244,20 @@ void fillAudio(lsvm::Env &e) {
 // the program's fixed gradient for this frame (see mode_lsgraph); unused while usePal is false
 CRGBPalette16 fixedPal;
 bool usePal = false;
+
+// gradients the program blends, loaded once per frame
+CRGBPalette16 gradPal[MAX_GRADS];
+
+// colour of gradient g (0 = the segment palette, else gradPal[g - 1]) at i, 0..1 per channel
+void readGradient(int g, float i, float* rgb) {
+  const uint8_t at = (uint8_t)(i * 255.0f);
+  const uint32_t c = g > 0 && g <= MAX_GRADS ? (uint32_t)CRGBW(ColorFromPalette(gradPal[g - 1], at, 255, LINEARBLEND))
+                                             : SEGMENT.color_from_palette(at, false, PALETTE_SOLID_WRAP, 0, 255);
+  const int w = W(c);
+  rgb[0] = min(R(c) + w, 255) / 255.0f;
+  rgb[1] = min(G(c) + w, 255) / 255.0f;
+  rgb[2] = min(B(c) + w, 255) / 255.0f;
+}
 
 uint32_t srcColor = BLACK; // colour of the current LED in the layer below, white folded in
 
@@ -326,6 +355,7 @@ static void mode_lsgraph(void) {
   e.intensity = SEGMENT.intensity / 255.0f;
   fillAudio(e);
   e.par = prog->params;
+  e.grad = readGradient;
   e.src = 0.0f;
 
   const int w = SEG_W, h = SEG_H;
@@ -358,6 +388,7 @@ static void mode_lsgraph(void) {
 
   usePal = prog->pal >= 0;
   if (usePal) SEGMENT.loadPalette(fixedPal, (uint8_t)prog->pal);
+  for (int k = 0; k < prog->gradCount; k++) SEGMENT.loadPalette(gradPal[k], prog->grads[k]);
 
   // canvas resolution: an LED takes the centre of its cell on an rx×ry canvas (longer side 0..1)
   const int rx = prog->rx, ry = prog->ry;
@@ -693,6 +724,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("clk")] = (clockLeader && sendNotifications) ? 1 : (receiveNotificationEffects ? 2 : 0);
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
+      ls[F("mix")] = 1;   // graphs can blend gradients
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 

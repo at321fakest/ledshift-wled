@@ -15,21 +15,25 @@
 
 namespace lsvm {
 
-constexpr int MAX_CODE  = 512;
+constexpr int MAX_CODE  = 640;
 constexpr int MAX_STACK = 32;
-constexpr int MAX_REGS  = 16;
+constexpr int MAX_REGS  = 32;
 constexpr int MAX_FRAME = 16;        // Trigger / Sound / Clock nodes per graph
-constexpr int MAX_PARAMS = 24;       // live controls per graph (OP_PARAM)
+constexpr int MAX_PARAMS = 32;       // live controls per graph (OP_PARAM)
 constexpr float ACCUM_WRAP = 1024.0f; // a Clock wraps here, so float keeps fine steps
 constexpr int MAX_FRAME_CODE = 192;  // numbers in a frame program
+constexpr int GRAD_IDS = 257;       // gradients OP_GRAD can name: 0 = the segment palette, 1 + WLED palette id
 constexpr int BANDS = 6;             // Sound bands: bass, low mid, mid, high mid, high, full
 
 enum Op : int {
   OP_END = 0, OP_CONST = 1,
   OP_U = 2, OP_V = 3, OP_T = 4, OP_I = 5, OP_PADX = 6, OP_PADY = 7, OP_SPEED = 8, OP_INTENS = 9, OP_BASS = 10, OP_MID = 11, OP_HIGH = 12, OP_VOL = 13, OP_SRC = 14,
   OP_ADD = 20, OP_SUB = 21, OP_MUL = 22, OP_DIV = 23, OP_MIN = 24, OP_MAX = 25, OP_POW = 26, OP_MOD = 27, OP_STEP = 28,
+  OP_OVER = 29, // Overlay of b on a: dark parts of a multiply, bright parts screen
   OP_WAVE = 40, OP_FRACT = 41, OP_ABS = 42, OP_FLOOR = 43, OP_SQRT = 44, OP_CLAMP01 = 45, OP_NEG = 46, OP_TRI = 47, OP_SAW = 48, OP_SQUARE = 49,
-  OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
+  OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63,
+  OP_GRAD = 64, // pops a place 0..1; immediate = gradient * 3 + channel (0 red, 1 green, 2 blue); pushes that channel, 0..1
+  OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
   OP_STORE = 90, OP_LOAD = 91,
   OP_FRAME = 92, // immediate = frame value k; pushes it
   OP_PARAM = 93, // immediate = live control k; pushes its value (Env::par)
@@ -53,6 +57,7 @@ struct Env {
   float band[BANDS];     // Sound node bands, 0..1
   float fr[MAX_FRAME];   // frame values (Trigger / Sound / Clock outputs) for OP_FRAME
   const float* par;      // MAX_PARAMS live controls for OP_PARAM, or nullptr (all 0)
+  void (*grad)(int g, float i, float* rgb); // reads gradient g at i for OP_GRAD, or nullptr (black)
 };
 
 /*
@@ -80,6 +85,10 @@ static inline float hash3(int32_t x, int32_t y, int32_t z) {
   return (float)(h & 0xffffffu) / 16777215.0f;
 }
 
+static inline float overlay(float a, float b) {
+  a = clamp01f(a);
+  return a <= 0.5f ? 2.0f * a * b : 1.0f - 2.0f * (1.0f - a) * (1.0f - b);
+}
 static inline float fade(float t) { return t * t * (3.0f - 2.0f * t); }
 static inline float lerpf_(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -171,8 +180,8 @@ static inline int arity(int op) {
     case OP_CONST: case OP_LOAD: case OP_U: case OP_V: case OP_T: case OP_I: case OP_PADX: case OP_PADY:
     case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_SRC: case OP_FRAME: case OP_PARAM: return 0;
     case OP_WAVE: case OP_FRACT: case OP_ABS: case OP_FLOOR: case OP_SQRT: case OP_CLAMP01: case OP_NEG:
-    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_OUT_SRC: case OP_STORE: case OP_ACCUM: return 1;
-    case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: case OP_ANGLE: return 2;
+    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_OUT_SRC: case OP_STORE: case OP_ACCUM: case OP_GRAD: return 1;
+    case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OVER: case OP_OUT_PAL: case OP_ANGLE: return 2;
     case OP_MIX: case OP_CLAMP: case OP_SMOOTH: case OP_NOISE: case OP_OUT_HSV: case OP_OUT_RGB: return 3;
     case OP_DIST: return 4;
     case OP_REMAP: return 5;
@@ -182,7 +191,7 @@ static inline int arity(int op) {
     default: return -1;
   }
 }
-static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB || op == OP_FRAME || op == OP_PARAM || op == OP_TRIG || op == OP_SOUND || op == OP_ACCUM; }
+static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB || op == OP_FRAME || op == OP_PARAM || op == OP_TRIG || op == OP_SOUND || op == OP_ACCUM || op == OP_GRAD; }
 static inline bool frameOnly(int op) { return op == OP_TRIG || op == OP_SOUND || op == OP_ACCUM; }
 
 // Returns nullptr when the program is safe to run (no stack under/overflow, valid registers, one output).
@@ -195,7 +204,7 @@ static inline const char* verify(const float* code, int len, bool frame = false)
     const int a = arity(op);
     if (a < 0) return "unknown op";
     if (frameOnly(op) && !frame) return "frame op outside frame program";
-    if (frame && (op == OP_FB || (op >= OP_OUT_HSV && op <= OP_OUT_SRC))) return "output in frame program";
+    if (frame && (op == OP_FB || op == OP_GRAD || (op >= OP_OUT_HSV && op <= OP_OUT_SRC))) return "output in frame program";
     sp -= a;
     if (sp < 0) return "stack underflow";
     if (op >= OP_OUT_HSV && op <= OP_OUT_SRC) return sp == 0 ? nullptr : "values left on stack";
@@ -209,6 +218,7 @@ static inline const char* verify(const float* code, int len, bool frame = false)
       }
       if (op == OP_FB && !(code[pc] >= 0 && code[pc] < (float)FB_MODES)) return "bad blend mode";
       if ((op == OP_FRAME || frameOnly(op)) && !(code[pc] >= 0 && code[pc] < (float)MAX_FRAME)) return "bad frame value";
+      if (op == OP_GRAD && !(code[pc] >= 0 && code[pc] < (float)(GRAD_IDS * 3))) return "bad gradient";
       if (op == OP_PARAM && !(code[pc] >= 0 && code[pc] < (float)MAX_PARAMS)) return "bad control";
     }
   }
@@ -223,6 +233,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
   float reg[MAX_REGS] = {0};
   int sp = 0, pc = 0;
   float a, b, c, d, x;
+  int gradOf = -1; float gradAt = 0.0f, gradRgb[3] = {0, 0, 0}; // the last gradient colour read: its three channels are asked for in turn
   #define LS_POP() st[--sp]
   #define LS_PUSH(v) do { const float _v = (v); st[sp++] = std::isfinite(_v) ? _v : 0.0f; } while (0)
   while (pc < len) {
@@ -252,6 +263,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       case OP_POW: b = LS_POP(); a = LS_POP(); LS_PUSH(powf(fabsf(a), b)); break;
       case OP_MOD: b = LS_POP(); a = LS_POP(); LS_PUSH(fabsf(b) < 1e-6f ? 0.0f : a - b * floorf(a / b)); break;
       case OP_STEP: b = LS_POP(); a = LS_POP(); LS_PUSH(b >= a ? 1.0f : 0.0f); break;
+      case OP_OVER: b = LS_POP(); a = LS_POP(); LS_PUSH(overlay(a, b)); break;
       case OP_WAVE:    LS_PUSH(0.5f + 0.5f * sinf(6.2831853f * LS_POP())); break;
       case OP_FRACT:   LS_PUSH(fractf_(LS_POP())); break;
       case OP_ABS:     LS_PUSH(fabsf(LS_POP())); break;
@@ -266,6 +278,12 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       case OP_CLAMP:  c = LS_POP(); b = LS_POP(); a = LS_POP(); x = a > b ? a : b; LS_PUSH(x < c ? x : c); break;
       case OP_SMOOTH: c = LS_POP(); b = LS_POP(); a = LS_POP(); { float w = b - a; if (w == 0.0f) w = 1e-6f; x = clamp01f((c - a) / w); LS_PUSH(x * x * (3.0f - 2.0f * x)); } break;
       case OP_NOISE:  c = LS_POP(); b = LS_POP(); a = LS_POP(); LS_PUSH(noise3(a, b, c)); break;
+      case OP_GRAD: {
+        const int k = (int)code[pc++], g = k / 3;
+        x = fractf_(LS_POP());
+        if (e.grad && (g != gradOf || x != gradAt)) { e.grad(g, x, gradRgb); gradOf = g; gradAt = x; }
+        LS_PUSH(gradRgb[k % 3]);
+      } break;
       case OP_DIST:   d = LS_POP(); c = LS_POP(); b = LS_POP(); a = LS_POP(); LS_PUSH(sqrtf((a - c) * (a - c) + (b - d) * (b - d))); break;
       // angle of the vector (a, b) in turns, 0..1, counter-clockwise from +x
       case OP_ANGLE: b = LS_POP(); a = LS_POP(); LS_PUSH(fractf_(atan2f(b, a) * 0.15915494f)); break;

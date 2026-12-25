@@ -10,18 +10,25 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Step | Kind | Sliders (live) | Dropdowns (rebuild) |
 |---|---|---|---|
 | Effect | a WLED effect, one per layer, first | the effect's own settings | |
-| Group | value steps combined into one | those of its steps | |
+| Group | value and Colour steps combined into one | those of its steps | |
 | Ramp | value | Repeat, Speed | Ends: Repeat / Mirror |
 | Noise | value | Scale, Speed | Detail |
 | Solid | value | Value | |
 | Sound | value | Gain, Fall | Band |
 | Level | changes the value | Contrast, Offset | Invert |
-| Colour | value → colour, one per stack | Repeat, Offset, Speed | Gradient along the LEDs / from brightness |
+| Colour | value → colour; a second one mixes in | Repeat, Offset, Speed, Amount (when it mixes) | Runs along the LEDs / from brightness |
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
 
 A second value step joins the value so far by its "Blend with above" dropdown (Multiply, Add, Lighten,
-Replace, Overlay). Colour uses the layer's own gradient (the segment palette). Without a Colour step the
-stack is grey.
+Replace, Overlay). Without a Colour step the stack is grey.
+
+**Colour** draws the layer's gradient (the segment palette, `pal` -1) or one of its own (`pal` = WLED
+palette id, `pn` = its name, used to find it on other controllers). A second Colour blends its
+gradient into the colours above it: Mix, Multiply, Add, Lighten or Overlay, by Amount. The brightness
+of the value steps is kept. A program can blend four fixed gradients besides the layer's. A single
+Colour is drawn by the controller's own palette code (`OP_OUT_PAL`); blended ones are read as red,
+green and blue (`OP_GRAD`, the **Gradient channels** node). `/json/info` has `ls.mix` on firmware
+that can do this.
 
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
 steps between them), drawn in the ramp editor. It is built into the program, so the lights follow
@@ -31,9 +38,11 @@ Overlay darkens where the picture below is dark and brightens where it is bright
 above" the steps above are the picture; in Trail it is the new frame, with the previous one laid
 over it by Length.
 
-**Group**: Combine… puts neighbouring value steps into one named step. They are worked out on their
+**Group**: Combine… puts neighbouring value and Colour steps into one named step. With a Colour inside,
+the group brings its own colours (its gradient is fixed when it is made), so two groups with different
+gradients can be blended; over other colours it starts as Lighten. They are worked out on their
 own first and the result blends in as one, so the picture can change when the first of them is not
-the first step of the layer. Groups can hold groups (3 deep). "Save for other layers" keeps a copy
+the first step of the layer. Groups can hold groups (3 deep). "Save" keeps a copy
 in `/lsblocks.json` (`{blocks: [{n, step}]}`) on every controller that is online; layers get their
 own copy, so later changes to one do not reach the others.
 
@@ -68,7 +77,7 @@ Two graph features carry the live part (also usable as nodes, see [nodes.md](nod
 A changed program replaces the old one in the main loop (`{"ls":{"reload":true}}`), which keeps
 playing until then.
 
-Limits: 24 controls and 16 frame values (Clocks, Sounds, Triggers) per graph; the controller keeps
+Limits: 640 numbers of program, 32 controls and 16 frame values (Clocks, Sounds, Triggers) per graph; the controller keeps
 8 programs in RAM.
 
 ## Not built yet
