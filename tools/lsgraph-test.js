@@ -303,4 +303,34 @@ describe('Trigger and Sound (frame program)', () => {
 		assert.ok(G.compile(graph(many.concat([n('c', 'hsv'), n('o', 'out')]), [l('c', 'color', 'o', 'color')])).errors.some(e => /At most/.test(e)));
 	});
 });
+
+describe('Control and Clock (live values)', () => {
+	const n = (id, type, params) => ({ id, type, params: params || {} });
+	const l = (a, ap, b, bp) => ({ from: [a, ap], to: [b, bp] });
+	const graph = (nodes, links) => ({ v: 1, name: 't', nodes, links });
+	it('a Control reads its live value, numbered in node order', () => {
+		const c = G.compile(graph([n('a', 'param', { value: 0.25 }), n('b', 'param', { value: 0.75 }), n('c', 'rgb'), n('o', 'out')],
+			[l('b', 'out', 'c', 'r'), l('a', 'out', 'c', 'g'), l('c', 'color', 'o', 'color')]));
+		assert.deepStrictEqual(c.errors, []);
+		assert.deepStrictEqual(c.params, [0.25, 0.75]);
+		assert.strictEqual(G.verify(c.code), null);
+		const env = { u: 0, v: 0, t: 0, i: 0, par: c.params.slice() };
+		assert.deepStrictEqual(G.run(c.code, env), [191, 64, 255]);
+		env.par[1] = 0; // the slider moved: no recompile
+		assert.deepStrictEqual(G.run(c.code, env), [0, 64, 255]);
+		assert.deepStrictEqual(JSON.parse(G.programJson({ name: 't' }, c.code, null, c.frame, c.params)).params, [0.25, 0.75]);
+	});
+	it('a Clock changes speed without jumping', () => {
+		const c = G.compile(graph([n('r', 'param', { value: 1 }), n('k', 'clock'), n('c', 'hsv'), n('o', 'out')],
+			[l('r', 'out', 'k', 'rate'), l('k', 'out', 'c', 'h'), l('c', 'color', 'o', 'color')]));
+		assert.deepStrictEqual(c.errors, []);
+		assert.strictEqual(G.verify(c.frame, true), null);
+		const st = G.newFrameState(), env = { par: [1] };
+		for (let f = 0; f < 50; f++) G.runFrame(c.frame, env, st, 0.02);
+		assert.ok(Math.abs(env.fr[0] - 1) < 1e-4, 'one second at rate 1: ' + env.fr[0]);
+		env.par[0] = 3;
+		G.runFrame(c.frame, env, st, 0.02);
+		assert.ok(Math.abs(env.fr[0] - 1.06) < 1e-4, 'carries on from 1: ' + env.fr[0]);
+	});
+});
 // AI: end

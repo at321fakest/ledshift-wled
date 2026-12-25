@@ -644,7 +644,9 @@ function phoneMic(now) {
 	try { const st = JSON.parse(LSApp.micState()); micLv = st.on && st.lv && st.lv.length === 6 ? st.lv : null; } catch (e) { micLv = null; }
 	return micLv;
 }
-function simEnv(now) {
+// the preview's inputs; Control nodes read their own values (nothing moves them here)
+function simEnv(now) { const e = simInputs(now); e.par = compiled ? compiled.params : null; return e; }
+function simInputs(now) {
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const lv = phoneMic(now);
 	if (lv) return { t: ((reduce ? 0 : now - t0) / 1000) % 3600, padX: sim.padX, padY: sim.padY, speed: sim.speed, intensity: sim.intensity,
@@ -737,7 +739,7 @@ function frame(now) {
 async function saveToControllers(quiet) {
 	if (compiled.errors.length) { toast('Fix the graph first: ' + compiled.errors[0], true); return false; }
 	if (!hosts.length) { toast('No controllers: open this page from a controller, or add them in /map', true); return false; }
-	const prog = LSGraph.programJson(G, compiled.code, compiled.pal, compiled.frame);
+	const prog = LSGraph.programJson(G, compiled.code, compiled.pal, compiled.frame, compiled.params);
 	G.saved = Date.now();
 	const failed = [];
 	for (const h of hosts) {

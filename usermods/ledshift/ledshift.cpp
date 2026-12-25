@@ -9,6 +9,9 @@
     /ledmap.json, so every controller of a map works in the same coordinates.
   - Time is strip.now, which WLED's UDP sync keeps aligned between controllers.
   - JSON state {"ls":{"reload":true}} drops cached programs and re-reads the map info.
+  - JSON state {"ls":{"gp":[slot, k, value, k, value, ...]}} sets live controls of the graph in a
+    slot (Control nodes, OP_PARAM) in RAM: sliders move the running effect without a file write.
+    The program file carries their saved values ("params").
   - Trigger / Sound nodes run once per frame in the program's "frame" part; their state lives in
     the segment's effect data, before the previous frame Feedback keeps.
   - Sound comes from the LEDshift app (phone mic, UDP "LSA1" packets on PHONE_AUDIO_PORT) while
@@ -22,7 +25,7 @@
 
 namespace {
 
-constexpr int CACHE_SLOTS = 4;     // programs kept in RAM (about 2 KB each)
+constexpr int CACHE_SLOTS = 8;     // programs kept in RAM (about 3 KB each): one per layer playing a graph
 constexpr size_t MAX_FILE = 8192;  // largest program file accepted
 constexpr int MAX_SLOT = 31;       // custom3 range
 constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
@@ -37,6 +40,7 @@ struct CachedProgram {
   int16_t  pal = -1;        // fixed gradient of the Palette node ("pal", WLED palette id); -1 = segment palette
   uint16_t len = 0;
   uint16_t flen = 0;        // frame program ("frame"), 0 = none
+  float    params[lsvm::MAX_PARAMS]; // live controls ("params" = saved values, then {"ls":{"gp":..}})
   float    code[lsvm::MAX_CODE];
   float    frame[lsvm::MAX_FRAME_CODE];
 };
@@ -138,6 +142,7 @@ void loadProgram(int slot) {
   p.pal = -1;
   p.len = 0;
   p.flen = 0;
+  for (float &v : p.params) v = 0.0f;
 
   char path[20];
   snprintf_P(path, sizeof(path), PSTR("/lsg%d.json"), slot);
@@ -159,6 +164,8 @@ void loadProgram(int slot) {
         if (numberAfter(buf, "\"pal\":", pal) && pal >= 0.0f && pal <= 255.0f) p.pal = (int16_t)pal;
         const char* fr = strstr(buf, "\"frame\":[");
         if (fr) p.flen = readNumbers(const_cast<char*>(fr) + 9, p.frame, lsvm::MAX_FRAME_CODE);
+        const char* pr = strstr(buf, "\"params\":[");
+        if (pr) readNumbers(const_cast<char*>(pr) + 10, p.params, lsvm::MAX_PARAMS);
         *const_cast<char*>(c) = '"';
         p.len = readNumbers(const_cast<char*>(c) + 8, p.code, lsvm::MAX_CODE);
         const char* err = lsvm::verify(p.code, p.len);
@@ -282,6 +289,7 @@ static void mode_lsgraph(void) {
   e.speed = SEGMENT.speed / 255.0f;
   e.intensity = SEGMENT.intensity / 255.0f;
   fillAudio(e);
+  e.par = prog->params;
 
   const int w = SEG_W, h = SEG_H;
   const bool twoD = strip.isMatrix && SEGMENT.is2D();
@@ -608,6 +616,18 @@ class LEDshiftUsermod : public Usermod {
       if (!code.isNull()) {
         if (code[F("on")] | false) startMapCode(code[F("ms")] | 500, code[F("lvl")] | 140, code[F("min")] | 10);
         else stopMapCode();
+      }
+      JsonArray gp = ls[F("gp")];
+      if (!gp.isNull() && gp.size() >= 3) {
+        const int slot = gp[0] | -1;
+        for (CachedProgram &p : cache) {
+          if (p.slot != slot || !p.ok) continue;
+          for (size_t j = 1; j + 1 < gp.size(); j += 2) {
+            const int k = gp[j] | -1;
+            const float v = gp[j + 1] | 0.0f;
+            if (k >= 0 && k < lsvm::MAX_PARAMS && std::isfinite(v)) p.params[k] = v;
+          }
+        }
       }
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;

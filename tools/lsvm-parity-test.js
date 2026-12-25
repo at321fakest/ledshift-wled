@@ -129,6 +129,12 @@ describe('VM parity (native)', { skip: !enabled && 'set LSVM_NATIVE=1 to compile
 			{ id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }
 		], links: [{ from: ['k', 'x'], to: ['a', 'input'] }, { from: ['a', 'out'], to: ['b', 'input'] }, { from: ['k', 'y'], to: ['b', 'threshold'] },
 			{ from: ['b', 'out'], to: ['c', 'h'] }, { from: ['s', 'out'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
+		graphs.push({ v: 1, name: 'pad → clock (wraps)', nodes: [
+			{ id: 'k', type: 'pad', params: {} }, { id: 'm', type: 'mul', params: { b: 400 } },
+			{ id: 'ck', type: 'clock', params: {} }, { id: 'ck2', type: 'clock', params: { rate: -0.37 } },
+			{ id: 'c', type: 'hsv', params: {} }, { id: 'o', type: 'out', params: {} }
+		], links: [{ from: ['k', 'x'], to: ['m', 'a'] }, { from: ['m', 'out'], to: ['ck', 'rate'] }, { from: ['ck', 'out'], to: ['c', 'h'] },
+			{ from: ['ck2', 'out'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
 		const LEVELS = [0, 0.2, 0.45, 0.8, 1];
 		const cases = graphs.map(g => {
 			const { frame, errors } = G.compile(g);

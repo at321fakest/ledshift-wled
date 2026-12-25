@@ -124,6 +124,11 @@ Every node shows a live thumbnail of its output over the map (the **V** button h
 numbers as grey, x/y pairs as red/green, colours as colours. Feedback's thumbnail shows the
 colour going into it.
 
+## Control and Clock
+
+- **Control**: a value changed while the graph plays, without saving it again. Controls are numbered in node order; `{"ls":{"gp":[slot, k, value]}}` sets one on the controller. Stack sliders ([stacks.md](stacks.md)) are Controls.
+- **Clock**: time that grows by `rate` per second. Unlike Time × rate, changing the rate carries on from where it is. It runs once per frame with Trigger and Sound and counts towards their limit of 16.
+
 ## Sound and Trigger
 
 Parameter names, ranges and defaults follow Auragen's Sound and Trigger modifiers; the code is

@@ -18,7 +18,9 @@ namespace lsvm {
 constexpr int MAX_CODE  = 512;
 constexpr int MAX_STACK = 32;
 constexpr int MAX_REGS  = 16;
-constexpr int MAX_FRAME = 8;         // Trigger / Sound nodes per graph
+constexpr int MAX_FRAME = 16;        // Trigger / Sound / Clock nodes per graph
+constexpr int MAX_PARAMS = 24;       // live controls per graph (OP_PARAM)
+constexpr float ACCUM_WRAP = 1024.0f; // a Clock wraps here, so float keeps fine steps
 constexpr int MAX_FRAME_CODE = 192;  // numbers in a frame program
 constexpr int BANDS = 6;             // Sound bands: bass, low mid, mid, high mid, high, full
 
@@ -30,11 +32,13 @@ enum Op : int {
   OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
   OP_STORE = 90, OP_LOAD = 91,
   OP_FRAME = 92, // immediate = frame value k; pushes it
+  OP_PARAM = 93, // immediate = live control k; pushes its value (Env::par)
   OP_OUT_HSV = 100, OP_OUT_RGB = 101, OP_OUT_PAL = 102,
   OP_FB = 110, // pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
   // frame program only (run once per frame, before the LEDs); immediate = frame value k; push nothing
   OP_TRIG = 120,  // pops input, threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
-  OP_SOUND = 121  // pops band, gain, decay
+  OP_SOUND = 121, // pops band, gain, decay
+  OP_ACCUM = 122  // pops rate; frame value k grows by rate per second (a clock whose speed can change without a jump)
 };
 
 // Feedback: blend each pixel with the previous frame, sampled at a moved/zoomed/rotated spot.
@@ -46,7 +50,8 @@ struct Env {
   float padX, padY, speed, intensity;
   float bass, mid, high, vol;
   float band[BANDS];     // Sound node bands, 0..1
-  float fr[MAX_FRAME];   // frame values (Trigger / Sound outputs) for OP_FRAME
+  float fr[MAX_FRAME];   // frame values (Trigger / Sound / Clock outputs) for OP_FRAME
+  const float* par;      // MAX_PARAMS live controls for OP_PARAM, or nullptr (all 0)
 };
 
 /*
@@ -163,9 +168,9 @@ static inline void hsv2rgb(float h, float s, float v, uint8_t &r, uint8_t &g, ui
 static inline int arity(int op) {
   switch (op) {
     case OP_CONST: case OP_LOAD: case OP_U: case OP_V: case OP_T: case OP_I: case OP_PADX: case OP_PADY:
-    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_FRAME: return 0;
+    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_FRAME: case OP_PARAM: return 0;
     case OP_WAVE: case OP_FRACT: case OP_ABS: case OP_FLOOR: case OP_SQRT: case OP_CLAMP01: case OP_NEG:
-    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_STORE: return 1;
+    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_STORE: case OP_ACCUM: return 1;
     case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: case OP_ANGLE: return 2;
     case OP_MIX: case OP_CLAMP: case OP_SMOOTH: case OP_NOISE: case OP_OUT_HSV: case OP_OUT_RGB: return 3;
     case OP_DIST: return 4;
@@ -176,8 +181,8 @@ static inline int arity(int op) {
     default: return -1;
   }
 }
-static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB || op == OP_FRAME || op == OP_TRIG || op == OP_SOUND; }
-static inline bool frameOnly(int op) { return op == OP_TRIG || op == OP_SOUND; }
+static inline bool hasImm(int op) { return op == OP_CONST || op == OP_STORE || op == OP_LOAD || op == OP_FB || op == OP_FRAME || op == OP_PARAM || op == OP_TRIG || op == OP_SOUND || op == OP_ACCUM; }
+static inline bool frameOnly(int op) { return op == OP_TRIG || op == OP_SOUND || op == OP_ACCUM; }
 
 // Returns nullptr when the program is safe to run (no stack under/overflow, valid registers, one output).
 // frame: a frame program (Trigger / Sound ops, no output, ends with END and an empty stack).
@@ -203,6 +208,7 @@ static inline const char* verify(const float* code, int len, bool frame = false)
       }
       if (op == OP_FB && !(code[pc] >= 0 && code[pc] < (float)FB_MODES)) return "bad blend mode";
       if ((op == OP_FRAME || frameOnly(op)) && !(code[pc] >= 0 && code[pc] < (float)MAX_FRAME)) return "bad frame value";
+      if (op == OP_PARAM && !(code[pc] >= 0 && code[pc] < (float)MAX_PARAMS)) return "bad control";
     }
   }
   return frame ? "missing end" : "no output";
@@ -269,6 +275,14 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       case OP_STORE: reg[(int)code[pc++]] = LS_POP(); break;
       case OP_LOAD:  LS_PUSH(reg[(int)code[pc++]]); break;
       case OP_FRAME: { const int k = (int)code[pc++]; LS_PUSH(fs ? fs->val[k] : e.fr[k]); } break;
+      case OP_PARAM: { const int k = (int)code[pc++]; LS_PUSH(e.par ? e.par[k] : 0.0f); } break;
+      case OP_ACCUM: {
+        const int k = (int)code[pc++];
+        const float rate = LS_POP();
+        if (!fs) return { R_NONE, 0, 0, 0 };
+        const float v = fs->val[k] + rate * dt;
+        fs->val[k] = v - floorf(v / ACCUM_WRAP) * ACCUM_WRAP;
+      } break;
       case OP_TRIG: {
         const int k = (int)code[pc++];
         float p[10];

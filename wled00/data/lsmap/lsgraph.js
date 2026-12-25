@@ -22,7 +22,9 @@
 	const MAX_CODE = 512;   // numbers in a program
 	const MAX_STACK = 32;
 	const MAX_REGS = 16;
-	const MAX_FRAME = 8;         // Trigger / Sound nodes per graph
+	const MAX_FRAME = 16;        // Trigger / Sound / Clock nodes per graph
+	const MAX_PARAMS = 24;       // live controls per graph (PARAM)
+	const ACCUM_WRAP = 1024;     // a Clock wraps here, so float32 keeps fine steps
 	const MAX_FRAME_CODE = 192;  // numbers in a frame program
 	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
 	const TWO_PI = Math.PI * 2;
@@ -41,18 +43,21 @@
 		STORE: 90, LOAD: 91,
 		// immediate = frame value k (a Trigger / Sound output); pushes it
 		FRAME: 92,
+		// immediate = live control k (a Control node: a value changed while the graph plays); pushes it
+		PARAM: 93,
 		// outputs (pop 3, finish)
 		OUT_HSV: 100, OUT_RGB: 101, OUT_PAL: 102,
 		// feedback: pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
 		FB: 110,
 		// frame program only (once per frame, before the LEDs); immediate = frame value k; push nothing
 		TRIG: 120,  // pops input, threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
-		SOUND: 121  // pops band, gain, decay
+		SOUND: 121, // pops band, gain, decay
+		ACCUM: 122  // pops rate; frame value k grows by rate per second (Clock)
 	};
 	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference'];
 	const ARITY = {};
-	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD, OP.FRAME].forEach(o => ARITY[o] = 0);
-	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE].forEach(o => ARITY[o] = 1);
+	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD, OP.FRAME, OP.PARAM].forEach(o => ARITY[o] = 0);
+	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE, OP.ACCUM].forEach(o => ARITY[o] = 1);
 	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.ANGLE].forEach(o => ARITY[o] = 2);
 	[OP.MIX, OP.CLAMP, OP.SMOOTH, OP.NOISE, OP.OUT_HSV, OP.OUT_RGB].forEach(o => ARITY[o] = 3);
 	ARITY[OP.OUT_PAL] = 2;
@@ -61,8 +66,8 @@
 	ARITY[OP.FB] = 5;
 	ARITY[OP.SOUND] = 3;
 	ARITY[OP.TRIG] = 11;
-	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB, OP.FRAME, OP.TRIG, OP.SOUND]);
-	const FRAME_ONLY = new Set([OP.TRIG, OP.SOUND]);
+	const HAS_IMM = new Set([OP.CONST, OP.STORE, OP.LOAD, OP.FB, OP.FRAME, OP.PARAM, OP.TRIG, OP.SOUND, OP.ACCUM]);
+	const FRAME_ONLY = new Set([OP.TRIG, OP.SOUND, OP.ACCUM]);
 
 	// ---------- shared maths (keep identical to the C++ side) ----------
 	function hash3(x, y, z) { // integer lattice -> 0..1
@@ -249,6 +254,14 @@
 				case OP.STORE: reg[code[pc++]] = pop(); break;
 				case OP.LOAD: push(reg[code[pc++]]); break;
 				case OP.FRAME: a = code[pc++]; push(fs ? fs.val[a] : (env.fr && env.fr[a]) || 0); break;
+				case OP.PARAM: a = code[pc++]; push((env.par && env.par[a]) || 0); break;
+				case OP.ACCUM: {
+					const kk = code[pc++];
+					a = pop();
+					if (!fs) return [0, 0, 0];
+					const f = Math.fround, v = f(fs.val[kk] + f(f(a) * f(dt)));
+					fs.val[kk] = f(v - f(Math.floor(f(v / ACCUM_WRAP)) * ACCUM_WRAP));
+				} break;
 				case OP.TRIG: {
 					const kk = code[pc++], p = new Array(10);
 					for (let j = 9; j >= 0; j--) p[j] = pop();
@@ -295,6 +308,10 @@
 		'Level of one band of the sound, 0 to 1: the phone mic when the app sends it, else the controller mic. Jumps up at once, then falls back by decay (per 1/60 s).');
 	def('trigger', 'Inputs', 'Trigger', [['input', 0], ['threshold', 0.5], ['amplitude', 1]], ['out'], null,
 		'An envelope, 0 to 1: when input rises above threshold it goes up (attack), stays (hold), falls to sustain (decay) while input stays above, and fades out (release) when it drops. Input must be the same for every LED (sound, pad, macros, time, LFO).');
+	def('param', 'Inputs', 'Control', [], ['out'], null,
+		'A value you can change while the effect plays (stack sliders and Play pins use these), without saving the graph again.');
+	def('clock', 'Inputs', 'Clock', [['rate', 1]], ['out'], null,
+		'Time that grows by rate per second. Unlike Time × rate, changing the rate speeds it up or slows it from where it is, with no jump.');
 	def('value', 'Inputs', 'Value', [['value', 0.5]], ['out'], () => [], 'A constant.');
 	def('lfo', 'Inputs', 'LFO', [['rate', 0.25], ['phase', 0]], ['out'], () => [OP.ADD], 'Smooth wave 0 to 1 over time. Rate in cycles per second.');
 	// lfo is expanded specially in compile (needs T)
@@ -344,6 +361,7 @@
 	T.ramp.opts = [['repeat', 1], ['feather', 0], ['radialScale', 1]];
 	T.noisegen.select = { type: ['FBM', 'Smooth', 'Ridge', 'Billow'] };
 	T.sound.select = { band: BANDS };
+	T.param.opts = [['value', 0]];
 	const SHAPES = ['Linear', 'Ease In', 'Ease Out', 'Ease In-Out'];
 	T.trigger.select = { attackShape: SHAPES, decayShape: SHAPES, releaseShape: SHAPES };
 	T.trigger.opts = [['attackTime', 0.05], ['holdTime', 0], ['decayTime', 0.1], ['sustainLevel', 0.5], ['releaseTime', 0.3]];
@@ -353,8 +371,8 @@
 		feedback: { decay: [0, 1], offsetX: [-0.05, 0.05], offsetY: [-0.05, 0.05], zoom: [0.9, 1.1], rotate: [-10, 10] },
 		displace: { amount: [0, 0.5], angle: [0, 1] },
 		noisewarp: { amount: [0, 0.5], scale: [0.5, 20], speed: [0, 2] },
-		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, lfo: { rate: [0, 4] },
-		sound: { gain: [0.1, 8], decay: [0, 0.99] },
+		noise: { scale: [0.5, 20] }, time: { rate: [0, 4] }, clock: { rate: [-4, 4] }, lfo: { rate: [0, 4] },
+		sound: { gain: [0.1, 8], decay: [0, 0.99] }, param: { value: [0, 1] },
 		trigger: { threshold: [0, 1], amplitude: [0, 1], attackTime: [0, 5], holdTime: [0, 5], decayTime: [0, 5], sustainLevel: [0, 1], releaseTime: [0, 5] },
 		palette: { repeat: [0.1, 16], offset: [-1, 1], speed: [-2, 2] },
 		ramp: { offset: [-1, 1], speed: [-2, 2], repeat: [1, 16], feather: [0, 1], radialScale: [0.05, 10] },
@@ -408,9 +426,15 @@
 			the graph runs, numbered in node order, so probes and the whole graph share the values.
 			The frame program has its own registers; inFrame() points code/regOf/nextReg at it.
 		*/
-		const FRAME_TYPES = ['trigger', 'sound'];
+		const FRAME_TYPES = ['trigger', 'sound', 'clock'];
+		// Control nodes: live values, numbered in node order; their node value is the default
+		const paramIds = g.nodes.filter(n => n.type === 'param').map(n => n.id);
+		if (paramIds.length > MAX_PARAMS) errors.push(`At most ${MAX_PARAMS} Control nodes`);
+		const paramK = {};
+		paramIds.slice(0, MAX_PARAMS).forEach((id, k) => { paramK[id] = k; });
+		const params = paramIds.slice(0, MAX_PARAMS).map(id => { const v = byId[id].params && byId[id].params.value; return typeof v === 'number' && isFinite(v) ? v : 0; });
 		const frameIds = g.nodes.filter(n => FRAME_TYPES.includes(n.type)).map(n => n.id);
-		if (frameIds.length > MAX_FRAME) errors.push(`At most ${MAX_FRAME} Trigger and Sound nodes`);
+		if (frameIds.length > MAX_FRAME) errors.push(`At most ${MAX_FRAME} Trigger, Sound and Clock nodes`);
 		const frameK = {};
 		frameIds.slice(0, MAX_FRAME).forEach((id, k) => { frameK[id] = k; });
 		const frameCode = [], frameDone = new Set(), frameBusy = new Set();
@@ -427,7 +451,10 @@
 			frameBusy.add(n.id);
 			const k = frameK[n.id], sel = name => Math.round(param(n, name, 0));
 			inFrame(() => {
-				if (n.type === 'sound') {
+				if (n.type === 'clock') {
+					input(n, 'rate', 1);
+					code.push(OP.ACCUM, k);
+				} else if (n.type === 'sound') {
 					code.push(OP.CONST, Math.max(0, Math.min(BANDS.length - 1, sel('band'))));
 					input(n, 'gain', 1.5); input(n, 'decay', 0.85);
 					code.push(OP.SOUND, k);
@@ -492,6 +519,7 @@
 			const n = byId[id];
 			if (!n) { errors.push('Link from a missing node'); code.push(OP.CONST, 0); return; }
 			if (FRAME_TYPES.includes(n.type)) { emitFrame(n); code.push(OP.FRAME, frameK[n.id] || 0); return; }
+			if (n.type === 'param') { code.push(OP.PARAM, paramK[n.id] || 0); return; }
 			const key = id + ':' + port;
 			if (regOf[key] !== undefined) { code.push(OP.LOAD, regOf[key]); return; }
 			if (visiting.has(id)) { errors.push(`Loop through ${T[n.type] ? T[n.type].label : n.type}`); code.push(OP.CONST, 0); return; }
@@ -629,7 +657,7 @@
 			} else {
 				value(probe.id, probe.port);
 				code.push(OP.STORE, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.OUT_RGB, OP.END);
-				return { code, errors, ops: countOps(code), frame: frameCode };
+				return { code, errors, ops: countOps(code), frame: frameCode, params };
 			}
 		}
 		let src = linkTo[out.id + ':color'];
@@ -666,7 +694,7 @@
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
 		// a Palette node's fixed gradient (WLED palette id), null = the segment's palette
 		const pal = cn && cn.type === 'palette' ? Math.round(param(cn, 'pal', -1)) : -1;
-		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode };
+		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode, params };
 	}
 
 	function countOps(code) {
@@ -696,6 +724,7 @@
 				if ((op === OP.STORE || op === OP.LOAD) && !(code[pc] >= 0 && code[pc] < MAX_REGS)) return 'bad register';
 				if (op === OP.FB && !(code[pc] >= 0 && code[pc] < FB_MODES.length)) return 'bad blend mode';
 				if ((op === OP.FRAME || FRAME_ONLY.has(op)) && !(code[pc] >= 0 && code[pc] < MAX_FRAME)) return 'bad frame value';
+				if (op === OP.PARAM && !(code[pc] >= 0 && code[pc] < MAX_PARAMS)) return 'bad control';
 			}
 		}
 		return frame ? 'missing end' : 'no output';
@@ -722,15 +751,17 @@
 	}
 	// pal: the fixed gradient of the graph's Palette node (compile().pal), if any
 	// frame: compile().frame, the Trigger / Sound program run once per frame ("frame", before "code")
-	function programJson(g, code, pal, frame) {
+	// params: compile().params, the defaults of the live controls ("params", before "code")
+	function programJson(g, code, pal, frame, params) {
 		const o = { v: VERSION, n: String(g.name || '').slice(0, 32) }, r = resOf(g);
 		if (r) { o.rx = r.x; o.ry = r.y; }
 		if (pal != null && pal >= 0) o.pal = pal;
 		if (frame && frame.length) o.frame = frame.map(v => Math.round(v * 1e5) / 1e5);
+		if (params && params.length) o.params = params.map(v => Math.round(v * 1e5) / 1e5);
 		o.code = code.map(v => Math.round(v * 1e5) / 1e5);
 		return JSON.stringify(o);
 	}
 
-	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, MAX_FRAME, MAX_FRAME_CODE, BANDS, newFrameState, runFrame, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
+	return { VERSION, OP, TYPES: T, FB_MODES, MAX_CODE, MAX_REGS, MAX_FRAME, MAX_FRAME_CODE, MAX_PARAMS, BANDS, newFrameState, runFrame, run, compile, verify, newGraph, programJson, MAX_RES, resOf, canvasUV, stripUV, noise3, hash3, hsv, fbSource, fbMix, sampleFrame };
 });
 // AI: end
