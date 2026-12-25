@@ -381,9 +381,21 @@ inline uint32_t gradientAt(float t, bool wrap) {
   return SEGMENT.color_from_palette((uint16_t)constrain((int)(t * 255.0f + 0.5f), 0, 255), false, wrap, 0);
 }
 
+// Level like a TouchDesigner Level: Contrast (custom3, 16 = none) spreads values around the middle,
+// Offset (custom2, 128 = none) adds -1..+1, Invert (check2) flips the result
+struct Level {
+  float k, off;
+  bool inv;
+  Level() : k(exp2f((SEGMENT.custom3 - 16) * 0.25f)), off((SEGMENT.custom2 - 128) / 128.0f), inv(SEGMENT.check2) {}
+  float operator()(float t) const {
+    t = constrain((t - 0.5f) * k + 0.5f + off, 0.0f, 1.0f);
+    return inv ? 1.0f - t : t;
+  }
+};
+
 } // namespace
 
-static const char _data_FX_MODE_LSRAMP[] PROGMEM = "LEDshift Ramp@Speed,Repeat,,,,Mirror;;!;1;sx=0,ix=0,o1=0";
+static const char _data_FX_MODE_LSRAMP[] PROGMEM = "LEDshift Ramp@Speed,Repeat,,Offset,Contrast,Mirror,Invert;;!;1;sx=0,ix=0,c2=128,c3=16,o1=0,o2=0";
 
 // the gradient along the LEDs: Repeat 1–16 times, each copy the same way (Repeat) or every second one reversed (Mirror)
 static void mode_lsramp(void) {
@@ -391,15 +403,16 @@ static void mode_lsramp(void) {
   const float rep = 1.0f + SEGMENT.intensity * (15.0f / 255.0f), phase = colourPhase(2.0f);
   const float step = len > 1 ? rep / len : 0.0f;
   const bool mirror = SEGMENT.check1;
+  const Level lv;
   for (int i = 0; i < len; i++) {
     const float u = i * step + phase, tile = floorf(u);
     float t = u - tile;
     if (mirror && ((int)tile & 1)) t = 1.0f - t;
-    SEGMENT.setPixelColor(i, gradientAt(t, false));
+    SEGMENT.setPixelColor(i, gradientAt(lv(t), false));
   }
 }
 
-static const char _data_FX_MODE_LSNOISE[] PROGMEM = "LEDshift Noise@Speed,Scale,Roughness;;!;1;sx=48,ix=96,c1=96";
+static const char _data_FX_MODE_LSNOISE[] PROGMEM = "LEDshift Noise@Speed,Scale,Roughness,Offset,Contrast,,Invert;;!;1;sx=48,ix=96,c1=96,c2=128,c3=16,o2=0";
 
 // the gradient through drifting Perlin noise: Scale = how many blobs, Roughness = finer octaves on top
 static void mode_lsnoise(void) {
@@ -415,20 +428,21 @@ static void mode_lsnoise(void) {
   float norm = 0.0f, a = 1.0f;
   for (int o = 0; o < octaves; o++, a *= rough) norm += a;
   norm = 1.0f / (norm * (NOISE_HI - NOISE_LO));
+  const Level lv;
   for (int i = 0; i < len; i++) {
     float sum = 0.0f, amp = 1.0f, x = i * step;
     for (int o = 0; o < octaves; o++, amp *= rough, x *= 2.0f)
       sum += amp * (perlin16((uint32_t)x + o * 0x9E3779u, z + o * 0x7F4A7Cu) - NOISE_LO);
-    SEGMENT.setPixelColor(i, gradientAt(0.5f + (sum * norm - 0.5f) * CONTRAST, false));
+    SEGMENT.setPixelColor(i, gradientAt(lv(0.5f + (sum * norm - 0.5f) * CONTRAST), false));
   }
 }
 
-static const char _data_FX_MODE_LSSOLID[] PROGMEM = "LEDshift Solid@Speed,Position;;!;1;sx=32,ix=0";
+static const char _data_FX_MODE_LSSOLID[] PROGMEM = "LEDshift Solid@Speed,Position,,Offset,Contrast,,Invert;;!;1;sx=32,ix=0,c2=128,c3=16,o2=0";
 
 // one colour for the whole layer, travelling through the gradient; Position offsets where it is
 static void mode_lssolid(void) {
   const float u = colourPhase(1.0f) + SEGMENT.intensity / 256.0f;
-  SEGMENT.fill(gradientAt(u - floorf(u), true));
+  SEGMENT.fill(gradientAt(Level()(u - floorf(u)), true));
 }
 
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers

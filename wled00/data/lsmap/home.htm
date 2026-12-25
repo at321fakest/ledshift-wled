@@ -1244,25 +1244,32 @@ function openSplit(g, m) {
 	setup();
 	sh.hidden = false;
 }
-// Colour types of a layer's Colour half: LEDshift effects that draw its gradient, with their sliders
-const COLOUR_TYPES = [
-	{ fx: 'LEDshift Ramp', n: 'Ramp', k: [['sx', 'Speed'], ['ix', 'Repeat']], mirror: true },
-	{ fx: 'LEDshift Noise', n: 'Noise', k: [['sx', 'Speed'], ['ix', 'Scale'], ['c1', 'Roughness']] },
-	{ fx: 'LEDshift Solid', n: 'Solid', k: [['sx', 'Speed'], ['ix', 'Position']] }
+// Types of a layer's halves: LEDshift effects that draw the gradient (grey, black to white, on a
+// brightness half), with their sliders. Offset and Contrast level the values, Invert flips them.
+const LEVEL_KEYS = [['c2', 'Offset'], ['c3', 'Contrast', 31]];
+const LAYER_TYPES = [
+	{ fx: 'LEDshift Ramp', n: 'Ramp', k: [['sx', 'Speed'], ['ix', 'Repeat'], ...LEVEL_KEYS], mirror: true },
+	{ fx: 'LEDshift Noise', n: 'Noise', k: [['sx', 'Speed'], ['ix', 'Scale'], ['c1', 'Roughness'], ...LEVEL_KEYS] },
+	{ fx: 'LEDshift Solid', n: 'Solid', k: [['sx', 'Speed'], ['ix', 'Position'], ...LEVEL_KEYS] }
 ];
-// the Type dropdown and sliders of colour layer g; cs, ci = slider names of an effect of another kind
-function colourControls(g, cs, ci) {
-	const slider = (k, n) => `<div class="slider"><span>${esc(n)}</span><input type="range" min="0" max="255" data-s="g" data-k="${k}"></div>`;
-	const types = COLOUR_TYPES.map(t => Object.assign({ i: fxIndex(t.fx) }, t)).filter(t => t.i >= 0);
+// the Type dropdown and sliders of segment seg, the half s ('g' colour, 'm' brightness) of a layer;
+// sliders = the two sliders [key, name] shown for an effect of another kind
+function layerControls(seg, s, sliders) {
+	const slider = (k, n, max = 255) => `<div class="slider"><span>${esc(n)}</span><input type="range" min="${k === 'tm' ? 1 : 0}" max="${max}" data-s="${s}" data-k="${k}"></div>`;
+	const other = () => sliders.map(([k, n]) => slider(k, n, 255)).join('');
+	const types = LAYER_TYPES.map(t => Object.assign({ i: fxIndex(t.fx) }, t)).filter(t => t.i >= 0);
+	const live = esc(fxKeyName(liveKey(seg)));
 	if (!types.length) // firmware without them: the effect button as before
-		return `<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${esc(fxKeyName(liveKey(g)))}</span><span>Change ›</span></button></div>` + slider('sx', cs) + slider('ix', ci);
-	const t = types.find(x => x.i === g.fx);
+		return (s === 'g' ? `<div class="pick"><span>Effect</span><button class="fxbtn" data-a="cfx"><span class="name">${live}</span><span>Change ›</span></button></div>` : '') + other();
+	const t = types.find(x => x.i === seg.fx);
 	const opts = types.map(x => `<option value="${x.i}"${x === t ? ' selected' : ''}>${x.n}</option>`).join('')
-		+ (t ? '' : `<option value="${g.fx}" selected>${esc(fxKeyName(liveKey(g)))}</option>`) + '<option value="more">Other effects…</option>';
-	let h = `<div class="pick"><span>Type</span><select data-a="ctype">${opts}</select></div>`;
-	if (!t) return h + slider('sx', cs) + slider('ix', ci);
-	h += t.k.map(([k, n]) => slider(k, n)).join('');
-	if (t.mirror) h += `<div class="modes"><button data-o1="0"${g.o1 ? '' : ' class="on"'}>Repeat</button><button data-o1="1"${g.o1 ? ' class="on"' : ''}>Mirror</button></div>`;
+		+ (t ? '' : `<option value="${seg.fx}" selected>${live}</option>`) + '<option value="more">Other effects…</option>';
+	let h = `<div class="pick"><span>Type</span><select data-a="type" data-s="${s}">${opts}</select></div>`;
+	if (!t) return h + other();
+	h += t.k.map(([k, n, max]) => slider(k, n, max)).join('');
+	const sw = (k, a, b) => `<div class="modes"><button data-s="${s}" data-o="${k}" data-v="0"${seg[k] ? '' : ' class="on"'}>${a}</button><button data-s="${s}" data-o="${k}" data-v="1"${seg[k] ? ' class="on"' : ''}>${b}</button></div>`;
+	if (t.mirror) h += sw('o1', 'Repeat', 'Mirror');
+	h += sw('o2', s === 'm' ? 'White on black' : 'Normal', s === 'm' ? 'Black on white' : 'Invert');
 	return h;
 }
 function pairCard(g, m) {
@@ -1274,13 +1281,12 @@ function pairCard(g, m) {
 			<label class="sw"><input type="checkbox" data-s="g" data-k="on"><span></span></label></div>
 		${modeSwitch(true)}
 		<div class="lyr"><div class="head"><b>Brightness</b><button data-a="mfx">${esc(fxKeyName(liveKey(m)))} ▾</button></div>
-			<div class="slider"><span>${esc(ms)}</span><input type="range" min="1" max="255" data-s="m" data-k="tm"></div>
-			<div class="slider"><span>${esc(mi)}</span><input type="range" min="0" max="255" data-s="m" data-k="ix"></div>
+			${layerControls(m, 'm', [['tm', ms], ['ix', mi]])}
 			<div class="slider"><span>Amount</span><input type="range" min="0" max="255" data-s="m" data-k="bri"></div></div>
 		<div class="blendrow">× <select data-s="m" data-k="bm">${blends}</select></div>
 		<div class="lyr"><div class="head"><b>Colour</b><button data-a="cpal">${esc(palNames[g.pal] || 'Palette ' + g.pal)} ▾</button></div>
 			<div class="gbar" style="background:${palCssFor(g.pal, g) || 'var(--s1)'}"></div>
-			${colourControls(g, cs, ci)}
+			${layerControls(g, 'g', [['sx', cs], ['ix', ci]])}
 			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-s="g" data-k="bri"></div></div>
 		<div class="pairbtns"><button data-a="smask">Save brightness</button><button data-a="scol">Save colour</button><button class="ghost" data-a="split">Split…</button></div>`;
 	card.querySelectorAll('[data-k]').forEach(inp => {
@@ -1296,14 +1302,16 @@ function pairCard(g, m) {
 	card.querySelector('[data-a=cpal]').onclick = () => openLayerPick('colour', g, m);
 	const cfx = card.querySelector('[data-a=cfx]');
 	if (cfx) cfx.onclick = () => openFx(g, { mode: 'colour' });
-	const ctype = card.querySelector('[data-a=ctype]');
-	if (ctype) ctype.onchange = () => {
-		if (ctype.value === 'more') { ctype.value = String(g.fx); openFx(g, { mode: 'colour' }); return; }
-		segChange([{ id: g.id, fx: +ctype.value, fxdef: true }]); // fxdef: the type's own slider defaults
-	};
-	card.querySelectorAll('[data-o1]').forEach(b => b.onclick = () => {
-		g.o1 = b.dataset.o1 === '1';
-		send(cur, { seg: { id: g.id, o1: g.o1 } });
+	card.querySelectorAll('[data-a=type]').forEach(sel => sel.onchange = () => {
+		const mask = sel.dataset.s === 'm', seg = mask ? m : g;
+		if (sel.value === 'more') { sel.value = String(seg.fx); if (mask) openLayerPick('mask', g, m); else openFx(g, { mode: 'colour' }); return; }
+		// fxdef: the type's own slider defaults; a brightness half stays black to white
+		segChange([Object.assign({ id: seg.id, fx: +sel.value, fxdef: true }, mask ? LSUI.MASK_WHITE : {})]);
+	});
+	card.querySelectorAll('[data-o]').forEach(b => b.onclick = () => {
+		const seg = b.dataset.s === 'm' ? m : g, k = b.dataset.o;
+		seg[k] = b.dataset.v === '1';
+		send(cur, { seg: { id: seg.id, [k]: seg[k] } });
 		b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
 	});
 	card.querySelector('[data-mode="1"]').onclick = () => segChange([{ id: m.id, stop: 0 }]);
