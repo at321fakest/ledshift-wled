@@ -373,4 +373,49 @@ describe('Stack ramp curve', () => {
 		assert.strictEqual(G.verify(c.code), null);
 	});
 });
+
+describe('Effect step (layer below)', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	const prog = (types, set) => { const st = { v: 1, steps: types.map(S.newStep) }; if (set) set(st.steps); const c = G.compile(S.build(S.clean(st)).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return c; };
+	const env = (c, rgb) => ({ u: 0.5, v: 0, t: 0, i: 0.5, par: c.params, fr: new Array(G.MAX_FRAME).fill(0), src: Math.max(...rgb) / 255, srcColor: rgb });
+	it('keeps the colour of the effect and follows the steps over it', () => {
+		const c = prog(['effect', 'solid'], s => { s[1].p.value = 0.5; });
+		assert.deepStrictEqual(G.run(c.code, env(c, [200, 100, 0])), [100, 50, 0]);
+		const l = prog(['effect', 'level'], s => { s[1].s.invert = 1; });
+		assert.deepStrictEqual(G.run(l.code, env(l, [255, 0, 0])), [0, 0, 0]);
+	});
+	it('a Colour step recolours it, a Trail reaches it', () => {
+		const c = prog(['effect', 'colour', 'trail']);
+		assert.ok(c.feedback);
+		assert.deepStrictEqual(G.run(c.code, env(c, [0, 0, 128]), (i, v) => [Math.round(i * 100), Math.round(v * 100), 7]), [50, 50, 7]);
+	});
+	it('comes first and only once', () => {
+		const st = { v: 1, steps: ['ramp', 'effect', 'effect'].map(S.newStep) };
+		assert.deepStrictEqual(S.clean(st).steps.map(x => x.t), ['effect', 'ramp']);
+		assert.ok(!S.canAdd(st, 'effect'));
+	});
+});
+
+describe('Group step', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	const solid = (v, blend) => { const x = S.newStep('solid'); x.p.value = v; x.s.blend = blend || 0; return x; };
+	const play = steps => { const b = S.build({ v: 1, steps }), c = G.compile(b.graph); assert.deepStrictEqual(c.errors, []); return [G.run(c.code, { u: 0, v: 0, t: 0, i: 0, par: c.params })[0], b.controls]; };
+	it('works its steps out first, then blends as one', () => {
+		const steps = [solid(0.5), solid(0.4), solid(0.4, 1)]; // (0.5 · 0.4) + 0.4
+		assert.strictEqual(play(steps)[0], 153);
+		const g = S.combine(steps, steps.slice(1), 'Both');       // 0.5 · (0.4 + 0.4)
+		assert.strictEqual(steps.length, 2);
+		assert.strictEqual(play(steps)[0], 102);
+		assert.strictEqual(play(steps)[1][1].step, g.steps[0]);
+		S.ungroup(steps, g);
+		assert.strictEqual(play(steps)[0], 153);
+	});
+	it('takes only neighbours, and survives saving', () => {
+		const steps = [solid(0.1), solid(0.2), solid(0.3)];
+		assert.strictEqual(S.combine(steps, [steps[0], steps[2]], 'x'), null);
+		S.combine(steps, steps.slice(0, 2), 'Pair');
+		const back = S.clean(JSON.parse(JSON.stringify({ steps })));
+		assert.deepStrictEqual(back.steps, steps);
+	});
+});
 // AI: end

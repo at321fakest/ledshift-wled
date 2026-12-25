@@ -4,8 +4,11 @@
 	the free node graph.
 
 	A stack is {v, steps: [{t, p: {control: value}, s: {select: index}}]}. Steps run top to bottom:
+	  Effect       a WLED effect playing on its own segment under this one (one per layer, first);
+	               the steps read its picture
 	  value steps  make or change a brightness value per LED (Ramp, Noise, Solid, Sound, Level);
 	               a second source joins the value so far by its blend (Multiply, Add, Lighten, Replace)
+	  Group        value steps combined into one named step: worked out on their own, then blended in
 	  Colour       turns the value into colour through the layer's gradient (one per stack)
 	  Trail        keeps some of the previous frame (one per stack, always last)
 	build() turns a stack into an ordinary node graph (lsgraph.js compiles it). Every slider is a
@@ -28,6 +31,7 @@
 	// kind: 'src' makes a value, 'mod' changes it, 'col' colours it, 'fb' is the trail
 	// c: sliders [key, label, min, max, default]; sel: dropdowns {key: [label, options]}
 	const TYPES = {
+		effect: { kind: 'fx', label: 'Effect', help: 'A WLED effect, to build on', c: [], sel: {} },
 		ramp: { kind: 'src', label: 'Ramp', help: 'Black to white along the LEDs',
 			c: [['repeat', 'Repeat', 1, 16, 1], ['speed', 'Speed', -2, 2, 0]], sel: { wrap: ['Ends', ['Repeat', 'Mirror']] } },
 		noise: { kind: 'src', label: 'Noise', help: 'Drifting soft blobs',
@@ -35,6 +39,7 @@
 		solid: { kind: 'src', label: 'Solid', help: 'One brightness everywhere', c: [['value', 'Value', 0, 1, 1]], sel: {} },
 		sound: { kind: 'src', label: 'Sound', help: 'Follows the mic',
 			c: [['gain', 'Gain', 0.1, 8, 1.5], ['decay', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
+		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },
 		level: { kind: 'mod', label: 'Level', help: 'Contrast and offset',
 			c: [['contrast', 'Contrast', 0, 6, 1], ['offset', 'Offset', -1, 1, 0]], sel: { invert: ['Invert', ['Off', 'On']] } },
 		colour: { kind: 'col', label: 'Colour', help: 'The gradient',
@@ -68,39 +73,67 @@
 		d.c.forEach(([k, , , , dflt]) => { p[k] = dflt; });
 		Object.keys(d.sel).forEach(k => { s[k] = 0; });
 		if (t === 'noise') s.rough = 1;
-		if (d.kind === 'src') s.blend = 0;
+		if (d.kind === 'src' || d.kind === 'grp') s.blend = 0;
+		if (t === 'group') return { t, p, s, n: 'Group', steps: [] };
 		if (t !== 'ramp') return { t, p, s };
 		s.join = 0; // how the curve runs between its points (JOINS)
 		return { t, p, s, curve: CURVES.Up.map(q => q.slice()) };
 	}
 	function newStack() { return { v: VERSION, steps: [newStep('noise'), newStep('level'), newStep('colour')] }; }
 	// keeps what build() understands of a stored stack; null when it is not one
-	function clean(st) {
+	const GROUP_DEPTH = 3; // groups inside groups
+	function clean(st, depth = 0) {
 		if (!st || !Array.isArray(st.steps)) return null;
 		const steps = st.steps.filter(x => x && TYPES[x.t]).map(x => {
 			const n = newStep(x.t);
 			TYPES[x.t].c.forEach(([k, , lo, hi]) => { const v = x.p && x.p[k]; if (typeof v === 'number' && isFinite(v)) n.p[k] = Math.min(hi, Math.max(lo, v)); });
 			Object.keys(n.s).forEach(k => { const v = x.s && x.s[k]; if (Number.isInteger(v) && v >= 0) n.s[k] = v; });
 			if (n.curve) n.curve = cleanCurve(x.curve);
+			if (x.t === 'group') {
+				n.n = String(x.n || 'Group').slice(0, 32);
+				const inner = depth < GROUP_DEPTH ? clean({ steps: x.steps }, depth + 1) : null;
+				n.steps = inner ? inner.steps.filter(isVal) : [];
+			}
 			return n;
-		});
+		}).filter(x => x.t !== 'group' || x.steps.length);
 		return { v: VERSION, steps: order(steps) };
 	}
-	// value steps keep their order; the one Colour comes after them and the one Trail last
+	// the one Effect comes first and value steps keep their order; the one Colour comes after them and the one Trail last
+	const isVal = x => ['src', 'mod', 'grp'].includes(TYPES[x.t].kind);
 	function order(steps) {
 		const kind = x => TYPES[x.t].kind;
-		const vals = steps.filter(x => kind(x) === 'src' || kind(x) === 'mod');
-		return vals.concat(steps.filter(x => kind(x) === 'col').slice(0, 1), steps.filter(x => kind(x) === 'fb').slice(0, 1));
+		const vals = steps.filter(isVal);
+		return steps.filter(x => kind(x) === 'fx').slice(0, 1).concat(vals, steps.filter(x => kind(x) === 'col').slice(0, 1), steps.filter(x => kind(x) === 'fb').slice(0, 1));
 	}
 	// can a step of type t be added
-	function canAdd(st, t) { const k = TYPES[t].kind; return (k !== 'col' && k !== 'fb') || !st.steps.some(x => TYPES[x.t].kind === k); }
+	function canAdd(st, t) { const k = TYPES[t].kind; return (k !== 'col' && k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k); }
+	const label = step => step.t === 'group' ? step.n : TYPES[step.t].label;
+	/*
+		combine(steps, picked, name) puts neighbouring value steps into one Group in their place and
+		returns it; null when they are not neighbours. The Group takes over the first one's blend.
+		ungroup() puts them back.
+	*/
+	function combine(steps, picked, name) {
+		const at = picked.map(x => steps.indexOf(x)).sort((a, b) => a - b);
+		if (at.length < 2 || at[0] < 0 || at[at.length - 1] - at[0] !== at.length - 1 || !picked.every(isVal)) return null;
+		const g = newStep('group');
+		g.n = name;
+		g.steps = steps.splice(at[0], at.length, g);
+		g.s.blend = g.steps[0].s.blend || 0;
+		return g;
+	}
+	function ungroup(steps, g) {
+		if (g.steps[0] && g.steps[0].s.blend != null) g.steps[0].s.blend = g.s.blend;
+		steps.splice(steps.indexOf(g), 1, ...g.steps);
+	}
 	function summary(step) {
+		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
 		return d.c.map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
 	/*
-		Returns {graph, controls}: controls[k] = {s: step index, key}, the slider that live control k
+		Returns {graph, controls}: controls[k] = {step, key}, the slider that live control k
 		(Control node k, in node order) belongs to.
 	*/
 	function build(st, name) {
@@ -115,12 +148,12 @@
 			Object.keys(ins || {}).forEach(k => { if (Array.isArray(ins[k])) L(ins[k], id, k); else p[k] = ins[k]; });
 			return [id, outPort || 'out'];
 		};
-		let stepIdx = 0;
-		const ctl = (key) => { controls.push({ s: stepIdx, key }); return [N('param', { value: st.steps[stepIdx].p[key] }), 'out']; };
+		let at = null; // the step being built
+		const ctl = (key) => { controls.push({ step: at, key }); return [N('param', { value: at.p[key] }), 'out']; };
 		const clock = key => node('clock', { rate: ctl(key) });
 		const posId = N('position');
 		const X = [posId, 'x'], Y = [posId, 'y'];
-		let val = null, colour = null;
+		let val = null, colour = null, fx = false;
 		// b over a: dark parts of a multiply, bright parts screen (a decides, so it keeps its shape)
 		const overlay = (a0, b) => {
 			const a = node('clamp', { x: a0, lo: 0, hi: 1 }), inv = x => node('sub', { a: 1, b: x });
@@ -142,10 +175,20 @@
 			return sum || node('value', {}, { value: c[0][1] });
 		};
 
-		st.steps.forEach((step, i) => {
-			stepIdx = i;
+		const join = (a, b, blend) => !a || blend === 3 ? b : blend === 4 ? overlay(a, b) : node(['mul', 'add', 'max'][blend] || 'mul', { a, b });
+		// runs steps over val; a group runs its own steps from nothing, then joins like one step
+		const runSteps = steps => steps.forEach(step => {
+			at = step;
 			const kind = TYPES[step.t].kind, s = step.s;
-			if (kind === 'src') {
+			if (kind === 'fx') {
+				val = node('below', {}, {}, 'bright');
+				fx = true;
+			} else if (kind === 'grp') {
+				const before = val;
+				val = null;
+				runSteps(step.steps);
+				val = val ? join(before, val, s.blend) : before;
+			} else if (kind === 'src') {
 				let v;
 				if (step.t === 'ramp') {
 					const a = node('sub', { a: node('mul', { a: X, b: ctl('repeat') }), b: clock('speed') });
@@ -158,9 +201,7 @@
 					v = node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: s.rough in ROUGH ? ROUGH[s.rough] : ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5 });
 				} else if (step.t === 'solid') v = ctl('value');
 				else v = node('sound', { gain: ctl('gain'), decay: ctl('decay') }, { band: s.band });
-				if (!val || s.blend === 3) val = v;
-				else if (s.blend === 4) val = overlay(val, v);
-				else val = node(['mul', 'add', 'max'][s.blend] || 'mul', { a: val, b: v });
+				val = join(val, v, s.blend);
 			} else if (kind === 'mod') {
 				// (v − 0.5)·contrast + 0.5 + offset, kept in 0..1
 				const c = node('mul', { a: node('sub', { a: val || 1, b: 0.5 }), b: ctl('contrast') });
@@ -175,16 +216,18 @@
 				colour = node('feedback', { color: colour, decay: ctl('decay'), offsetX: ctl('shift') }, { mode: s.mode }, 'color');
 			}
 		});
+		runSteps(st.steps);
+		if (!colour && fx) colour = node('belowcolor', { v: val }, {}, 'color'); // no Colour step: the effect keeps its own colours
 		if (!colour) colour = node('rgb', { r: val || 1, g: val || 1, b: val || 1 }, {}, 'color'); // no Colour step: grey
 		const fb = st.steps.findIndex(x => TYPES[x.t].kind === 'fb');
 		if (fb >= 0 && !st.steps.some(x => TYPES[x.t].kind === 'col')) { // a trail over grey
-			stepIdx = fb;
+			at = st.steps[fb];
 			colour = node('feedback', { color: colour, decay: ctl('decay'), offsetX: ctl('shift') }, { mode: st.steps[fb].s.mode }, 'color');
 		}
 		L(colour, N('out'), 'color');
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls };
 	}
 
-	return { VERSION, TYPES, BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, clean, order, canAdd, summary, build };
+	return { VERSION, TYPES, BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, label, combine, ungroup, clean, order, canAdd, summary, build };
 });
 // AI: end

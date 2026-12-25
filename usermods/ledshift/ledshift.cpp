@@ -36,6 +36,7 @@ struct CachedProgram {
   int8_t   slot = -1;   // -1 = empty
   bool     stale = false; // file changed: loop() reads it again, the old program plays until then
   bool     ok = false;  // false = file missing or invalid (draws nothing)
+  bool     below = false;    // program reads the layer below (OP_SRC / OP_OUT_SRC)
   bool     feedback = false; // program has an FB op: the effect keeps the previous frame
   uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
   int16_t  pal = -1;        // fixed gradient of the Palette node ("pal", WLED palette id); -1 = segment palette
@@ -139,6 +140,7 @@ void loadProgram(int slot, CachedProgram &p) {
   p.slot = -1; // invalid while loading
   p.ok = false;
   p.feedback = false;
+  p.below = false;
   p.rx = p.ry = 0;
   p.pal = -1;
   p.len = 0;
@@ -175,6 +177,7 @@ void loadProgram(int slot, CachedProgram &p) {
         for (int pc = 0; p.ok && pc < p.len; pc++) {
           const int op = (int)p.code[pc];
           if (op == lsvm::OP_FB) p.feedback = true;
+          if (op == lsvm::OP_SRC || op == lsvm::OP_OUT_SRC) p.below = true;
           if (lsvm::hasImm(op)) pc++;
         }
         if (err) DEBUG_PRINTF_P(PSTR("LEDshift %s rejected: %s\n"), path, err);
@@ -227,7 +230,33 @@ void fillAudio(lsvm::Env &e) {
 CRGBPalette16 fixedPal;
 bool usePal = false;
 
-uint32_t toColor(const lsvm::Result &r) {
+uint32_t srcColor = BLACK; // colour of the current LED in the layer below, white folded in
+
+/*
+  The layer below: the nearest lower segment on the same LEDs. Segments keep their own pixels and
+  are drawn in order, so its picture of this frame is ready when the graph runs. nullptr = none.
+*/
+const Segment* layerBelow() {
+  for (int i = (int)strip.getCurrSegmentId() - 1; i >= 0; i--) {
+    const Segment &s = strip.getSegment(i);
+    if (s.isActive() && s.start == SEGMENT.start && s.stop == SEGMENT.stop && s.startY == SEGMENT.startY && s.stopY == SEGMENT.stopY) return &s;
+  }
+  return nullptr;
+}
+
+// sets srcColor and the brightness for LED i of n; the layer below may group its LEDs differently
+void readBelow(const Segment* s, int i, int n, int have, lsvm::Env &e) {
+  srcColor = BLACK;
+  if (s && have > 0) {
+    const uint32_t c = s->drawnPixel(have == n ? i : (int)((int64_t)i * have / n));
+    const int w = W(c);
+    srcColor = RGBW32(min(R(c) + w, 255), min(G(c) + w, 255), min(B(c) + w, 255), 0);
+  }
+  e.src = max(R(srcColor), max(G(srcColor), B(srcColor))) / 255.0f;
+}
+
+// i = place along the layer (0..1), for LEDs that are black below and so have no colour to keep
+uint32_t toColor(const lsvm::Result &r, float i) {
   uint8_t cr = 0, cg = 0, cb = 0;
   switch (r.kind) {
     case lsvm::R_HSV: lsvm::hsv2rgb(r.a, r.b, r.c, cr, cg, cb); return RGBW32(cr, cg, cb, 0);
@@ -235,6 +264,12 @@ uint32_t toColor(const lsvm::Result &r) {
     case lsvm::R_PAL:
       if (usePal) return ColorFromPalette(fixedPal, (uint8_t)(r.a * 255.0f), (uint8_t)(r.b * 255.0f), LINEARBLEND);
       return SEGMENT.color_from_palette((uint16_t)(r.a * 255.0f), false, PALETTE_SOLID_WRAP, 0, (uint8_t)(r.b * 255.0f));
+    case lsvm::R_SRC: {
+      const int m = max(R(srcColor), max(G(srcColor), B(srcColor)));
+      if (m == 0) return r.a > 0.0f ? SEGMENT.color_from_palette((uint16_t)(i * 255.0f), false, PALETTE_SOLID_WRAP, 0, (uint8_t)(r.a * 255.0f)) : BLACK;
+      const float k = r.a * 255.0f / m;
+      return RGBW32((uint8_t)(R(srcColor) * k + 0.5f), (uint8_t)(G(srcColor) * k + 0.5f), (uint8_t)(B(srcColor) * k + 0.5f), 0);
+    }
     default: return BLACK;
   }
 }
@@ -260,7 +295,7 @@ void samplePrev(const uint32_t* prev, int w, int h, float sx, float sy, float ou
 // Colour of grid cell (x, y): the program's colour, blended with the previous frame when it has a Feedback node.
 uint32_t shade(const CachedProgram* prog, const lsvm::Env &e, const uint32_t* prev, int x, int y, int w, int h) {
   lsvm::Feedback fb;
-  const uint32_t c = toColor(lsvm::run(prog->code, prog->len, e, &fb));
+  const uint32_t c = toColor(lsvm::run(prog->code, prog->len, e, &fb), e.i);
   if (!prev || !fb.on) return c;
   float sx, sy, p[3];
   lsvm::fbSource(fb, x, y, w, h, sx, sy);
@@ -291,11 +326,14 @@ static void mode_lsgraph(void) {
   e.intensity = SEGMENT.intensity / 255.0f;
   fillAudio(e);
   e.par = prog->params;
+  e.src = 0.0f;
 
   const int w = SEG_W, h = SEG_H;
   const bool twoD = strip.isMatrix && SEGMENT.is2D();
   const int count = twoD ? w * h : (int)SEGLEN;
   const float iScale = count > 1 ? 1.0f / (count - 1) : 0.0f;
+  const Segment* below = prog->below ? layerBelow() : nullptr;
+  const int belowCount = !below ? 0 : twoD ? (int)below->virtualWidth() * below->virtualHeight() : (int)below->virtualLength();
 
   // Effect data: [FrameHeader when the graph has Trigger / Sound][previous frame when it has Feedback].
   // Feedback reads the previous frame while this one is drawn, so keep a copy of it first.
@@ -347,6 +385,7 @@ static void mode_lsgraph(void) {
           e.v = side > 0 ? (float)y / side : 0.0f;
         }
         e.i = (y * w + x) * iScale;
+        if (prog->below) readBelow(below, y * w + x, count, belowCount, e);
         SEGMENT.setPixelColorXY(x, y, shade(prog, e, prev, x, y, w, h));
       }
     }
@@ -358,6 +397,7 @@ static void mode_lsgraph(void) {
         e.u = (i % rx + 0.5f) * invM;
         e.v = ((i / rx) % ry + 0.5f) * invM;
       }
+      if (prog->below) readBelow(below, i, count, belowCount, e);
       SEGMENT.setPixelColor(i, shade(prog, e, prev, i, 0, count, 1));
     }
   }
@@ -652,6 +692,7 @@ class LEDshiftUsermod : public Usermod {
       JsonObject ls = root.createNestedObject(F("ls"));
       ls[F("clk")] = (clockLeader && sendNotifications) ? 1 : (receiveNotificationEffects ? 2 : 0);
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
+      ls[F("below")] = 1; // graphs can read the layer below
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 

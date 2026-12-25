@@ -26,14 +26,14 @@ constexpr int BANDS = 6;             // Sound bands: bass, low mid, mid, high mi
 
 enum Op : int {
   OP_END = 0, OP_CONST = 1,
-  OP_U = 2, OP_V = 3, OP_T = 4, OP_I = 5, OP_PADX = 6, OP_PADY = 7, OP_SPEED = 8, OP_INTENS = 9, OP_BASS = 10, OP_MID = 11, OP_HIGH = 12, OP_VOL = 13,
+  OP_U = 2, OP_V = 3, OP_T = 4, OP_I = 5, OP_PADX = 6, OP_PADY = 7, OP_SPEED = 8, OP_INTENS = 9, OP_BASS = 10, OP_MID = 11, OP_HIGH = 12, OP_VOL = 13, OP_SRC = 14,
   OP_ADD = 20, OP_SUB = 21, OP_MUL = 22, OP_DIV = 23, OP_MIN = 24, OP_MAX = 25, OP_POW = 26, OP_MOD = 27, OP_STEP = 28,
   OP_WAVE = 40, OP_FRACT = 41, OP_ABS = 42, OP_FLOOR = 43, OP_SQRT = 44, OP_CLAMP01 = 45, OP_NEG = 46, OP_TRI = 47, OP_SAW = 48, OP_SQUARE = 49,
   OP_MIX = 60, OP_CLAMP = 61, OP_SMOOTH = 62, OP_NOISE = 63, OP_DIST = 70, OP_REMAP = 71, OP_ANGLE = 72,
   OP_STORE = 90, OP_LOAD = 91,
   OP_FRAME = 92, // immediate = frame value k; pushes it
   OP_PARAM = 93, // immediate = live control k; pushes its value (Env::par)
-  OP_OUT_HSV = 100, OP_OUT_RGB = 101, OP_OUT_PAL = 102,
+  OP_OUT_HSV = 100, OP_OUT_RGB = 101, OP_OUT_PAL = 102, OP_OUT_SRC = 103,
   OP_FB = 110, // pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
   // frame program only (run once per frame, before the LEDs); immediate = frame value k; push nothing
   OP_TRIG = 120,  // pops input, threshold, amplitude, attack, attack shape, hold, decay, decay shape, sustain, release, release shape
@@ -49,6 +49,7 @@ struct Env {
   float u, v, t, i;
   float padX, padY, speed, intensity;
   float bass, mid, high, vol;
+  float src;             // brightness of this LED in the layer below, 0..1 (OP_SRC)
   float band[BANDS];     // Sound node bands, 0..1
   float fr[MAX_FRAME];   // frame values (Trigger / Sound / Clock outputs) for OP_FRAME
   const float* par;      // MAX_PARAMS live controls for OP_PARAM, or nullptr (all 0)
@@ -65,7 +66,7 @@ struct TrigState { uint8_t phase; bool above; float value, el, from; };
 struct FrameState { TrigState tr[MAX_FRAME]; float snd[MAX_FRAME]; bool sndInit[MAX_FRAME]; float val[MAX_FRAME]; };
 static inline void resetFrame(FrameState& s) { for (int k = 0; k < MAX_FRAME; k++) { s.tr[k] = { TP_IDLE, false, 0, 0, 0 }; s.snd[k] = 0; s.sndInit[k] = false; s.val[k] = 0; } }
 
-enum ResultKind : uint8_t { R_NONE = 0, R_RGB = 1, R_HSV = 2, R_PAL = 3 };
+enum ResultKind : uint8_t { R_NONE = 0, R_RGB = 1, R_HSV = 2, R_PAL = 3, R_SRC = 4 };
 struct Result { ResultKind kind; float a, b, c; };
 
 static inline float fractf_(float x) { return x - floorf(x); }
@@ -168,9 +169,9 @@ static inline void hsv2rgb(float h, float s, float v, uint8_t &r, uint8_t &g, ui
 static inline int arity(int op) {
   switch (op) {
     case OP_CONST: case OP_LOAD: case OP_U: case OP_V: case OP_T: case OP_I: case OP_PADX: case OP_PADY:
-    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_FRAME: case OP_PARAM: return 0;
+    case OP_SPEED: case OP_INTENS: case OP_BASS: case OP_MID: case OP_HIGH: case OP_VOL: case OP_SRC: case OP_FRAME: case OP_PARAM: return 0;
     case OP_WAVE: case OP_FRACT: case OP_ABS: case OP_FLOOR: case OP_SQRT: case OP_CLAMP01: case OP_NEG:
-    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_STORE: case OP_ACCUM: return 1;
+    case OP_TRI: case OP_SAW: case OP_SQUARE: case OP_OUT_SRC: case OP_STORE: case OP_ACCUM: return 1;
     case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MIN: case OP_MAX: case OP_POW: case OP_MOD: case OP_STEP: case OP_OUT_PAL: case OP_ANGLE: return 2;
     case OP_MIX: case OP_CLAMP: case OP_SMOOTH: case OP_NOISE: case OP_OUT_HSV: case OP_OUT_RGB: return 3;
     case OP_DIST: return 4;
@@ -194,10 +195,10 @@ static inline const char* verify(const float* code, int len, bool frame = false)
     const int a = arity(op);
     if (a < 0) return "unknown op";
     if (frameOnly(op) && !frame) return "frame op outside frame program";
-    if (frame && (op == OP_FB || (op >= OP_OUT_HSV && op <= OP_OUT_PAL))) return "output in frame program";
+    if (frame && (op == OP_FB || (op >= OP_OUT_HSV && op <= OP_OUT_SRC))) return "output in frame program";
     sp -= a;
     if (sp < 0) return "stack underflow";
-    if (op >= OP_OUT_HSV && op <= OP_OUT_PAL) return sp == 0 ? nullptr : "values left on stack";
+    if (op >= OP_OUT_HSV && op <= OP_OUT_SRC) return sp == 0 ? nullptr : "values left on stack";
     if (op != OP_STORE && op != OP_FB && !frameOnly(op)) sp++;
     if (sp > MAX_STACK) return "stack too deep";
     if (hasImm(op)) {
@@ -241,6 +242,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       case OP_MID:    LS_PUSH(e.mid); break;
       case OP_HIGH:   LS_PUSH(e.high); break;
       case OP_VOL:    LS_PUSH(e.vol); break;
+      case OP_SRC:    LS_PUSH(e.src); break;
       case OP_ADD: b = LS_POP(); a = LS_POP(); LS_PUSH(a + b); break;
       case OP_SUB: b = LS_POP(); a = LS_POP(); LS_PUSH(a - b); break;
       case OP_MUL: b = LS_POP(); a = LS_POP(); LS_PUSH(a * b); break;
@@ -305,6 +307,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       } break;
       case OP_OUT_HSV: c = LS_POP(); b = LS_POP(); a = LS_POP(); return { R_HSV, a, b, c };
       case OP_OUT_RGB: c = LS_POP(); b = LS_POP(); a = LS_POP(); return { R_RGB, clamp01f(a), clamp01f(b), clamp01f(c) };
+      case OP_OUT_SRC: return { R_SRC, clamp01f(LS_POP()), 0, 0 }; // the colour of the layer below at this brightness
       case OP_OUT_PAL: b = LS_POP(); a = LS_POP(); return { R_PAL, fractf_(a), clamp01f(b), 0 };
       default: return { R_NONE, 0, 0, 0 };
     }

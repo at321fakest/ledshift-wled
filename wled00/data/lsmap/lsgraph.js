@@ -33,6 +33,7 @@
 		END: 0, CONST: 1,
 		// inputs (push one value)
 		U: 2, V: 3, T: 4, I: 5, PADX: 6, PADY: 7, SPEED: 8, INTENS: 9, BASS: 10, MID: 11, HIGH: 12, VOL: 13,
+		SRC: 14, // brightness of this LED in the layer below (0 without one)
 		// binary (pop b, pop a, push f(a, b))
 		ADD: 20, SUB: 21, MUL: 22, DIV: 23, MIN: 24, MAX: 25, POW: 26, MOD: 27, STEP: 28,
 		// unary
@@ -47,6 +48,7 @@
 		PARAM: 93,
 		// outputs (pop 3, finish)
 		OUT_HSV: 100, OUT_RGB: 101, OUT_PAL: 102,
+		OUT_SRC: 103, // pops a brightness: the colour of the layer below at it
 		// feedback: pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
 		FB: 110,
 		// frame program only (once per frame, before the LEDs); immediate = frame value k; push nothing
@@ -56,8 +58,8 @@
 	};
 	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay'];
 	const ARITY = {};
-	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD, OP.FRAME, OP.PARAM].forEach(o => ARITY[o] = 0);
-	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE, OP.ACCUM].forEach(o => ARITY[o] = 1);
+	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.SRC, OP.CONST, OP.LOAD, OP.FRAME, OP.PARAM].forEach(o => ARITY[o] = 0);
+	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.OUT_SRC, OP.STORE, OP.ACCUM].forEach(o => ARITY[o] = 1);
 	[OP.ADD, OP.SUB, OP.MUL, OP.DIV, OP.MIN, OP.MAX, OP.POW, OP.MOD, OP.STEP, OP.ANGLE].forEach(o => ARITY[o] = 2);
 	[OP.MIX, OP.CLAMP, OP.SMOOTH, OP.NOISE, OP.OUT_HSV, OP.OUT_RGB].forEach(o => ARITY[o] = 3);
 	ARITY[OP.OUT_PAL] = 2;
@@ -229,6 +231,7 @@
 				case OP.MID: push(env.mid || 0); break;
 				case OP.HIGH: push(env.high || 0); break;
 				case OP.VOL: push(env.vol || 0); break;
+				case OP.SRC: push(env.src == null ? env.u : env.src); break; // no layer below in a preview: a ramp stands in
 				case OP.ADD: b = pop(); a = pop(); push(a + b); break;
 				case OP.SUB: b = pop(); a = pop(); push(a - b); break;
 				case OP.MUL: b = pop(); a = pop(); push(a * b); break;
@@ -283,6 +286,11 @@
 				case OP.FB: e = pop(); d = pop(); c = pop(); b = pop(); a = pop(); env.fb = { mode: code[pc++], decay: clamp01(a), ox: b, oy: c, zoom: d, rot: e }; break;
 				case OP.OUT_HSV: c = pop(); b = pop(); a = pop(); return hsv(a, b, c);
 				case OP.OUT_RGB: c = pop(); b = pop(); a = pop(); return [a, b, c].map(x => Math.round(clamp01(x) * 255));
+				case OP.OUT_SRC: {
+					a = clamp01(pop());
+					const q = env.srcColor, m = q ? Math.max(q[0], q[1], q[2]) : 0;
+					return m > 0 ? q.map(x => Math.floor(x * a * 255 / m + 0.5)) : palette(env.i || 0, a);
+				}
 				case OP.OUT_PAL: b = pop(); a = pop(); return palette(fract(a), clamp01(b));
 				default: return [0, 0, 0]; // unknown op: same as the controller, draw black
 			}
@@ -316,6 +324,8 @@
 		'A value you can change while the effect plays (stack sliders and Play pins use these), without saving the graph again.');
 	def('clock', 'Inputs', 'Clock', [['rate', 1]], ['out'], null,
 		'Time that grows by rate per second. Unlike Time × rate, changing the rate speeds it up or slows it from where it is, with no jump.');
+	def('below', 'Inputs', 'Layer below', [], ['bright'], () => [OP.SRC],
+		'Brightness of this LED in the layer under this one (same LEDs), for example a WLED effect.');
 	def('value', 'Inputs', 'Value', [['value', 0.5]], ['out'], () => [], 'A constant.');
 	def('lfo', 'Inputs', 'LFO', [['rate', 0.25], ['phase', 0]], ['out'], () => [OP.ADD], 'Smooth wave 0 to 1 over time. Rate in cycles per second.');
 	// lfo is expanded specially in compile (needs T)
@@ -351,6 +361,7 @@
 		'Blends each LED with the previous frame, read from a moved, zoomed (per frame) and rotated (degrees per frame) spot: trails, tunnels and spirals. Goes right before Pixel out.');
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
+	def('belowcolor', 'Color', 'Colour below', [['v', 1]], ['color'], null, 'Colour of the layer under this one, at brightness v.');
 	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1], ['repeat', 1], ['offset', 0], ['speed', 0]], ['color'], null,
 		'Colour from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient. Unconnected, i is the LED position across, so the whole gradient spans the canvas; repeat fits it that many times (below 1 stretches it), offset shifts it and speed scrolls it (cycles per second).');
 	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
@@ -497,7 +508,7 @@
 			colour (a mask). Colours are not values on the stack, so the number joins the colour node's
 			brightness instead: v for HSV and Palette, each channel for RGB. Two colours cannot be multiplied.
 		*/
-		const COLOR_TYPES = ['hsv', 'rgb', 'palette', 'feedback'];
+		const COLOR_TYPES = ['hsv', 'rgb', 'palette', 'belowcolor', 'feedback'];
 		function givesColour(id, depth = 0) {
 			const n = byId[id];
 			if (!n || depth > 32) return false;
@@ -557,7 +568,7 @@
 				input(n, 'y', 0); input(n, 'scale', 3); code.push(OP.MUL, OP.CONST, k, OP.ADD);
 				code.push(OP.T); input(n, 'speed', 0.2); code.push(OP.MUL);
 				code.push(OP.NOISE, OP.CONST, 0.5, OP.SUB, OP.CONST, 2, OP.MUL, OP.MUL, OP.ADD);
-			} else if (n.type === 'feedback' || n.type === 'hsv' || n.type === 'rgb' || n.type === 'palette' || n.type === 'out') {
+			} else if (n.type === 'feedback' || n.type === 'hsv' || n.type === 'rgb' || n.type === 'palette' || n.type === 'belowcolor' || n.type === 'out') {
 				errors.push(`${t.label} gives a colour: connect it to Pixel out, Feedback or a Multiply that dims it`);
 				code.push(OP.CONST, 0);
 			} else if (n.type === 'value') {
@@ -680,6 +691,7 @@
 		}
 		if (!cn) errors.push(hasFb ? 'Connect a colour to Feedback' : 'Connect a colour to Pixel out');
 		else if (cn.type === 'hsv') { input(cn, 'h', 0); input(cn, 's', 1); input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_HSV); }
+		else if (cn.type === 'belowcolor') { input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_SRC); }
 		else if (cn.type === 'rgb') { ['r', 'g', 'b'].forEach(ch => { input(cn, ch, 1); dimBy(dims); }); code.push(OP.OUT_RGB); }
 		else if (cn.type === 'palette') {
 			// index = i * repeat + offset + time * speed (unconnected i: the LED's x); default steps are left out
@@ -716,10 +728,10 @@
 			if (ARITY[op] === undefined && op !== OP.END) return 'unknown op ' + op;
 			if (op === OP.END) return frame ? (sp === 0 ? null : 'values left on the stack') : null;
 			if (FRAME_ONLY.has(op) && !frame) return 'frame op outside frame program';
-			if (frame && (op === OP.FB || (op >= OP.OUT_HSV && op <= OP.OUT_PAL))) return 'output in frame program';
+			if (frame && (op === OP.FB || (op >= OP.OUT_HSV && op <= OP.OUT_SRC))) return 'output in frame program';
 			sp -= ARITY[op];
 			if (sp < 0) return 'stack underflow at ' + pc;
-			if (op >= OP.OUT_HSV && op <= OP.OUT_PAL) return sp === 0 ? null : 'values left on the stack';
+			if (op >= OP.OUT_HSV && op <= OP.OUT_SRC) return sp === 0 ? null : 'values left on the stack';
 			if (op !== OP.STORE && op !== OP.FB && !FRAME_ONLY.has(op)) sp++;
 			maxSp = Math.max(maxSp, sp);
 			if (maxSp > MAX_STACK) return 'stack too deep';

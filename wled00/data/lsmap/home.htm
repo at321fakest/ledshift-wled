@@ -199,6 +199,14 @@ button.icon svg { width: 22px; height: 22px; }
 .blendrow { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--mut); font-size: 12px; }
 .blendrow select { min-height: 32px; border-radius: 16px; padding: 0 10px; }
 .steps { display: grid; gap: 8px; }
+/* a layer card folds to its head and live strip */
+.layer { gap: 8px; }
+.lhead { flex: 1; min-width: 0; min-height: 48px; padding: 0; border: 0; background: none; text-align: left; }
+.lhead span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lchev { width: 44px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--mut); margin-right: -12px; }
+.lfoot { padding: 0; }
+.shead > i { width: 40px; height: 22px; border-radius: 6px; flex: none; }
+.step .step { background: var(--s1); }
 .step { border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }
 .step.open { border-color: var(--tx); }
 .shead { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; border: 0; background: none; text-align: left; }
@@ -542,6 +550,7 @@ function pickGroup(name) {
 	send(cur, LSUI.selectMsg(c.state.seg, name));
 	const first = c.state.seg.find(g => g.sel);
 	if (first) curSeg = first.id;
+	if (first && name) openLayers[cur] = first.id; // choosing a layer unfolds it
 	updGroups();
 	if (tab === 'tLayers') updLayers();
 }
@@ -679,6 +688,8 @@ function fxOptions(all) {
 function updLayers() {
 	const box = gId('tLayers'), c = ctl[cur];
 	box.innerHTML = '';
+	layerLive.forEach(l => l.stop());
+	layerLive = [];
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const grp = curGroup();
 	const tools = el('div', 'line adOpen');
@@ -690,46 +701,16 @@ function updLayers() {
 	const sl = el('button', 'ghost', '⇥ Strip length');
 	sl.onclick = openStripLen;
 	tools.appendChild(sl);
+	const list = looks(c, grp), open = openLayerId(list);
+	if (list.length > 1 && list.some(g => g.id === open)) {
+		const f = el('button', 'ghost', 'Fold all');
+		f.onclick = () => { openLayers[cur] = -1; updLayers(); };
+		tools.appendChild(f);
+	}
 	box.appendChild(tools);
-	looks(c, grp).forEach(g => {
-		const m = LSUI.maskOf(g, c.state.seg);
-		if (m) { box.appendChild(pairCard(g, m)); return; }
-		const stk = stackOf(g);
-		if (stk) { box.appendChild(stackCard(g, stk)); return; }
-		const card = el('div', 'card' + (g.id === curSeg ? ' sel' : ''));
-		card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
-			<div class="mut">LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}</div></div>
-			<button class="ghost" data-a="col">Color</button>
-			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
-			${modeSwitch(false)}
-			<div class="pick"><span>Effect</span><button class="fxbtn" data-a="fx"><span class="name">${esc(fxKeyName(liveKey(g)))}</span><span>Change ›</span></button></div>
-			<div class="pick"><span>Palette</span><button class="palbtn" data-a="pal"><span class="line"><span class="name grow">${esc(palNames[g.pal] || 'Palette ' + g.pal)}</span><span class="chg">Change ›</span></span><i style="background:${palCssFor(g.pal, g) || 'var(--s2)'}"></i></button></div>
-			<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
-			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
-			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
-			<div class="line"><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
-		const toPair = card.querySelector('[data-mode="2"]');
-		if (toPair) toPair.onclick = () => addMask(g);
-		const toStack = card.querySelector('[data-mode="3"]');
-		if (toStack) toStack.onclick = () => makeStack(g, null);
-		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
-		card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
-		card.querySelector('[data-a=fx]').onclick = () => openFx(g, { mode: 'one' });
-		card.querySelector('[data-a=pal]').onclick = () => openPalPick(g);
-		card.querySelectorAll('[data-k]').forEach(inp => {
-			const k = inp.dataset.k;
-			// speed is the segment tempo (tm, 128 = normal): the effect speeds up from where it is instead of jumping; 0 (off) is never sent
-			if (inp.type === 'checkbox') inp.checked = !!g[k]; else inp.value = k === 'tm' ? g.tm || 128 : g[k];
-			const ev = inp.type === 'range' ? 'input' : 'change';
-			inp.addEventListener(ev, () => {
-				const v = inp.type === 'checkbox' ? inp.checked : +inp.value;
-				g[k] = v;
-				send(cur, { seg: { id: g.id, [k]: v } });
-			});
-		});
-		card.querySelector('[data-a=col]').onclick = () => openColors(g);
-		card.onpointerdown = () => { curSeg = g.id; box.querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
-		box.appendChild(card);
+	list.forEach(g => {
+		const L = layerOf(g);
+		box.appendChild(L.old ? pairCard(g, L.m) : layerCard(L, g.id === open));
 	});
 	const links = el('div', 'chips');
 	[['Perform', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['WLED', '/']].forEach(([n, u]) => {
@@ -815,9 +796,6 @@ async function addMask(g, fxm) {
 	await segChange(segs);
 	return id;
 }
-function removeMask(m) {
-	if (confirm('Remove the mask? The colour layer stays.')) segChange([{ id: m.id, stop: 0 }]);
-}
 
 // ---------- split ----------
 /*
@@ -859,7 +837,7 @@ function splitLayer(g, m, cut, rows, name) {
 		const pm = splitPiece(m, cut, rows);
 		segs.push(Object.assign({ id: m.id, n: m.n || segName(g) }, end), Object.assign(pm, { id: id + 1, n: name })); // above its colour piece
 	}
-	segChange(segs);
+	segChange(segs).then(ownSlots).catch(() => {});
 	toast(`Split ${segName(g)}: ${name} is the new piece`);
 	return true;
 }
@@ -1279,34 +1257,128 @@ function openSplit(g, m) {
 	setup();
 	sh.hidden = false;
 }
-// ---------- stacks ----------
+// ---------- layers as steps ----------
 /*
-	A layer in Stack mode plays a node graph built from a short list of steps (lsstack.js), kept in
-	a graph slot of its controller: /lsg<slot>.json is the program, /lsg<slot>.src.json the graph
-	with the stack in it. Sliders are live controls of the program ({"ls":{"gp":[slot, k, value]}}):
-	they change the lights at once and the files are written a moment after the last move.
-	Dropdowns, adding, removing and moving steps rebuild the program.
+	Every layer is a list of steps (lsstack.js), shown as rows that fold. What plays it:
+	  only an Effect          one segment with that effect
+	  steps without an Effect one segment with a node graph built from them
+	  Effect + steps          the effect's segment, and over it a second one (LSUI.STEPS) whose graph
+	                          reads the effect's picture; the effect's own brightness is then 1
+	The graph is in a slot of the controller: /lsg<slot>.json is the program, /lsg<slot>.src.json the
+	graph with the steps in it. Sliders are live controls of the program ({"ls":{"gp":[slot, k,
+	value]}}): they change the lights at once and the files are written a moment after the last
+	move. Dropdowns, adding, removing and moving steps rebuild the program.
 */
-const stacks = {};      // "host:slot" -> {st, controls, name}; null = the slot holds no stack; missing = not read yet
-const stackOpen = {};   // segment id -> its open step
+const STEPS_NAME = / stack$/; // names of slots made here, left out of the lists of node effects
+const stacks = {};      // "host:slot" -> {st, controls, name}; null = no steps there; 'wait' = being read; missing = not read yet
+const openLayers = {};  // host -> id of the unfolded layer, -1 none; missing = only layer unfolded
+const openSteps = new Map(); // layer key or Group step -> its unfolded step
+let layerLive = [];     // live strips of the layer cards
 const stackTimers = {}; // "host:slot" -> pending save
 const STACK_SAVE_MS = 1500, STACK_SLIDER_STEPS = 1000;
-function stackSlot(g) { const gf = graphFx(); return window.LSStack && gf >= 0 && g.fx === gf ? g.c3 | 0 : 0; }
-// the stack layer g plays, or null; reads it from the controller the first time
-function stackOf(g) {
-	const slot = stackSlot(g);
-	if (!slot) return null;
+const stepKey = g => cur + ':' + g.id;
+function openLayerId(list) { return cur in openLayers ? openLayers[cur] : list.length === 1 ? list[0].id : -1; }
+function stackSlot(g) { const gf = graphFx(); return g && gf >= 0 && g.fx === gf ? g.c3 | 0 : 0; }
+// the steps in a slot of the current controller: a record, 'wait' while they are read, or null
+function stackRec(slot) {
 	const host = cur, key = host + ':' + slot;
 	if (!(key in stacks)) {
-		stacks[key] = null;
+		stacks[key] = 'wait';
+		const redraw = () => { if (cur === host && tab === 'tLayers') updLayers(); };
 		fetchJson(host, `/lsg${slot}.src.json`, { cache: 'no-store' }).then(src => {
 			const st = LSStack.clean(src && src.stack);
-			if (!st) return;
-			stacks[key] = { st, controls: LSStack.build(st).controls, name: src.name || 'Stack' };
-			if (cur === host) updLayers();
-		}).catch(() => {});
+			stacks[key] = st && { st, controls: LSStack.build(st).controls, name: src.name || 'Layer' };
+			redraw();
+		}).catch(e => {
+			if (/^HTTP 4/.test(e.message)) { stacks[key] = null; redraw(); } else setTimeout(() => { delete stacks[key]; redraw(); }, 3000);
+		});
 	}
 	return stacks[key];
+}
+// what layer g is made of: {g, m, slot, rec, steps}; m = its steps segment (or old mask: old), wait = steps still loading
+function layerOf(g) {
+	const m = LSUI.maskOf(g, ctl[cur].state.seg), only = [LSStack.newStep('effect')];
+	if (m && !LSUI.isSteps(m)) return { g, m, old: true, slot: 0, rec: null, steps: only };
+	const slot = stackSlot(m || g), rec = slot ? stackRec(slot) : null;
+	if (rec === 'wait') return { g, m, slot, rec: null, steps: [], wait: true };
+	if (!rec) return { g, m, slot: 0, rec: null, steps: only };
+	return { g, m, slot, rec, steps: m ? rec.st.steps : rec.st.steps.filter(x => x.t !== 'effect') };
+}
+// slots a layer or a saved look plays; the saved layout follows the layers by itself
+function slotUsed(slot) {
+	const plays = x => !!x && stackSlot(x) === slot;
+	return ctl[cur].state.seg.some(plays) || Object.values(presets).some(p => p && p.n !== LSUI.LAYOUT_PS && [].concat(p.seg || []).some(plays));
+}
+async function newSlot() {
+	let other = {};
+	if (hosts[0] !== cur) try { other = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {}
+	for (let i = GRAPH_SLOTS; i >= 1; i--) if (!(i in graphSlots) && !(i in other)) return i; // from the top: the node editor fills slots from 1
+	for (let i = GRAPH_SLOTS; i >= 1; i--) if (STEPS_NAME.test(graphSlots[i] || '') && !slotUsed(i)) return i; // one left behind by an earlier layer
+	return 0;
+}
+/*
+	Makes layer id play steps: writes the program, then changes the segments to fit. One change at
+	a time, in the order they were made. When it cannot, the steps are read back from the controller.
+*/
+let stepsQueue = Promise.resolve();
+function setSteps(id, steps) {
+	const host = cur;
+	stepsQueue = stepsQueue.then(() => host === cur ? doSetSteps(id, steps) : null).catch(() => toast('Could not change the layer', true));
+	return stepsQueue;
+}
+async function doSetSteps(id, steps) {
+	const host = cur, c = ctl[host], g = c.state.seg.find(x => x.id === id);
+	if (!g) return;
+	const L = layerOf(g), m = L.m, gf = graphFx();
+	if (L.wait) return;
+	steps = LSStack.order(steps);
+	// had: g plays an effect now, not the steps themselves
+	const fx = steps.some(x => x.t === 'effect'), had = !L.rec || !!m, over = steps.length > (fx ? 1 : 0);
+	const low = { id, n: segName(g) }, segs = [low];
+	if (!over) { // the effect alone
+		if (m) { if (!L.old) low.bri = m.bri; segs.push({ id: m.id, stop: 0 }); }
+		await segChange(segs);
+		return;
+	}
+	const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32, top = Math.max(...c.state.seg.map(x => x.id)) + 1;
+	if (fx && !m && top >= max) { toast('No free segments on this controller', true); return; }
+	const slot = L.slot || await newSlot(), key = host + ':' + slot;
+	if (!slot) { toast('All ' + GRAPH_SLOTS + ' graph slots are in use', true); return; }
+	const rec = L.rec || { st: { v: LSStack.VERSION, steps: [] }, name: segName(g) + ' stack', controls: [] };
+	rec.st.steps = steps;
+	clearTimeout(stackTimers[key]);
+	if (!(await saveStack(host, slot, rec, true))) { if (L.slot) delete stacks[key]; updLayers(); return; }
+	stacks[key] = rec;
+	if (!L.slot) { graphSlots[slot] = rec.name; await saveGraphIndex(host); }
+	if (fx && m && !L.old) {
+		if (!L.slot) segs.push({ id: m.id, fx: gf, c3: slot }); // its program was gone
+	} else if (fx) {
+		const t = Object.assign({ id: m ? m.id : top, start: g.start, stop: g.stop, n: low.n, on: g.on, bri: g.bri, sel: !!g.sel, grp: g.grp, spc: g.spc, of: g.of, rev: g.rev, mi: g.mi, pal: g.pal, fx: gf, c3: slot }, LSUI.STEPS);
+		if (g.stopY > 1) Object.assign(t, { startY: g.startY, stopY: g.stopY });
+		low.bri = 1;
+		if (!had) Object.assign(low, { fx: Math.max(1, fxIndex('Chase')), fxdef: true, pal: g.pal }); // it played the steps until now
+		segs.push(t);
+	} else {
+		if (m) { if (!L.old) low.bri = m.bri; segs.push({ id: m.id, stop: 0 }); }
+		if (had) Object.assign(low, { fx: gf, c3: slot });
+	}
+	if (segs.length > 1 || low.fx != null) await segChange(segs); else updLayers();
+}
+// after a split both pieces play the same slot: the new ones get their own copy
+async function ownSlots() {
+	const seen = new Set(), segs = [];
+	for (const x of ctl[cur].state.seg) {
+		const slot = stackSlot(x);
+		if (!slot || !STEPS_NAME.test(graphSlots[slot] || '')) continue;
+		if (!seen.has(slot)) { seen.add(slot); continue; }
+		const src = await fetchJson(cur, `/lsg${slot}.src.json`, { cache: 'no-store' }), st = LSStack.clean(src.stack), to = await newSlot();
+		if (!st || !to) return;
+		const rec = { st, name: segName(x) + ' stack', controls: [] };
+		if (!(await saveStack(cur, to, rec, true))) return;
+		stacks[cur + ':' + to] = rec; graphSlots[to] = rec.name;
+		segs.push({ id: x.id, c3: to });
+	}
+	if (segs.length) { await saveGraphIndex(cur); await segChange(segs); }
 }
 async function uploadText(host, name, text) {
 	const fd = new FormData();
@@ -1314,17 +1386,17 @@ async function uploadText(host, name, text) {
 	const r = await fetch(url(host, '/upload'), { method: 'POST', body: fd });
 	if (!r.ok) throw new Error('HTTP ' + r.status);
 }
-// builds the stack's program and writes it and its source; reload: the controller reads it again now
+// builds the program of a layer's steps and writes it and its source; reload: the controller reads it again now
 async function saveStack(host, slot, rec, reload) {
 	const b = LSStack.build(rec.st, rec.name), c = LSGraph.compile(b.graph);
-	if (c.errors.length) { toast('Stack: ' + c.errors[0], true); return false; }
+	if (c.errors.length) { toast('Too much for one layer: ' + c.errors[0], true); return false; }
 	rec.controls = b.controls;
 	try {
 		await uploadText(host, `lsg${slot}.json`, LSGraph.programJson(b.graph, c.code, c.pal, c.frame, c.params));
 		if (reload) await postJson(host, '/json/state', { ls: { reload: true } });
 		await uploadText(host, `lsg${slot}.src.json`, JSON.stringify(Object.assign(b.graph, { stack: rec.st })));
 		return true;
-	} catch (e) { toast('Could not save the stack', true); return false; }
+	} catch (e) { toast('Could not save the layer', true); return false; }
 }
 async function saveGraphIndex(host) {
 	let index = {};
@@ -1333,66 +1405,108 @@ async function saveGraphIndex(host) {
 	try { await uploadText(host, 'lsgindex.json', JSON.stringify(index)); } catch (e) {}
 }
 // a slider moved: the running program's control now, the files a moment later
-function stackLive(g, rec, s, key, v) {
-	const slot = stackSlot(g), host = cur, tk = host + ':' + slot;
-	rec.st.steps[s].p[key] = v;
-	const k = rec.controls.findIndex(x => x.s === s && x.key === key);
+function stackLive(L, step, key, v) {
+	const { slot, rec } = L, host = cur, tk = host + ':' + slot;
+	step.p[key] = v;
+	const k = rec.controls.findIndex(x => x.step === step && x.key === key);
 	if (k >= 0) send(host, { ls: { gp: [slot, k, v] } });
 	clearTimeout(stackTimers[tk]);
 	stackTimers[tk] = setTimeout(() => saveStack(host, slot, rec, false), STACK_SAVE_MS);
 }
-// the steps changed: rebuild and play the new program
-async function restack(g, rec) {
-	const slot = stackSlot(g);
-	clearTimeout(stackTimers[cur + ':' + slot]);
-	rec.st.steps = LSStack.order(rec.st.steps);
-	const p = saveStack(cur, slot, rec, true);
-	updLayers();
-	await p;
+/*
+	Saved groups: Groups kept for other layers, in /lsblocks.json as {blocks: [{n, step}]}. Written
+	to every controller that is online; read from the current one.
+*/
+const blocks = {}; // host -> list, missing = not read yet
+async function loadBlocks() {
+	const h = cur;
+	if (!blocks[h]) {
+		let b = [];
+		try { b = (await fetchJson(h, '/lsblocks.json', { cache: 'no-store' })).blocks || []; } catch (e) { if (!/^HTTP 4/.test(e.message)) throw e; } // never replace a list that could not be read
+		blocks[h] = b.map(x => LSStack.clean({ steps: [x.step] })).filter(x => x && x.steps.length).map(x => x.steps[0]);
+	}
+	return blocks[h];
 }
-// turns layer g (with its brightness half m, if any) into a stack in a free graph slot
-async function makeStack(g, m) {
-	const host = cur;
-	let other = {};
-	if (hosts[0] !== host) try { other = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {}
-	let slot = 0; // from the top: the node editor fills slots from 1
-	for (let i = GRAPH_SLOTS; i >= 1 && !slot; i--) if (!(i in graphSlots) && !(i in other)) slot = i;
-	if (!slot) { toast('All ' + GRAPH_SLOTS + ' graph slots are in use', true); return; }
-	const rec = { st: LSStack.newStack(), name: segName(g) + ' stack', controls: [] };
-	if (!(await saveStack(host, slot, rec, true))) return;
-	stacks[host + ':' + slot] = rec;
-	graphSlots[slot] = rec.name;
-	await saveGraphIndex(host);
-	stackOpen[g.id] = 0;
-	const segs = [{ id: g.id, fx: graphFx(), c3: slot }];
-	if (m) segs.push({ id: m.id, stop: 0 });
-	await segChange(segs);
+async function saveBlocks(list) {
+	const failed = [];
+	for (const h of hosts) {
+		if (h !== cur && !ctl[h].ok) continue;
+		try { await uploadText(h, 'lsblocks.json', JSON.stringify({ blocks: list.map(x => ({ n: x.n, step: x })) })); blocks[h] = list; } catch (e) { failed.push(hostName(h)); }
+	}
+	return failed;
 }
-// back to a plain layer; the slot is free again unless another piece still plays it
-async function leaveStack(g) {
-	const slot = stackSlot(g), c = ctl[cur], ramp = fxIndex('LEDshift Ramp');
-	if (!c.state.seg.some(x => x.id !== g.id && stackSlot(x) === slot)) { delete graphSlots[slot]; delete stacks[cur + ':' + slot]; saveGraphIndex(cur); }
-	await segChange([{ id: g.id, fx: ramp >= 0 ? ramp : 0, fxdef: true }]);
+const copyStep = x => LSStack.clean({ steps: [x] }).steps[0];
+async function keepGroup(step) {
+	try {
+		const list = (await loadBlocks()).filter(x => x.n !== step.n).concat(copyStep(step)), failed = await saveBlocks(list);
+		toast(failed.length ? 'Not saved on ' + failed.join(', ') : step.n + ' saved: find it under Add step', failed.length > 0);
+	} catch (e) { toast('Could not save the group', true); }
 }
-function openAddStep(g, rec) {
-	const sh = gId('saveSheet'), card = sh.querySelector('.card');
-	card.innerHTML = '<h2>Add step</h2><div id="asList" style="display:grid;gap:8px"></div><button data-a="close">Close</button>';
-	const list = card.querySelector('#asList');
+function openAddStep(L) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), old = !((ctl[cur].info || {}).ls || {}).below;
+	card.innerHTML = '<h2>Add step</h2><div id="asSaved" style="display:grid;gap:8px"></div><div id="asList" style="display:grid;gap:8px"></div><button data-a="close">Close</button>';
+	const add = step => {
+		sh.hidden = true;
+		openSteps.set(stepKey(L.g), step);
+		const p = setSteps(L.g.id, L.steps.concat(step));
+		if (step.t === 'effect') p.then(() => { const g = ctl[cur].state.seg.find(x => x.id === L.g.id); if (g) openFx(g, { mode: 'one' }); }); // pick which effect
+	};
 	Object.keys(LSStack.TYPES).forEach(t => {
 		const d = LSStack.TYPES[t];
-		if (!LSStack.canAdd(rec.st, t)) return;
+		if (t === 'group' || !LSStack.canAdd(L, t) || (old && t === 'effect')) return;
 		const b = el('button', 'fxbtn', `<span>${esc(d.label)}<span class="mut" style="display:block;font-size:12px">${esc(d.help)}</span></span><span>Add ›</span>`);
-		b.onclick = () => {
-			const step = LSStack.newStep(t);
-			rec.st.steps.push(step);
-			rec.st.steps = LSStack.order(rec.st.steps);
-			stackOpen[g.id] = rec.st.steps.indexOf(step);
-			sh.hidden = true;
-			restack(g, rec);
-		};
-		list.appendChild(b);
+		b.onclick = () => add(LSStack.newStep(t));
+		card.querySelector('#asList').appendChild(b);
 	});
+	const saved = card.querySelector('#asSaved'), draw = list => {
+		saved.innerHTML = list.length ? '<div class="mut">Your groups</div>' : '';
+		list.forEach(x => {
+			const row = el('div', 'line'), b = el('button', 'fxbtn', `<span>${esc(x.n)}<span class="mut" style="display:block;font-size:12px">${esc(LSStack.summary(x))}</span></span><span>Add ›</span>`), del = el('button', 'ghost', 'Delete');
+			b.style.flex = 1;
+			b.onclick = () => add(copyStep(x));
+			del.onclick = async () => {
+				if (!confirm(`Delete ${x.n}? Layers that use it keep their copy.`)) return;
+				const rest = list.filter(y => y !== x);
+				await saveBlocks(rest);
+				draw(rest);
+			};
+			row.append(b, del);
+			saved.appendChild(row);
+		});
+	};
+	loadBlocks().then(draw).catch(() => {});
 	card.querySelector('[data-a=close]').onclick = () => sh.hidden = true;
+	sh.hidden = false;
+}
+// combines neighbouring steps of a layer into one Group
+function openCombine(L) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), vals = L.steps.filter(LSStack.isVal), on = new Set(vals);
+	card.innerHTML = `<h2>Combine steps</h2><div class="mut">They become one step that folds, blends and moves as a whole. Pick steps next to each other. Effect, Colour and Trail stay outside.</div>
+		<div id="cbList" style="display:grid;gap:4px"></div>
+		<input id="cbName" maxlength="32" autocomplete="off" aria-label="Name">
+		<label class="line"><span class="grow">Save it for other layers too</span><span class="sw"><input type="checkbox" id="cbKeep"><span></span></span></label>
+		<div class="line"><button data-a="cancel" style="flex:1">Cancel</button><button class="pri" data-a="ok" style="flex:1">Combine</button></div>`;
+	const ok = card.querySelector('[data-a=ok]'), name = gId('cbName');
+	const upd = () => {
+		const at = vals.map((x, i) => on.has(x) ? i : -1).filter(i => i >= 0);
+		ok.disabled = at.length < 2 || at[at.length - 1] - at[0] !== at.length - 1;
+		name.placeholder = vals.filter(x => on.has(x)).map(LSStack.label).join(' + ').slice(0, 32) || 'Name';
+	};
+	vals.forEach(x => {
+		const r = el('label', 'line', `<span class="grow">${esc(LSStack.label(x))} <span class="mut">${esc(LSStack.summary(x))}</span></span><span class="sw"><input type="checkbox" checked><span></span></span>`);
+		r.querySelector('input').onchange = e => { if (e.target.checked) on.add(x); else on.delete(x); upd(); };
+		gId('cbList').appendChild(r);
+	});
+	upd();
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	ok.onclick = () => {
+		const keep = gId('cbKeep').checked, grp = LSStack.combine(L.steps, vals.filter(x => on.has(x)), name.value.trim() || name.placeholder);
+		if (!grp) return;
+		sh.hidden = true;
+		openSteps.set(stepKey(L.g), grp);
+		setSteps(L.g.id, L.steps);
+		if (keep) keepGroup(grp);
+	};
 	sh.hidden = false;
 }
 // draws a ramp's curve over the grey it makes: position left to right, brightness upwards
@@ -1415,8 +1529,9 @@ function drawCurve(cv, curve, join) {
 	into the program, so the lights follow when the finger lifts: one save at a time, the latest
 	curve wins.
 */
-function openRampEdit(g, rec, step) {
-	const sh = gId('saveSheet'), card = sh.querySelector('.card'), before = { curve: step.curve.map(q => q.slice()), join: step.s.join }, host = cur, slot = stackSlot(g);
+function openRampEdit(L, step) {
+	const { g, rec, slot } = L;
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), before = { curve: step.curve.map(q => q.slice()), join: step.s.join }, host = cur;
 	let pts = step.curve.map(q => q.slice()), sel = 0, drag = false, x0 = null, busy = false, dirty = false;
 	card.innerHTML = `<h2>Ramp · ${esc(segName(g))}</h2>
 		<div class="chips" id="reShapes"></div>
@@ -1485,86 +1600,155 @@ function openRampEdit(g, rec, step) {
 	sh.hidden = false;
 	draw();
 }
-function stackCard(g, rec) {
-	const card = el('div', 'card' + (g.id === curSeg ? ' sel' : '')), st = rec.st, T = LSStack.TYPES;
-	card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
-			<div class="mut">LEDs ${g.start}–${g.stop - 1}</div></div>
-			<label class="sw"><input type="checkbox" data-k="on"><span></span></label></div>
-		${modeSwitch(3)}
-		<div class="steps"></div>
-		<button class="addstep" data-a="add">+ Add step</button>
-		<div class="pick"><span>Gradient</span><button class="palbtn" data-a="pal"><span class="line"><span class="name grow">${esc(palNames[g.pal] || 'Palette ' + g.pal)}</span><span class="chg">Change ›</span></span><i style="background:${palCssFor(g.pal, g) || 'var(--s2)'}"></i></button></div>
-		<div class="slider"><span>Opacity</span><input type="range" min="0" max="255" data-k="bri"></div>
-		<div class="line"><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
-	const box = card.querySelector('.steps');
-	const isVal = x => T[x.t].kind === 'src' || T[x.t].kind === 'mod';
-	st.steps.forEach((step, i) => {
-		const d = T[step.t], open = stackOpen[g.id] === i, row = el('div', 'step' + (open ? ' open' : ''));
-		const head = el('button', 'shead', `<b>${esc(d.label)}</b><span class="mut">${esc(LSStack.summary(step))}</span><span>${open ? '▴' : '▾'}</span>`);
-		head.onclick = () => { stackOpen[g.id] = open ? -1 : i; updLayers(); };
-		row.appendChild(head);
-		if (open) {
-			const body = el('div', 'sbody');
-			d.c.forEach(([key, label, lo, hi]) => {
-				const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
-				inp.value = Math.round((step.p[key] - lo) / (hi - lo) * STACK_SLIDER_STEPS);
-				inp.addEventListener('input', () => {
-					stackLive(g, rec, i, key, lo + (hi - lo) * inp.value / STACK_SLIDER_STEPS);
-					head.querySelector('.mut').textContent = LSStack.summary(step);
-				});
-				body.appendChild(s);
-			});
-			const sels = Object.keys(d.sel).map(k => [k, d.sel[k][0], d.sel[k][1]]);
-			if (d.kind === 'src' && st.steps.slice(0, i).some(isVal)) sels.push(['blend', 'Blend with above', LSStack.BLENDS]);
-			sels.forEach(([key, label, opts]) => {
-				const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === step.s[key] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
-				p.querySelector('select').onchange = e => { step.s[key] = +e.target.value; restack(g, rec); };
-				body.appendChild(p);
-			});
-			if (step.curve) {
-				const cb = el('button', 'curvebtn', '<canvas></canvas><span>Edit ramp ›</span>');
-				cb.onclick = () => openRampEdit(g, rec, step);
-				body.appendChild(cb);
-				requestAnimationFrame(() => drawCurve(cb.firstChild, step.curve, step.s.join));
-			}
-			const btns = el('div', 'pairbtns');
-			const move = dir => { // among the value steps: Colour and Trail keep their place at the end
-				const j = i + dir;
-				if (!isVal(step) || j < 0 || j >= st.steps.length || !isVal(st.steps[j])) return;
-				st.steps[i] = st.steps[j]; st.steps[j] = step;
-				stackOpen[g.id] = j;
-				restack(g, rec);
-			};
-			if (isVal(step)) {
-				const up = el('button', '', '↑ Earlier'), dn = el('button', '', '↓ Later');
-				up.disabled = i === 0;
-				dn.disabled = i + 1 >= st.steps.length || !isVal(st.steps[i + 1]);
-				up.onclick = () => move(-1); dn.onclick = () => move(1);
-				btns.append(up, dn);
-			}
-			const rm = el('button', 'ghost', 'Remove');
-			rm.onclick = () => { st.steps.splice(i, 1); stackOpen[g.id] = -1; restack(g, rec); };
-			btns.appendChild(rm);
-			body.appendChild(btns);
-			row.appendChild(body);
-		}
-		box.appendChild(row);
+const NOISE_CSS = 'linear-gradient(90deg,#111,#bbb 16%,#333 30%,#eee 48%,#222 62%,#999 80%,#111)';
+// small picture of what a step does
+function stepSwatch(step, g) {
+	const grey = v => { const q = Math.round(255 * v); return `rgb(${q},${q},${q})`; };
+	if (step.curve) return 'linear-gradient(90deg,' + Array.from({ length: 13 }, (_, i) => grey(LSStack.curveAt(step.curve, step.s.join, i / 12))).join(',') + ')';
+	if (step.t === 'noise') return NOISE_CSS;
+	if (step.t === 'solid') return grey(step.p.value);
+	if (step.t === 'sound') return 'linear-gradient(90deg,#fff 62%,#222 62%)';
+	if (step.t === 'level') return step.s.invert ? 'linear-gradient(90deg,#fff 20%,#000 80%)' : 'linear-gradient(90deg,#000 20%,#fff 80%)';
+	if (step.t === 'trail') return 'linear-gradient(90deg,#000,#fff 90%,#000 90%)';
+	if (step.t === 'group') return stepSwatch(step.steps[0], g);
+	return palCssFor(g.pal, g) || 'var(--s1)';
+}
+// the effect's own controls, from its description (/json/fxdata): the sliders and switches it names
+function effectBody(g) {
+	const body = el('div', 'sbody'), own = /^LEDshift (Ramp|Noise|Solid)$/.test(fxNames[g.fx]), graph = stackSlot(g) > 0;
+	const parts = String(fxMeta[g.fx] || '').split(';'), names = parts[0].split(',').map(x => x.trim());
+	const pick = el('div', 'pick', `<span>Effect</span><button class="fxbtn"><span class="name">${esc(fxKeyName(liveKey(g)))}</span><span>Change ›</span></button>`);
+	pick.querySelector('button').onclick = () => openFx(g, { mode: 'one' });
+	body.appendChild(pick);
+	// Speed is the segment tempo (tm, 128 = normal, never 0): the effect goes on from where it is
+	// instead of jumping. LEDshift's own effects do that with their own speed.
+	const rows = own || g.fx === 0 ? [] : [['tm', 'Speed', 255]];
+	['sx', 'ix', 'c1', 'c2', 'c3'].forEach((k, i) => {
+		let name = names[i];
+		if (name === '!') name = ['Speed', 'Intensity', 'Custom 1', 'Custom 2', 'Custom 3'][i];
+		if (!name || (k === 'sx' && !own && /speed/i.test(name)) || (graph && k === 'c3')) return;
+		rows.push([k, name, k === 'c3' ? 31 : 255]);
 	});
-	card.querySelectorAll('[data-k]').forEach(inp => {
-		const k = inp.dataset.k;
-		if (inp.type === 'checkbox') inp.checked = !!g[k]; else inp.value = g[k];
-		inp.addEventListener(inp.type === 'range' ? 'input' : 'change', () => {
-			const v = inp.type === 'checkbox' ? inp.checked : +inp.value;
-			g[k] = v;
-			send(cur, { seg: { id: g.id, [k]: v } });
+	rows.forEach(([k, name, max]) => {
+		const r = el('div', 'slider', `<span>${esc(name)}</span><input type="range" min="${k === 'tm' ? 1 : 0}" max="${max}">`), inp = r.querySelector('input');
+		inp.value = k === 'tm' ? g.tm || 128 : g[k];
+		inp.oninput = () => { g[k] = +inp.value; send(cur, { seg: { id: g.id, [k]: g[k] } }); };
+		body.appendChild(r);
+	});
+	['o1', 'o2', 'o3'].forEach((k, i) => {
+		const name = names[5 + i];
+		if (!name) return;
+		const r = el('label', 'line', `<span class="grow mut">${esc(name === '!' ? 'Option ' + (i + 1) : name)}</span><span class="sw"><input type="checkbox"${g[k] ? ' checked' : ''}><span></span></span>`);
+		r.querySelector('input').onchange = e => { g[k] = e.target.checked; send(cur, { seg: { id: g.id, [k]: g[k] } }); };
+		body.appendChild(r);
+	});
+	if (g.fx === 0 || (parts[1] && !graph)) {
+		const b = el('button', '', 'Plain colours…');
+		b.onclick = () => openColors(g);
+		body.appendChild(b);
+	}
+	return body;
+}
+// one step as a row that unfolds; list = the steps it is in (the layer's or a group's), key = their owner in openSteps
+function stepRow(L, list, step, key) {
+	const g = L.g, d = LSStack.TYPES[step.t], i = list.indexOf(step), now = openSteps.get(key);
+	const open = now === step || (step.t === 'effect' && !!now && now.t === 'effect'), isVal = LSStack.isVal;
+	const blends = step.s.blend != null && list.slice(0, i).some(x => isVal(x) || x.t === 'effect');
+	const sum = () => (step.t === 'effect' ? fxKeyName(liveKey(g)) : LSStack.summary(step)) + (blends ? ' · ' + LSStack.BLENDS[step.s.blend] : '');
+	const row = el('div', 'step' + (open ? ' open' : ''));
+	const head = el('button', 'shead', `<i style="background:${stepSwatch(step, g)}"></i><b>${esc(LSStack.label(step))}</b><span class="mut">${esc(sum())}</span><span>${open ? '▴' : '▾'}</span>`);
+	head.setAttribute('aria-expanded', open);
+	head.onclick = () => { if (open) openSteps.delete(key); else openSteps.set(key, step); updLayers(); };
+	row.appendChild(head);
+	if (!open) return row;
+	const body = step.t === 'effect' ? effectBody(g) : el('div', 'sbody'), changed = () => setSteps(g.id, L.steps);
+	d.c.forEach(([k, label, lo, hi]) => {
+		const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
+		inp.value = Math.round((step.p[k] - lo) / (hi - lo) * STACK_SLIDER_STEPS);
+		inp.addEventListener('input', () => {
+			stackLive(L, step, k, lo + (hi - lo) * inp.value / STACK_SLIDER_STEPS);
+			head.querySelector('.mut').textContent = sum();
 		});
+		body.appendChild(s);
 	});
-	card.querySelector('[data-a=add]').onclick = () => openAddStep(g, rec);
-	card.querySelector('[data-a=pal]').onclick = () => openPalPick(g);
-	card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
-	card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
-	card.querySelector('[data-mode="1"]').onclick = () => leaveStack(g);
-	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
+	if (step.t === 'group') {
+		const box = el('div', 'steps');
+		step.steps.forEach(x => box.appendChild(stepRow(L, step.steps, x, step)));
+		body.appendChild(box);
+	}
+	const sels = Object.keys(d.sel).map(k => [k, d.sel[k][0], d.sel[k][1]]);
+	if (blends) sels.push(['blend', 'Blend with above', LSStack.BLENDS]);
+	sels.forEach(([k, label, opts]) => {
+		const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === step.s[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
+		p.querySelector('select').onchange = e => { step.s[k] = +e.target.value; changed(); };
+		body.appendChild(p);
+	});
+	if (step.curve) {
+		const cb = el('button', 'curvebtn', '<canvas></canvas><span>Edit ramp ›</span>');
+		cb.onclick = () => openRampEdit(L, step);
+		body.appendChild(cb);
+		requestAnimationFrame(() => drawCurve(cb.firstChild, step.curve, step.s.join));
+	}
+	const btns = el('div', 'pairbtns'), btn = (n, fn, off) => { const b = el('button', '', n); b.disabled = !!off; b.onclick = fn; btns.appendChild(b); };
+	if (isVal(step)) {
+		const swap = j => { list[i] = list[j]; list[j] = step; changed(); };
+		btn('↑ Earlier', () => swap(i - 1), i === 0 || !isVal(list[i - 1]));
+		btn('↓ Later', () => swap(i + 1), i + 1 >= list.length || !isVal(list[i + 1]));
+	}
+	if (step.t === 'group') {
+		btn('Save for other layers', () => keepGroup(step));
+		btn('Ungroup', () => { LSStack.ungroup(list, step); openSteps.delete(key); changed(); });
+	}
+	btn('Remove', () => {
+		openSteps.delete(key);
+		if (list !== L.steps) { list.splice(i, 1); changed(); return; }
+		const left = list.filter(x => x !== step);
+		if (step.t === 'effect' && !left.some(x => x.t === 'colour')) left.push(LSStack.newStep('colour')); // the effect gave the colours
+		setSteps(g.id, left);
+	}, list.length < 2);
+	body.appendChild(btns);
+	row.appendChild(body);
+	return row;
+}
+// a layer: folded it is its name, steps and live LEDs; unfolded its steps and what goes for all of them
+function layerCard(L, open) {
+	const g = L.g, top = L.m || g, card = el('div', 'card layer' + (open ? ' sel' : ''));
+	const line = L.wait ? 'Loading…' : open ? `LEDs ${g.start}–${g.stop - 1}${g.startY != null && g.stopY > 1 ? ` · rows ${g.startY}–${g.stopY - 1}` : ''}`
+		: L.steps.map(x => x.t === 'effect' ? fxKeyName(liveKey(g)) : LSStack.label(x)).join(' · ');
+	card.innerHTML = `<div class="line"><button class="lhead" aria-expanded="${open}"><span class="name">${esc(segName(g))}</span><span class="mut">${esc(line)}</span></button>
+		<label class="sw" title="On or off"><input type="checkbox"${g.on ? ' checked' : ''}><span></span></label><button class="lchev" aria-label="${open ? 'Fold' : 'Unfold'}">${open ? '▴' : '▾'}</button></div>`;
+	card.querySelector('.lhead').onclick = card.querySelector('.lchev').onclick = () => { openLayers[cur] = open ? -1 : g.id; if (!open) curSeg = g.id; updLayers(); };
+	card.querySelector('.sw input').onchange = e => { g.on = top.on = e.target.checked; send(cur, { seg: LSUI.spread([{ id: g.id, on: g.on }], ctl[cur].state.seg) }); };
+	if (!(g.stopY > 1)) { // a part of a matrix has no place on a strip
+		const cv = el('canvas', 'live');
+		card.appendChild(cv);
+		layerLive.push(LSLive.attach(cv, cur, { mode: 'strip', style: 'dot', len: ledCount(ctl[cur]), from: g.start, to: g.stop, stripH: 18 }));
+	}
+	if (!open || L.wait) return card;
+	const box = el('div', 'steps');
+	L.steps.forEach(x => box.appendChild(stepRow(L, L.steps, x, stepKey(g))));
+	card.appendChild(box);
+	if (graphFx() >= 0) {
+		const acts = el('div', 'pairbtns'), add = el('button', 'addstep', '+ Add step');
+		add.onclick = () => openAddStep(L);
+		acts.appendChild(add);
+		if (L.steps.filter(LSStack.isVal).length > 1) {
+			const cb = el('button', '', 'Combine…');
+			cb.onclick = () => openCombine(L);
+			acts.appendChild(cb);
+		}
+		card.appendChild(acts);
+	}
+	const foot = el('div', 'sbody lfoot', `<div class="pick"><span>Gradient</span><button class="palbtn"><span class="line"><span class="name grow">${esc(palNames[top.pal] || 'Palette ' + top.pal)}</span><span class="chg">Change ›</span></span><i style="background:${palCssFor(top.pal, g) || 'var(--s2)'}"></i></button></div>
+		<div class="slider"><span>Opacity</span><input type="range" min="1" max="255"></div>
+		<div class="pairbtns"><button data-a="ren">Rename</button><button data-a="split">Split…</button></div>`);
+	foot.querySelector('.palbtn').onclick = () => openPalPick(g);
+	const op = foot.querySelector('input');
+	op.value = top.bri;
+	op.oninput = () => { top.bri = +op.value; send(cur, { seg: { id: top.id, bri: top.bri } }); };
+	foot.querySelector('[data-a=ren]').onclick = () => openRename(g, L.m);
+	foot.querySelector('[data-a=split]').onclick = () => openSplit(g, L.m);
+	card.appendChild(foot);
 	return card;
 }
 // Types of a layer's halves: LEDshift effects that draw the gradient (grey, black to white, on a
@@ -1602,7 +1786,7 @@ function pairCard(g, m) {
 	card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
 			<div class="mut">LEDs ${g.start}–${g.stop - 1}</div></div>
 			<label class="sw"><input type="checkbox" data-s="g" data-k="on"><span></span></label></div>
-		${modeSwitch(true)}
+		<div class="mut">An older kind of layer, with one brightness and one colour effect.</div>${graphFx() >= 0 ? '<button data-a="steps">Change to steps</button>' : ''}
 		<div class="lyr"><div class="head"><b>Brightness</b><button data-a="mfx">${esc(fxKeyName(liveKey(m)))} ▾</button></div>
 			${layerControls(m, 'm', [['tm', ms], ['ix', mi]])}
 			<div class="slider"><span>Amount</span><input type="range" min="0" max="255" data-s="m" data-k="bri"></div></div>
@@ -1637,9 +1821,8 @@ function pairCard(g, m) {
 		send(cur, { seg: { id: seg.id, [k]: seg[k] } });
 		b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
 	});
-	card.querySelector('[data-mode="1"]').onclick = () => segChange([{ id: m.id, stop: 0 }]);
-	const toStack = card.querySelector('[data-mode="3"]');
-	if (toStack) toStack.onclick = () => makeStack(g, m);
+	const toSteps = card.querySelector('[data-a=steps]');
+	if (toSteps) toSteps.onclick = () => { openLayers[cur] = g.id; setSteps(g.id, LSStack.newStack().steps); };
 	card.querySelector('[data-a=smask]').onclick = () => openLayerSave('mask', m);
 	card.querySelector('[data-a=scol]').onclick = () => openLayerSave('colour', g);
 	card.querySelector('[data-a=split]').onclick = () => openSplit(g, m);
@@ -1840,8 +2023,10 @@ function palOrder(all) {
 }
 function setPal(id, pal) {
 	const c = ctl[cur], g = c && c.state && c.state.seg.find(x => x.id === id);
+	const m = g && LSUI.stepsOf(g, c.state.seg);
 	if (g) g.pal = pal;
-	send(cur, { seg: { id, pal } });
+	if (m) m.pal = pal;
+	send(cur, { seg: LSUI.spread([{ id, pal }], c ? c.state.seg : []) });
 	palUsed(palNames[pal]);
 }
 // the gradient list for layer g: last used, your own, WLED's; + makes a new one
@@ -2078,7 +2263,7 @@ function fxKeyName(k) { return k >= GRAPH_KEY ? 'Graph: ' + (graphSlots[k - GRAP
 function liveKey(g) { const gf = graphFx(); return !g ? -1 : gf >= 0 && g.fx === gf ? GRAPH_KEY + (g.c3 | 0) : g.fx; }
 // the segment fields that play key k
 function fxMsg(k) { return k >= GRAPH_KEY ? { fx: graphFx(), c3: k - GRAPH_KEY } : { fx: k, fxdef: true }; }
-function graphOptions() { return graphFx() < 0 ? [] : Object.keys(graphSlots).map(s => ({ n: fxKeyName(GRAPH_KEY + +s), i: GRAPH_KEY + +s })); }
+function graphOptions() { return graphFx() < 0 ? [] : Object.keys(graphSlots).filter(s => !STEPS_NAME.test(graphSlots[s])).map(s => ({ n: fxKeyName(GRAPH_KEY + +s), i: GRAPH_KEY + +s })); }
 function fxGuess(k) {
 	if (k >= GRAPH_KEY) return 'both';
 	if (k === 0) return 'colour';
@@ -2095,14 +2280,6 @@ function fxType(k) { return (LSUI.get().fxType || {})[fxKeyName(k)] || fxGuess(k
 function typeFits(k, mode) { const t = fxType(k); return t === 'both' || t === (mode === 'mask' ? 'mask' : 'colour'); }
 const FX_TYPES = { mask: 'Brightness', colour: 'Colour', both: 'Both' };
 // One effect / Brightness + Colour switch of a layer card
-// mode: false / 1 = One effect, true / 2 = Brightness + Colour (older layers: neither button is lit), 3 = Stack.
-// Brightness + Colour is offered only by firmware that cannot play stacks.
-function modeSwitch(mode) {
-	const m = mode === true ? 2 : mode || 1, on = n => m === n ? ' class="on"' : '', stack = window.LSStack && graphFx() >= 0;
-	return `<div class="modes"><button data-mode="1"${on(1)}>One effect</button>${stack ? `<button data-mode="3"${on(3)}>Stack</button>` : `<button data-mode="2"${on(2)}>Brightness + Colour</button>`}</div>`
-		+ (stack && m === 2 ? '<div class="mut">An older Brightness + Colour layer. Stack does the same with steps.</div>' : '');
-}
-
 // ---------- effect gallery ----------
 // Every effect plays as a small dot strip, from recordings made on a controller (lsfx.js). A tap
 // puts it on the layer at once; the big strip shows the real lights.

@@ -221,7 +221,29 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	const MASK_WHITE = { pal: 4, col: [[255, 255, 255], [0, 0, 0], [255, 255, 255]] };
 	const sameLeds = (a, b) => a.start === b.start && a.stop === b.stop && (a.startY || 0) === (b.startY || 0) && (a.stopY || 1) === (b.stopY || 1);
 	// is segment m the mask of a layer below it
-	function isMask(m, segs) { return !!m && m.bm > 0 && m.stop > m.start && (segs || []).some(g => g.id < m.id && sameLeds(g, m)); }
+	/*
+		A layer whose steps build on a WLED effect is two segments: the effect, and over it the steps
+		(a node graph that reads the effect's picture and covers it). STEPS marks the second one:
+		it counts as part of the layer below, like a mask. Its brightness is the layer's.
+	*/
+	const STEPS = { bm: 0, o3: true, si: 3 };
+	function isSteps(m) { return !!m && !m.bm && !!m.o3 && m.si === 3; }
+	function stepsOf(g, segs) { const m = maskOf(g, segs); return isSteps(m) ? m : null; }
+	// segment changes meant for layers, with those of a layer's steps segment added
+	function spread(list, segs) {
+		const out = [];
+		list.forEach(o => {
+			const g = (segs || []).find(x => x.id === o.id), m = g && stepsOf(g, segs);
+			if (!m) { out.push(o); return; }
+			const low = Object.assign({}, o), top = { id: m.id };
+			['on', 'pal', 'stop', 'sel'].forEach(k => { if (k in o) top[k] = o[k]; });
+			if ('bri' in o) { top.bri = o.bri; delete low.bri; }
+			if (Object.keys(low).length > 1) out.push(low);
+			if (Object.keys(top).length > 1) out.push(top);
+		});
+		return out;
+	}
+	function isMask(m, segs) { return !!m && (m.bm > 0 || isSteps(m)) && m.stop > m.start && (segs || []).some(g => g.id < m.id && sameLeds(g, m)); }
 	// the mask of layer g, or null
 	function maskOf(g, segs) { return g && !isMask(g, segs) ? (segs || []).find(m => m.id > g.id && sameLeds(g, m) && isMask(m, segs)) || null : null; }
 	// the chosen group: '' when every segment (or none) is selected, else the name of the selected ones
@@ -399,6 +421,6 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	}
 
 	apply();
-	root.LSUI = { tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

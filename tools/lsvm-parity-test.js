@@ -62,11 +62,13 @@ function cases() {
 			{ from: ['c', 'color'], to: ['f', 'color'] }, { from: ['f', 'color'], to: ['o', 'color'] }
 		] });
 	});
+	graphs.push({ v: 1, name: 'layer below', nodes: [{ id: 'b', type: 'below', params: {} }, { id: 'c', type: 'hsv', params: { h: 0.3 } }, { id: 'o', type: 'out', params: {} }],
+		links: [{ from: ['b', 'bright'], to: ['c', 'v'] }, { from: ['c', 'color'], to: ['o', 'color'] }] });
 	graphs.forEach(g => {
 		const { code, errors } = G.compile(g);
 		assert.deepStrictEqual(errors, [], g.name);
 		for (let k = 0; k < 40; k++) {
-			const env = { u: rand(), v: rand(), t: rand() * 3600, i: rand(), padX: rand(), padY: rand(), speed: rand(), intensity: rand(), bass: rand(), mid: rand(), high: rand(), vol: rand() };
+			const env = { u: rand(), v: rand(), t: rand() * 3600, i: rand(), padX: rand(), padY: rand(), speed: rand(), intensity: rand(), bass: rand(), mid: rand(), high: rand(), vol: rand(), src: rand() };
 			out.push({ name: g.name, env, code });
 		}
 	});
@@ -82,7 +84,7 @@ describe('VM parity (native)', { skip: !enabled && 'set LSVM_NATIVE=1 to compile
 		const list = cases();
 		const input = list.map(c => {
 			const e = c.env;
-			return [e.u, e.v, e.t, e.i, e.padX, e.padY, e.speed, e.intensity, e.bass, e.mid, e.high, e.vol].join(' ') + ' ' + c.code.length + ' ' + c.code.join(' ');
+			return [e.u, e.v, e.t, e.i, e.padX, e.padY, e.speed, e.intensity, e.bass, e.mid, e.high, e.vol, e.src].join(' ') + ' ' + c.code.length + ' ' + c.code.join(' ');
 		}).join('\n') + '\n';
 		const lines = execSync(`"${exe}"`, { input }).toString().trim().split(/\r?\n/);
 		assert.strictEqual(lines.length, list.length);

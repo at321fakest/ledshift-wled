@@ -306,8 +306,9 @@ function scoped(m) {
 // on a controller with masks it goes to the selected layers below them instead.
 function maskSafe(c, msg) {
 	const segs = c.segs || [];
-	if (!msg.seg || Array.isArray(msg.seg) || msg.seg.id != null || !segs.some(g => LSUI.isMask(g, segs))) return msg;
-	msg.seg = selIds(c).map(id => Object.assign({ id }, msg.seg));
+	if (!msg.seg || !segs.some(g => LSUI.isMask(g, segs))) return msg;
+	if (!Array.isArray(msg.seg) && msg.seg.id == null) msg.seg = selIds(c).map(id => Object.assign({ id }, msg.seg));
+	msg.seg = LSUI.spread([].concat(msg.seg), segs);
 	return msg;
 }
 function flush(c) {
@@ -509,7 +510,7 @@ function tempoMsg(v) { return { seg: { tm: Math.max(1, Math.min(255, Math.round(
 function tempoOf(g) { return g && g.tm ? g.tm : 128; }
 // what a slider, knob or pad axis can drive: value range, message per controller, read-back
 const TARGETS = {
-	bri: { n: 'Brightness', lo: 1, hi: 255, msg: v => ({ on: true, bri: v }), read: s => grp && mainSeg(s) ? mainSeg(s).bri : s.bri },
+	bri: { n: 'Brightness', lo: 1, hi: 255, msg: v => ({ on: true, bri: v }), read: s => { const g = grp && mainSeg(s); return g ? (LSUI.stepsOf(g, s.seg) || g).bri : s.bri; } },
 	sx: { n: 'Speed (smooth)', lo: 0, hi: 255, msg: tempoMsg, read: (s, g) => g && tempoOf(g) },
 	ix: segT('Intensity', 'ix'),
 	fxsx: segT('Effect speed setting', 'sx'),

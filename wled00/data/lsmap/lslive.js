@@ -113,12 +113,12 @@
 			}
 		}
 		// a strip shows separate dots: neighbouring LEDs share a dot when they would sit closer than DOT_PX
-		const len = sub.len || 0, pts = [], W = sub.canvas.clientWidth || 360;
-		const per = Math.max(1, Math.ceil(len * DOT_PX / W));
-		for (let i = 0; i < len; i += per) {
+		const len = sub.len || 0, a = Math.min(sub.from, len), b = sub.to ? Math.min(sub.to, len) : len, pts = [], W = sub.canvas.clientWidth || 360;
+		const per = Math.max(1, Math.ceil((b - a) * DOT_PX / W));
+		for (let i = a; i < b; i += per) {
 			const phs = [];
-			for (let j = i; j < Math.min(len, i + per); j++) phs.push(j);
-			pts.push({ x: i / per, y: 0, ph: i, phs, pitch: 1, f: '' });
+			for (let j = i; j < Math.min(b, i + per); j++) phs.push(j);
+			pts.push({ x: (i - a) / per, y: 0, ph: i, phs, pitch: 1, f: '' });
 		}
 		return { pts, len, kind: 'strip', per, w: W };
 	}
@@ -200,10 +200,11 @@
 		Starts a live preview of host on canvas. opts.mode 'auto' uses the map layout when there is
 		one, 'strip' always draws wiring order; opts.len is the LED count when no map is known;
 		opts.maxH caps the height of map layouts, opts.stripH is the height of a strip, opts.style
+		opts.from and opts.to show only those LEDs of a strip (to not included). It
 		forces 'dot', 'line' or 'square' instead of the map editor's choice.
 	*/
 	function attach(canvas, host, opts = {}) {
-		const sub = { canvas, host, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '' };
+		const sub = { canvas, host, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0 };
 		sub.lay = layout(sub);
 		subs.add(sub);
 		openWs(connect(host));

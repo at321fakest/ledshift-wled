@@ -1,8 +1,7 @@
-# Stacks
+# Layers as steps
 
-A stack is a layer's effect as a short list of steps: the middle ground between the fixed layer
-card (One effect, Brightness + Colour) and the node editor. Layers › a layer's mode switch ›
-**Stack**.
+Every layer on the Layers tab is a list of steps, shown as rows that fold: one layer and one step
+are open at a time. In the code a layer's steps are a *stack*.
 
 ## Steps
 
@@ -10,6 +9,8 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 
 | Step | Kind | Sliders (live) | Dropdowns (rebuild) |
 |---|---|---|---|
+| Effect | a WLED effect, one per layer, first | the effect's own settings | |
+| Group | value steps combined into one | those of its steps | |
 | Ramp | value | Repeat, Speed | Ends: Repeat / Mirror |
 | Noise | value | Scale, Speed | Detail |
 | Solid | value | Value | |
@@ -29,6 +30,21 @@ when the finger lifts, not during the drag.
 Overlay darkens where the picture below is dark and brightens where it is bright. In "Blend with
 above" the steps above are the picture; in Trail it is the new frame, with the previous one laid
 over it by Length.
+
+**Group**: Combine… puts neighbouring value steps into one named step. They are worked out on their
+own first and the result blends in as one, so the picture can change when the first of them is not
+the first step of the layer. Groups can hold groups (3 deep). "Save for other layers" keeps a copy
+in `/lsblocks.json` (`{blocks: [{n, step}]}`) on every controller that is online; layers get their
+own copy, so later changes to one do not reach the others.
+
+**Effect**: with other steps, the layer is two segments on the same LEDs. The lower one plays the
+effect with brightness 1. The upper one plays the graph and covers it; it is marked
+`LSUI.STEPS` (`bm` 0, `o3` true, `si` 3) and counts as part of the layer everywhere
+(`LSUI.isMask`); its brightness is the layer's opacity. The graph reads the effect's frame through
+`Segment::drawnPixel()`: `OP_SRC` is the brightness of the LED below, `OP_OUT_SRC` its colour at
+another brightness. Segments are drawn in order, so it is this frame's picture. As nodes these are
+**Layer below** and **Colour below**. Without a Colour step the effect keeps its own colours.
+`/json/info` has `ls.below` on firmware that can do this.
 
 ## How it runs
 
@@ -57,5 +73,5 @@ Limits: 24 controls and 16 frame values (Clocks, Sounds, Triggers) per graph; th
 
 ## Not built yet
 
-Movers (LFO, sound, trigger or pad on any slider), pinning sliders to Play, opening a stack in
-the node editor, copying a stack to another layer.
+Movers (LFO, sound, trigger or pad on any slider), pinning sliders to Play, opening a layer in the
+node editor.
