@@ -19,15 +19,16 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
 
 A second value step joins the value so far by its "Blend with above" dropdown (Multiply, Add, Lighten,
-Replace). Colour uses the layer's own gradient (the segment palette). Without a Colour step the
+Replace, Overlay). Colour uses the layer's own gradient (the segment palette). Without a Colour step the
 stack is grey.
 
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
 steps between them), drawn in the ramp editor. It is built into the program, so the lights follow
 when the finger lifts, not during the drag.
 
-Trail's Multiply is `c * (1 - decay + previous * decay)`: a plain multiply would stay black for
-good once an LED went black.
+Overlay darkens where the picture below is dark and brightens where it is bright. In "Blend with
+above" the steps above are the picture; in Trail it is the new frame, with the previous one laid
+over it by Length.
 
 ## How it runs
 

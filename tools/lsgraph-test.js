@@ -139,8 +139,8 @@ describe('compile', () => {
 		assert.deepStrictEqual(G.fbSource(f, 3, 2, 8, 5).map(v => Math.round(v * 1e6) / 1e6), [3, 2]);
 		assert.strictEqual(G.fbMix(10, 200, f), 100);                  // lighten: max(10, 200·0.5)
 		assert.strictEqual(G.fbMix(200, 100, { ...f, mode: 1 }), 250); // add
-		assert.strictEqual(G.fbMix(200, 255, { ...f, mode: 5 }), 200); // multiply: white leaves the colour
-		assert.strictEqual(G.fbMix(200, 0, { ...f, mode: 5 }), 100);   // black halves it at decay 0.5
+		assert.strictEqual(G.fbMix(200, 100, { ...f, mode: 5, decay: 1 }), 188); // overlay: 255 - 2·55·155/255
+		assert.strictEqual(G.fbMix(50, 100, { ...f, mode: 5, decay: 1 }), 39);   // overlay: 2·50·100/255
 		assert.strictEqual(G.fbMix(100, 200, { ...f, mode: 3 }), 150); // mix toward previous by decay
 		const buf = new Uint8Array([0, 0, 0, 200, 100, 50]);
 		assert.deepStrictEqual(G.sampleFrame(buf, 2, 1, 0.5, 0).map(Math.round), [100, 50, 25]);
@@ -353,6 +353,17 @@ describe('Stack ramp curve', () => {
 				assert.ok(Math.abs(v - want) <= 2, `${JSON.stringify(curve)} join ${join} at ${x}: ${v}, not ${want}`);
 			}
 		}));
+	});
+	it('Overlay blends a step over the one above', () => {
+		const st = { v: 1, steps: ['solid', 'solid'].map(S.newStep) };
+		st.steps[1].s.blend = S.BLENDS.indexOf('Overlay');
+		[[0.8, 0.25, 0.7], [0.2, 0.25, 0.1], [0.5, 0.6, 0.6]].forEach(([a, b, want]) => {
+			st.steps[0].p.value = a; st.steps[1].p.value = b;
+			const c = G.compile(S.build(st).graph);
+			assert.deepStrictEqual(c.errors, []);
+			const v = G.run(c.code, { u: 0, v: 0, t: 0, i: 0, par: c.params })[0];
+			assert.ok(Math.abs(v - want * 255) <= 1, `${a} under ${b}: ${v / 255}`);
+		});
 	});
 	it('two full ramps fit with every other step', () => {
 		const st = { v: 1, steps: ['ramp', 'ramp', 'noise', 'level', 'colour', 'trail'].map(S.newStep) };

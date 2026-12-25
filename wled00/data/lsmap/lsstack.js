@@ -20,7 +20,7 @@
 	'use strict';
 
 	const VERSION = 1;
-	const BLENDS = ['Multiply', 'Add', 'Lighten', 'Replace'];
+	const BLENDS = ['Multiply', 'Add', 'Lighten', 'Replace', 'Overlay'];
 	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
 	const JUST_UNDER_ONE = 0.9999; // the gradient wraps at 1: the far end stays its last colour
 	const NOISE_SPREAD = 1.6;      // noise sits near the middle: spread it over black to white
@@ -40,7 +40,7 @@
 		colour: { kind: 'col', label: 'Colour', help: 'The gradient',
 			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0]], sel: { from: ['Gradient', ['Along the LEDs', 'From brightness']] } },
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
-			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Multiply']] } }
+			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay']] } }
 	};
 	const CURVE_MAX = 8;           // points of a Ramp's curve
 	const CURVES = { Up: [[0, 0], [1, 1]], Down: [[0, 1], [1, 0]], Peak: [[0, 0], [0.5, 1], [1, 0]], Pulse: [[0, 0], [0.35, 0], [0.4, 1], [0.6, 1], [0.65, 0], [1, 0]], Fade: [[0, 0], [0.15, 1], [1, 0]] };
@@ -121,6 +121,12 @@
 		const posId = N('position');
 		const X = [posId, 'x'], Y = [posId, 'y'];
 		let val = null, colour = null;
+		// b over a: dark parts of a multiply, bright parts screen (a decides, so it keeps its shape)
+		const overlay = (a0, b) => {
+			const a = node('clamp', { x: a0, lo: 0, hi: 1 }), inv = x => node('sub', { a: 1, b: x });
+			const dark = node('mul', { a: node('mul', { a, b }), b: 2 }), bright = inv(node('mul', { a: node('mul', { a: inv(a), b: inv(b) }), b: 2 }));
+			return node('mix', { a: dark, b: bright, t: node('step', { edge: 0.5, x: a }) });
+		};
 		// the Ramp's curve: its first value plus, for each stretch, the rise that x has covered
 		const shape = (x, c, join) => {
 			if (!c || (join === 0 && c.length === 2 && String(c) === '0,0,1,1')) return x;
@@ -153,6 +159,7 @@
 				} else if (step.t === 'solid') v = ctl('value');
 				else v = node('sound', { gain: ctl('gain'), decay: ctl('decay') }, { band: s.band });
 				if (!val || s.blend === 3) val = v;
+				else if (s.blend === 4) val = overlay(val, v);
 				else val = node(['mul', 'add', 'max'][s.blend] || 'mul', { a: val, b: v });
 			} else if (kind === 'mod') {
 				// (v − 0.5)·contrast + 0.5 + offset, kept in 0..1
