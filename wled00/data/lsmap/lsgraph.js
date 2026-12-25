@@ -54,7 +54,7 @@
 		SOUND: 121, // pops band, gain, decay
 		ACCUM: 122  // pops rate; frame value k grows by rate per second (Clock)
 	};
-	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference'];
+	const FB_MODES = ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Multiply'];
 	const ARITY = {};
 	[OP.U, OP.V, OP.T, OP.I, OP.PADX, OP.PADY, OP.SPEED, OP.INTENS, OP.BASS, OP.MID, OP.HIGH, OP.VOL, OP.CONST, OP.LOAD, OP.FRAME, OP.PARAM].forEach(o => ARITY[o] = 0);
 	[OP.WAVE, OP.FRACT, OP.ABS, OP.FLOOR, OP.SQRT, OP.CLAMP01, OP.NEG, OP.TRI, OP.SAW, OP.SQUARE, OP.STORE, OP.ACCUM].forEach(o => ARITY[o] = 1);
@@ -110,6 +110,7 @@
 			case 2: o = 255 - (255 - c) * (255 - q) / 255; break;
 			case 3: o = c + (p - c) * f.decay; break;
 			case 4: o = Math.abs(c - q); break;
+			case 5: o = c * (1 - f.decay + q / 255); break; // with the previous frame laid over by decay: 0 leaves the colour, black there never sticks
 			default: o = Math.max(c, q);
 		}
 		return o >= 255 ? 255 : o <= 0 ? 0 : Math.floor(o + 0.5);

@@ -204,6 +204,15 @@ button.icon svg { width: 22px; height: 22px; }
 .shead { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; border: 0; background: none; text-align: left; }
 .shead .mut { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .sbody { display: grid; gap: 8px; padding: 0 12px 12px; }
+.curvebtn { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 60px; padding: 6px 12px 6px 6px; }
+.curvebtn canvas { width: 100%; height: 46px; border-radius: 8px; }
+/* ramp editor: a graph with a round handle per point */
+.rebox { position: relative; height: 190px; margin: 12px 14px; touch-action: none; }
+.rebox canvas { width: 100%; height: 100%; border-radius: 10px; display: block; box-shadow: 0 0 0 1px var(--line); }
+.rebox button { position: absolute; width: 44px; height: 44px; min-height: 0; margin: -22px 0 0 -22px; padding: 0; border: 0; background: none; touch-action: none; }
+.rebox button::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #FFB547; border: 3px solid #fff; box-shadow: 0 0 0 1px #000c; }
+.rebox button.on { z-index: 1; }
+.rebox button.on::after { inset: 8px; }
 .addstep { border-style: dashed; min-height: 44px; }
 .pairbtns { display: flex; gap: 6px; flex-wrap: wrap; }
 .pairbtns button { flex: 1; min-height: 36px; font-size: 12px; }
@@ -1386,6 +1395,96 @@ function openAddStep(g, rec) {
 	card.querySelector('[data-a=close]').onclick = () => sh.hidden = true;
 	sh.hidden = false;
 }
+// draws a ramp's curve over the grey it makes: position left to right, brightness upwards
+function drawCurve(cv, curve, join) {
+	const r = devicePixelRatio || 1, W = Math.round(cv.clientWidth * r), H = Math.round(cv.clientHeight * r);
+	if (!W || !H) return;
+	cv.width = W; cv.height = H;
+	const c = cv.getContext('2d'), at = x => LSStack.curveAt(curve, join, x / (W - 1));
+	for (let x = 0; x < W; x++) { const v = Math.round(at(x) * 255); c.fillStyle = `rgb(${v},${v},${v})`; c.fillRect(x, 0, 1, H); }
+	const pad = 2 * r, y = x => H - pad - at(x) * (H - 2 * pad);
+	// dark line under a bright one: readable on black and on white
+	[[5, 'rgba(0,0,0,.75)'], [2, '#FFB547']].forEach(([w, col]) => {
+		c.beginPath();
+		for (let x = 0; x < W; x++) c.lineTo(x, y(x));
+		c.lineWidth = w * r; c.lineJoin = 'round'; c.strokeStyle = col; c.stroke();
+	});
+}
+/*
+	The ramp editor: points dragged over a graph of brightness along the ramp. The curve is built
+	into the program, so the lights follow when the finger lifts: one save at a time, the latest
+	curve wins.
+*/
+function openRampEdit(g, rec, step) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), before = { curve: step.curve.map(q => q.slice()), join: step.s.join }, host = cur, slot = stackSlot(g);
+	let pts = step.curve.map(q => q.slice()), sel = 0, drag = false, x0 = null, busy = false, dirty = false;
+	card.innerHTML = `<h2>Ramp · ${esc(segName(g))}</h2>
+		<div class="chips" id="reShapes"></div>
+		<div class="rebox" id="reBox"><canvas></canvas></div>
+		<div class="line"><span class="grow mut" id="reInfo"></span><button data-a="rm">Remove point</button></div>
+		<div class="mut">Tap to add a point. Drag sideways to move it along, up for brighter.</div>
+		<div class="modes" id="reJoin"></div>
+		<div class="line"><button data-a="cancel" style="flex:1">Cancel</button><button class="pri" data-a="done" style="flex:1">Done</button></div>`;
+	const box = gId('reBox'), cv = box.firstChild, pct = v => Math.round(v * 100) + '%';
+	const sorted = () => LSStack.cleanCurve(pts);
+	const paint = () => {
+		drawCurve(cv, sorted(), step.s.join);
+		box.querySelectorAll('button').forEach((b, i) => { b.style.left = pct2(pts[i][0]); b.style.top = pct2(1 - pts[i][1]); b.classList.toggle('on', i === sel); });
+		gId('reInfo').textContent = `${pct(pts[sel][0])} along · ${pct(pts[sel][1])} bright`;
+		card.querySelector('[data-a=rm]').disabled = pts.length <= 2;
+	};
+	const pct2 = v => (v * 100).toFixed(2) + '%';
+	const draw = () => {
+		box.querySelectorAll('button').forEach(b => b.remove());
+		pts.forEach((q, i) => { const b = el('button'); b.dataset.i = i; b.setAttribute('aria-label', 'Point ' + (i + 1)); box.appendChild(b); });
+		paint();
+	};
+	const push = async () => {
+		step.curve = sorted();
+		dirty = true;
+		if (busy) return;
+		busy = true;
+		while (dirty) { dirty = false; clearTimeout(stackTimers[host + ':' + slot]); if (!(await saveStack(host, slot, rec, true))) break; }
+		busy = false;
+	};
+	const at = e => { const r = box.getBoundingClientRect(), c = v => Math.max(0, Math.min(1, v)); return [c((e.clientX - r.left) / r.width), c(1 - (e.clientY - r.top) / r.height)]; };
+	box.onpointerdown = e => {
+		const b = e.target.closest('button');
+		if (!b && pts.length >= LSStack.CURVE_MAX) { toast('A ramp holds ' + LSStack.CURVE_MAX + ' points', true); return; }
+		if (b) sel = +b.dataset.i; else { pts.push(at(e)); sel = pts.length - 1; }
+		drag = true; x0 = b ? [e.clientX, e.clientY] : true; // a new point follows at once, an old one after a few pixels
+		box.setPointerCapture(e.pointerId);
+		draw();
+	};
+	box.onpointermove = e => {
+		if (!drag) return;
+		if (x0 !== true && Math.hypot(e.clientX - x0[0], e.clientY - x0[1]) < 4) return;
+		x0 = true;
+		pts[sel] = at(e);
+		paint();
+	};
+	box.onpointerup = box.onpointercancel = () => { if (drag && x0 === true) push(); drag = false; };
+	Object.keys(LSStack.CURVES).forEach(n => {
+		const b = el('button', '', n);
+		b.onclick = () => { pts = LSStack.CURVES[n].map(q => q.slice()); sel = 0; draw(); push(); };
+		gId('reShapes').appendChild(b);
+	});
+	LSStack.JOINS.forEach((n, i) => {
+		const b = el('button', i === step.s.join ? 'on' : '', n);
+		b.onclick = () => { step.s.join = i; gId('reJoin').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); paint(); push(); };
+		gId('reJoin').appendChild(b);
+	});
+	card.querySelector('[data-a=rm]').onclick = () => { if (pts.length > 2) { pts.splice(sel, 1); sel = Math.min(sel, pts.length - 1); draw(); push(); } };
+	card.querySelector('[data-a=done]').onclick = () => { sh.hidden = true; updLayers(); };
+	card.querySelector('[data-a=cancel]').onclick = () => {
+		const same = JSON.stringify([before.curve, before.join]) === JSON.stringify([step.curve, step.s.join]);
+		pts = before.curve; step.s.join = before.join;
+		if (!same) push();
+		sh.hidden = true; updLayers();
+	};
+	sh.hidden = false;
+	draw();
+}
 function stackCard(g, rec) {
 	const card = el('div', 'card' + (g.id === curSeg ? ' sel' : '')), st = rec.st, T = LSStack.TYPES;
 	card.innerHTML = `<div class="line"><div class="grow"><button class="ren" data-a="ren" title="Rename"><span class="name">${esc(segName(g))}</span><span class="pen">✎</span></button>
@@ -1416,12 +1515,18 @@ function stackCard(g, rec) {
 				body.appendChild(s);
 			});
 			const sels = Object.keys(d.sel).map(k => [k, d.sel[k][0], d.sel[k][1]]);
-			if (d.kind === 'src' && st.steps.slice(0, i).some(isVal)) sels.push(['blend', 'Joins by', LSStack.BLENDS]);
+			if (d.kind === 'src' && st.steps.slice(0, i).some(isVal)) sels.push(['blend', 'Blend with above', LSStack.BLENDS]);
 			sels.forEach(([key, label, opts]) => {
 				const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === step.s[key] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
 				p.querySelector('select').onchange = e => { step.s[key] = +e.target.value; restack(g, rec); };
 				body.appendChild(p);
 			});
+			if (step.curve) {
+				const cb = el('button', 'curvebtn', '<canvas></canvas><span>Edit ramp ›</span>');
+				cb.onclick = () => openRampEdit(g, rec, step);
+				body.appendChild(cb);
+				requestAnimationFrame(() => drawCurve(cb.firstChild, step.curve, step.s.join));
+			}
 			const btns = el('div', 'pairbtns');
 			const move = dir => { // among the value steps: Colour and Trail keep their place at the end
 				const j = i + dir;

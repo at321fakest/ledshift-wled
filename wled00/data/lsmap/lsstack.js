@@ -40,8 +40,27 @@
 		colour: { kind: 'col', label: 'Colour', help: 'The gradient',
 			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0]], sel: { from: ['Gradient', ['Along the LEDs', 'From brightness']] } },
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
-			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference']] } }
+			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Multiply']] } }
 	};
+	const CURVE_MAX = 8;           // points of a Ramp's curve
+	const CURVES = { Up: [[0, 0], [1, 1]], Down: [[0, 1], [1, 0]], Peak: [[0, 0], [0.5, 1], [1, 0]], Pulse: [[0, 0], [0.35, 0], [0.4, 1], [0.6, 1], [0.65, 0], [1, 0]], Fade: [[0, 0], [0.15, 1], [1, 0]] };
+	const JOINS = ['Straight', 'Smooth', 'Steps'];
+	// points of a curve sorted and kept in 0..1, or a plain Up ramp when it is not one
+	function cleanCurve(c) {
+		const c01 = v => Math.min(1, Math.max(0, v));
+		const pts = (Array.isArray(c) ? c : []).filter(q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1])).map(q => [c01(+q[0]), c01(+q[1])]).slice(0, CURVE_MAX).sort((a, b) => a[0] - b[0]);
+		return pts.length >= 2 ? pts : CURVES.Up.map(q => q.slice());
+	}
+	// the curve at x, as the program build() makes computes it (for drawing it)
+	function curveAt(c, join, x) {
+		let v = c[0][1];
+		for (let i = 1; i < c.length; i++) {
+			const a = c[i - 1], b = c[i];
+			const t = join === 2 ? (x >= b[0] ? 1 : 0) : Math.min(1, Math.max(0, (x - a[0]) / ((b[0] - a[0]) || 1e-6)));
+			v += (b[1] - a[1]) * (join === 1 ? t * t * (3 - 2 * t) : t);
+		}
+		return v;
+	}
 	const ROUGH = [0, 0.35, 0.55, 0.75]; // noise persistence per Detail option
 
 	function newStep(t) {
@@ -50,7 +69,9 @@
 		Object.keys(d.sel).forEach(k => { s[k] = 0; });
 		if (t === 'noise') s.rough = 1;
 		if (d.kind === 'src') s.blend = 0;
-		return { t, p, s };
+		if (t !== 'ramp') return { t, p, s };
+		s.join = 0; // how the curve runs between its points (JOINS)
+		return { t, p, s, curve: CURVES.Up.map(q => q.slice()) };
 	}
 	function newStack() { return { v: VERSION, steps: [newStep('noise'), newStep('level'), newStep('colour')] }; }
 	// keeps what build() understands of a stored stack; null when it is not one
@@ -60,6 +81,7 @@
 			const n = newStep(x.t);
 			TYPES[x.t].c.forEach(([k, , lo, hi]) => { const v = x.p && x.p[k]; if (typeof v === 'number' && isFinite(v)) n.p[k] = Math.min(hi, Math.max(lo, v)); });
 			Object.keys(n.s).forEach(k => { const v = x.s && x.s[k]; if (Number.isInteger(v) && v >= 0) n.s[k] = v; });
+			if (n.curve) n.curve = cleanCurve(x.curve);
 			return n;
 		});
 		return { v: VERSION, steps: order(steps) };
@@ -99,6 +121,20 @@
 		const posId = N('position');
 		const X = [posId, 'x'], Y = [posId, 'y'];
 		let val = null, colour = null;
+		// the Ramp's curve: its first value plus, for each stretch, the rise that x has covered
+		const shape = (x, c, join) => {
+			if (!c || (join === 0 && c.length === 2 && String(c) === '0,0,1,1')) return x;
+			let sum = null;
+			for (let i = 1; i < c.length; i++) {
+				const p0 = c[i - 1][0], p1 = c[i][0], dv = c[i][1] - c[i - 1][1];
+				if (Math.abs(dv) < 1e-4) continue;
+				const part = join === 2 ? node('mul', { a: node('step', { edge: p1 * JUST_UNDER_ONE, x }), b: dv })
+					: join === 1 ? node('mul', { a: node('smooth', { e0: p0, e1: p1, x }), b: dv })
+					: node('clamp', { x: node('remap', { x, inLo: p0, inHi: p1, outLo: 0, outHi: dv }), lo: Math.min(0, dv), hi: Math.max(0, dv) });
+				sum = node('add', { a: sum || c[0][1], b: part });
+			}
+			return sum || node('value', {}, { value: c[0][1] });
+		};
 
 		st.steps.forEach((step, i) => {
 			stepIdx = i;
@@ -108,6 +144,7 @@
 				if (step.t === 'ramp') {
 					const a = node('sub', { a: node('mul', { a: X, b: ctl('repeat') }), b: clock('speed') });
 					v = s.wrap === 1 ? node('tri', { x: node('mul', { a, b: 0.5 }) }) : node('saw', { x: node('mul', { a, b: JUST_UNDER_ONE }) });
+					v = shape(v, step.curve, s.join);
 				} else if (step.t === 'noise') {
 					const scale = ctl('scale');
 					// the drift is a second noise axis; ÷ scale so Speed means the same at every Scale
@@ -141,6 +178,6 @@
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls };
 	}
 
-	return { VERSION, TYPES, BLENDS, newStep, newStack, clean, order, canAdd, summary, build };
+	return { VERSION, TYPES, BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, clean, order, canAdd, summary, build };
 });
 // AI: end

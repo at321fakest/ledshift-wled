@@ -139,6 +139,8 @@ describe('compile', () => {
 		assert.deepStrictEqual(G.fbSource(f, 3, 2, 8, 5).map(v => Math.round(v * 1e6) / 1e6), [3, 2]);
 		assert.strictEqual(G.fbMix(10, 200, f), 100);                  // lighten: max(10, 200·0.5)
 		assert.strictEqual(G.fbMix(200, 100, { ...f, mode: 1 }), 250); // add
+		assert.strictEqual(G.fbMix(200, 255, { ...f, mode: 5 }), 200); // multiply: white leaves the colour
+		assert.strictEqual(G.fbMix(200, 0, { ...f, mode: 5 }), 100);   // black halves it at decay 0.5
 		assert.strictEqual(G.fbMix(100, 200, { ...f, mode: 3 }), 150); // mix toward previous by decay
 		const buf = new Uint8Array([0, 0, 0, 200, 100, 50]);
 		assert.deepStrictEqual(G.sampleFrame(buf, 2, 1, 0.5, 0).map(Math.round), [100, 50, 25]);
@@ -331,6 +333,33 @@ describe('Control and Clock (live values)', () => {
 		env.par[0] = 3;
 		G.runFrame(c.frame, env, st, 0.02);
 		assert.ok(Math.abs(env.fr[0] - 1.06) < 1e-4, 'carries on from 1: ' + env.fr[0]);
+	});
+});
+
+describe('Stack ramp curve', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	it('the program draws the curve the editor shows', () => {
+		const long = Array.from({ length: S.CURVE_MAX }, (_, i) => [i / (S.CURVE_MAX - 1), i % 2 ? 0.9 : 0.1]);
+		Object.values(S.CURVES).concat([long, [[0.2, 0.3], [0.2, 0.8]], [[0, 0.4], [1, 0.4]]]).forEach(curve => S.JOINS.forEach((_, join) => {
+			const st = { v: 1, steps: [S.newStep('ramp')] };
+			st.steps[0].curve = curve; st.steps[0].s.join = join;
+			const c = G.compile(S.build(S.clean(st)).graph);
+			assert.deepStrictEqual(c.errors, []);
+			assert.strictEqual(G.verify(c.code), null);
+			const env = { v: 0, t: 0, i: 0, par: c.params, fr: new Array(G.MAX_FRAME).fill(0) };
+			for (let x = 0.013; x < 1; x += 0.049) {
+				env.u = x;
+				const v = G.run(c.code, env)[0], want = Math.round(S.curveAt(curve, join, x) * 255);
+				assert.ok(Math.abs(v - want) <= 2, `${JSON.stringify(curve)} join ${join} at ${x}: ${v}, not ${want}`);
+			}
+		}));
+	});
+	it('two full ramps fit with every other step', () => {
+		const st = { v: 1, steps: ['ramp', 'ramp', 'noise', 'level', 'colour', 'trail'].map(S.newStep) };
+		[0, 1].forEach(k => { st.steps[k].curve = Array.from({ length: S.CURVE_MAX }, (_, i) => [i / (S.CURVE_MAX - 1), i % 2]); });
+		const c = G.compile(S.build(st).graph);
+		assert.deepStrictEqual(c.errors, []);
+		assert.strictEqual(G.verify(c.code), null);
 	});
 });
 // AI: end

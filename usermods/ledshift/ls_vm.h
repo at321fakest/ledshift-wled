@@ -42,7 +42,7 @@ enum Op : int {
 };
 
 // Feedback: blend each pixel with the previous frame, sampled at a moved/zoomed/rotated spot.
-enum FbMode : uint8_t { FB_LIGHTEN = 0, FB_ADD = 1, FB_SCREEN = 2, FB_MIX = 3, FB_DIFF = 4, FB_MODES = 5 };
+enum FbMode : uint8_t { FB_LIGHTEN = 0, FB_ADD = 1, FB_SCREEN = 2, FB_MIX = 3, FB_DIFF = 4, FB_MULTIPLY = 5, FB_MODES = 6 };
 struct Feedback { bool on; uint8_t mode; float decay, ox, oy, zoom, rot; };
 
 struct Env {
@@ -341,6 +341,7 @@ static inline uint8_t fbMix(uint8_t c, float p, const Feedback& f) {
     case FB_SCREEN: o = 255.0f - (255.0f - c) * (255.0f - q) * (1.0f / 255.0f); break;
     case FB_MIX:    o = c + (p - c) * f.decay; break;
     case FB_DIFF:   o = fabsf(c - q); break;
+    case FB_MULTIPLY: o = c * (1.0f - f.decay + q * (1.0f / 255.0f)); break; // with the previous frame laid over by decay: 0 leaves the colour, black there never sticks
     default:        o = c > q ? c : q; break; // lighten
   }
   return o >= 255.0f ? 255 : (o <= 0.0f ? 0 : (uint8_t)(o + 0.5f));

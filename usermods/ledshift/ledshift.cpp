@@ -8,7 +8,7 @@
   - Pixel positions come from the "ls" block the LEDshift map editor writes into
     /ledmap.json, so every controller of a map works in the same coordinates.
   - Time is strip.now, which WLED's UDP sync keeps aligned between controllers.
-  - JSON state {"ls":{"reload":true}} drops cached programs and re-reads the map info.
+  - JSON state {"ls":{"reload":true}} re-reads the cached programs and the map info.
   - JSON state {"ls":{"gp":[slot, k, value, k, value, ...]}} sets live controls of the graph in a
     slot (Control nodes, OP_PARAM) in RAM: sliders move the running effect without a file write.
     The program file carries their saved values ("params").
@@ -34,6 +34,7 @@ constexpr size_t PHONE_AUDIO_LEN = 4 + lsvm::BANDS; // "LSA1" + one byte per ban
 
 struct CachedProgram {
   int8_t   slot = -1;   // -1 = empty
+  bool     stale = false; // file changed: loop() reads it again, the old program plays until then
   bool     ok = false;  // false = file missing or invalid (draws nothing)
   bool     feedback = false; // program has an FB op: the effect keeps the previous frame
   uint16_t rx = 0, ry = 0;  // canvas resolution ("rx","ry"); 0 = every LED at its own position
@@ -132,9 +133,9 @@ int readNumbers(char* q, float* out, int max) {
 }
 
 // Parse /lsg<slot>.json ({"v":1,"n":"..","frame":[...],"code":[...]}) into a cache entry.
-void loadProgram(int slot) {
-  CachedProgram &p = cache[nextVictim];
-  nextVictim = (nextVictim + 1) % CACHE_SLOTS;
+// Called from loop() only, never while an effect draws.
+void loadProgram(int slot, CachedProgram &p) {
+  p.stale = false;
   p.slot = -1; // invalid while loading
   p.ok = false;
   p.feedback = false;
@@ -582,8 +583,12 @@ class LEDshiftUsermod : public Usermod {
       if (requestedSlot >= 0) {
         const int slot = requestedSlot;
         requestedSlot = -1;
-        if (!findProgram(slot)) loadProgram(slot);
+        if (!findProgram(slot)) {
+          loadProgram(slot, cache[nextVictim]);
+          nextVictim = (nextVictim + 1) % CACHE_SLOTS;
+        }
       }
+      for (CachedProgram &p : cache) if (p.stale && p.slot >= 0) { loadProgram(p.slot, p); break; } // one file per loop
       if (clockLeader && sendNotifications && millis() - lastBeat > beatSec * 1000UL) {
         lastBeat = millis();
         notify(CALL_MODE_DIRECT_CHANGE);
@@ -631,7 +636,7 @@ class LEDshiftUsermod : public Usermod {
       }
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;
-      for (CachedProgram &p : cache) { p.slot = -1; p.ok = false; }
+      for (CachedProgram &p : cache) p.stale = true; // replaced in loop(), so the lights do not blink
       reloadMap = true;
     }
 

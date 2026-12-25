@@ -18,9 +18,16 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Colour | value → colour, one per stack | Repeat, Offset, Speed | Gradient along the LEDs / from brightness |
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
 
-A second value step joins the value so far by its "Joins by" dropdown (Multiply, Add, Lighten,
+A second value step joins the value so far by its "Blend with above" dropdown (Multiply, Add, Lighten,
 Replace). Colour uses the layer's own gradient (the segment palette). Without a Colour step the
 stack is grey.
+
+A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
+steps between them), drawn in the ramp editor. It is built into the program, so the lights follow
+when the finger lifts, not during the drag.
+
+Trail's Multiply is `c * (1 - decay + previous * decay)`: a plain multiply would stay black for
+good once an LED went black.
 
 ## How it runs
 
@@ -40,6 +47,9 @@ Two graph features carry the live part (also usable as nodes, see [nodes.md](nod
 - **Clock** (`OP_ACCUM`, frame program): time that grows by its rate each second. Every Speed
   slider drives one, so changing speed never jumps the pattern. Clocks run per controller: they
   are not kept in step by the UDP clock sync.
+
+A changed program replaces the old one in the main loop (`{"ls":{"reload":true}}`), which keeps
+playing until then.
 
 Limits: 24 controls and 16 frame values (Clocks, Sounds, Triggers) per graph; the controller keeps
 8 programs in RAM.
