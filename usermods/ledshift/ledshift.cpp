@@ -354,6 +354,83 @@ static void mode_lsgraph(void) {
   }
 }
 
+/*
+  Colour effects for the Colour half of a layer: Ramp (the gradient along the LEDs, repeated or
+  mirrored), Noise (the gradient through Perlin noise) and Solid (the whole layer one colour that
+  travels through the gradient). Their motion is a phase that grows by speed × frame time, so moving
+  the Speed slider changes the rate from where the pattern is instead of jumping to a new place.
+*/
+namespace {
+
+struct ColourPhase { uint32_t lastMs; float phase; };
+
+// advances the effect's phase by rate (cycles per second at full speed) × curve(speed); 0 on failure
+float colourPhase(float rate) {
+  if (!SEGMENT.allocateData(sizeof(ColourPhase))) return 0.0f;
+  ColourPhase* p = reinterpret_cast<ColourPhase*>(SEGENV.data);
+  if (SEGENV.call == 0) { p->lastMs = strip.now; p->phase = 0.0f; }
+  const float dt = min((strip.now - p->lastMs) * 0.001f, 1.0f), s = SEGMENT.speed / 255.0f;
+  p->lastMs = strip.now;
+  p->phase += s * s * rate * dt; // squared: fine control at the slow end
+  p->phase -= floorf(p->phase / 256.0f) * 256.0f; // stays small so float keeps its precision
+  return p->phase;
+}
+
+// palette colour at t (0..1); wrap blends the last entry back into the first
+inline uint32_t gradientAt(float t, bool wrap) {
+  return SEGMENT.color_from_palette((uint16_t)constrain((int)(t * 255.0f + 0.5f), 0, 255), false, wrap, 0);
+}
+
+} // namespace
+
+static const char _data_FX_MODE_LSRAMP[] PROGMEM = "LEDshift Ramp@Speed,Repeat,,,,Mirror;;!;1;sx=0,ix=0,o1=0";
+
+// the gradient along the LEDs: Repeat 1–16 times, each copy the same way (Repeat) or every second one reversed (Mirror)
+static void mode_lsramp(void) {
+  const int len = SEGLEN;
+  const float rep = 1.0f + SEGMENT.intensity * (15.0f / 255.0f), phase = colourPhase(2.0f);
+  const float step = len > 1 ? rep / len : 0.0f;
+  const bool mirror = SEGMENT.check1;
+  for (int i = 0; i < len; i++) {
+    const float u = i * step + phase, tile = floorf(u);
+    float t = u - tile;
+    if (mirror && ((int)tile & 1)) t = 1.0f - t;
+    SEGMENT.setPixelColor(i, gradientAt(t, false));
+  }
+}
+
+static const char _data_FX_MODE_LSNOISE[] PROGMEM = "LEDshift Noise@Speed,Scale,Roughness;;!;1;sx=48,ix=96,c1=96";
+
+// the gradient through drifting Perlin noise: Scale = how many blobs, Roughness = finer octaves on top
+static void mode_lsnoise(void) {
+  constexpr int OCTAVES = 4;
+  constexpr float NOISE_LO = 1748.0f, NOISE_HI = 63697.0f; // perlin16 output range
+  constexpr float CONTRAST = 1.8f; // noise sits near the middle: spread it over the gradient
+  const int len = SEGLEN;
+  const float sc = SEGMENT.intensity / 255.0f, cells = 0.5f + sc * sc * 31.5f; // noise cells across the layer
+  const float rough = SEGMENT.custom1 / 255.0f * 0.7f; // amplitude kept per octave
+  const uint32_t z = (uint32_t)(colourPhase(4.0f) * 65536.0f); // time is the second noise axis
+  const float step = len > 1 ? cells * 65536.0f / len : 0.0f;
+  const int octaves = rough < 0.01f ? 1 : OCTAVES;
+  float norm = 0.0f, a = 1.0f;
+  for (int o = 0; o < octaves; o++, a *= rough) norm += a;
+  norm = 1.0f / (norm * (NOISE_HI - NOISE_LO));
+  for (int i = 0; i < len; i++) {
+    float sum = 0.0f, amp = 1.0f, x = i * step;
+    for (int o = 0; o < octaves; o++, amp *= rough, x *= 2.0f)
+      sum += amp * (perlin16((uint32_t)x + o * 0x9E3779u, z + o * 0x7F4A7Cu) - NOISE_LO);
+    SEGMENT.setPixelColor(i, gradientAt(0.5f + (sum * norm - 0.5f) * CONTRAST, false));
+  }
+}
+
+static const char _data_FX_MODE_LSSOLID[] PROGMEM = "LEDshift Solid@Speed,Position;;!;1;sx=32,ix=0";
+
+// one colour for the whole layer, travelling through the gradient; Position offsets where it is
+static void mode_lssolid(void) {
+  const float u = colourPhase(1.0f) + SEGMENT.intensity / 256.0f;
+  SEGMENT.fill(gradientAt(u - floorf(u), true));
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -461,6 +538,9 @@ class LEDshiftUsermod : public Usermod {
   public:
     void setup() override {
       strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
+      strip.addEffect(255, &mode_lsramp, _data_FX_MODE_LSRAMP);
+      strip.addEffect(255, &mode_lsnoise, _data_FX_MODE_LSNOISE);
+      strip.addEffect(255, &mode_lssolid, _data_FX_MODE_LSSOLID);
     }
 
     void connected() override {
