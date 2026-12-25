@@ -349,7 +349,56 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		document.addEventListener('pointercancel', end, true);
 	}
 
+	// ---------- gradient lists ----------
+	/*
+		tidyPals(names): names = palette names by id, custom ones (200, 199, ...) included. Gives
+		same-named built-ins their own name (in place) and returns the ids left out of the lists: the
+		palettes made from a layer's colours (0-5) and near copies. They stay on the controller, so
+		looks that use them still play.
+	*/
+	function tidyPals(names) {
+		const own = n => names.some((x, i) => i > 100 && x === n), cut = new Set([0, 1, 2, 3, 4, 5, 48, 52]); // 48, 52: older C9 sets
+		if (own('Forest')) cut.add(10);
+		if (own('Rainbow')) cut.add(11);
+		if (own('Fire')) cut.add(35);
+		if (own('Electric Blue')) cut.add(36); // Icefire
+		if (names[197] === 'Ocean' && names[184] === 'Arctic') cut.add(197);
+		if (own('Sunset') && names[13]) names[13] = 'Sunset Violet';
+		if (own('Candy') && names[57]) names[57] = 'Candy Dusk';
+		if (names[53]) names[53] = 'C9';
+		if (names[70]) names[70] = 'Candy 2';
+		return cut;
+	}
+	// place of a gradient in colour order: red round the colour wheel to pink, then those without a
+	// main colour. stops = [[pos 0-255, r, g, b], ...]. Hue and chroma in OKLab (bottosson.github.io/posts/oklab)
+	const PAL_MULTI = [31, 71], PAL_N = 32;
+	function palRank(id, stops) {
+		if (!Array.isArray(stops) || !Array.isArray(stops[0])) return 9999;
+		const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+		let sa = 0, sb = 0, tot = 0;
+		const bins = new Array(12).fill(0);
+		for (let i = 0, k = 0; i < PAL_N; i++) {
+			const x = i * 255 / (PAL_N - 1);
+			while (k < stops.length - 1 && stops[k + 1][0] < x) k++;
+			const p = stops[k], q = stops[Math.min(k + 1, stops.length - 1)], t = Math.max(0, Math.min(1, (x - p[0]) / ((q[0] - p[0]) || 1)));
+			const c = [1, 2, 3].map(j => lin(p[j] + (q[j] - p[j]) * t));
+			const l = Math.cbrt(0.4122215 * c[0] + 0.5363325 * c[1] + 0.0514459 * c[2]), m = Math.cbrt(0.2119035 * c[0] + 0.6806995 * c[1] + 0.107397 * c[2]), s = Math.cbrt(0.0883025 * c[0] + 0.2817188 * c[1] + 0.6299787 * c[2]);
+			const a = 1.9779985 * l - 2.4285922 * m + 0.4505937 * s, b = 0.0259040 * l + 0.7827718 * m - 0.8086758 * s, ch = Math.hypot(a, b);
+			sa += a; sb += b;
+			if (ch > 0.04) { bins[Math.floor((Math.atan2(b, a) / (2 * Math.PI) + 1) % 1 * 12) % 12] += ch; tot += ch; }
+		}
+		const hue = (Math.atan2(sb, sa) * 180 / Math.PI + 360 - 12) % 360; // 12 deg: where pink ends and red starts
+		const multi = PAL_MULTI.includes(id) || Math.hypot(sa, sb) < 0.6 * tot || bins.filter(v => v > 0.06 * tot).length > 5;
+		return (multi ? 1000 : 0) + hue;
+	}
+	// ids in list order: your own (custom) gradients, then WLED's, both by colour
+	function sortPals(ids, stops) {
+		const r = {};
+		ids.forEach(i => { r[i] = (i > 100 ? 0 : 10000) + palRank(i, stops[i]); });
+		return ids.slice().sort((a, b) => r[a] - r[b] || a - b);
+	}
+
 	apply();
-	root.LSUI = { LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

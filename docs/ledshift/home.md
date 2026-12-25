@@ -8,7 +8,6 @@ Open `http://<controller>/ls` on a phone. WLED's own UI stays at `/`.
 |---|---|---|
 | Lights | one card per controller: on/off, brightness, layer count; the header switch turns all on or off | `/json/si`, `POST /json/state` |
 | Layers | the selected controller's segments: on, effect (from the effect gallery), palette, opacity, speed (as tempo `tm`, see perform.md), intensity | `seg[]` in `/json/state` |
-| Colors | the three colour slots of a layer (picker, white channel, swatches) and the palette, with gradients from `/json/palx` | `seg.col`, `seg.pal` |
 | Schedule | WLED timers: time, sunrise or sunset ± minutes, weekdays, preset | `timers.ins` in `/json/cfg` |
 | Play | opens `/perform` | |
 | ⚙ (header) | settings: controller names, theme, accent, preview style, effect previews | `id.name` in `/json/cfg`, `/lsui.json`, `/lsfx.bin` |
@@ -79,7 +78,7 @@ plain colour layer becomes the Palette effect when a mask is added.
 **Save mask** and **Save colour** save presets (`"lsp":["mask"]` / `["colour"]`) that set only
 the masks or only the layers under masks, so any mask goes with any colours. They list every mask
 (or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
-from Home they play on the chosen group. Partial presets, Colors and Perform leave masks alone.
+from Home they play on the chosen group. Partial presets, layer colours and Perform leave masks alone.
 
 ## Adjust splits
 
@@ -159,7 +158,7 @@ sent. The card only shows in the app. See docs/ledshift/nodes.md, Sound and Trig
 
 Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)
 or palette (as its gradient) with a switch. Hidden ones leave the effect gallery, the palette
-lists, the Colors tab and Perform's next / previous / random effect and next palette buttons and
+lists and Perform's next / previous / random effect and next palette buttons and
 palette knob. They are kept by name in the app settings (`hideFx`, `hidePal` in `lsui.json` on every
 controller). Solid always stays; a layer that uses a hidden one still shows it.
 
@@ -215,7 +214,7 @@ Settings also has:
 - **Font**: system, light, condensed, mono, serif or wide. These are fonts the phone already has,
   so nothing is downloaded.
 
-The start screen follows all four. The Colors tab lists palettes in the gradient style, and effect
+The start screen follows all four. The gradient list has its own fixed layout, and effect
 previews in the gallery are coloured with the gradient or colours that are playing: a palette
 effect maps its recorded hue range onto the palette, a colour effect takes the first colour.
 
@@ -231,3 +230,16 @@ former Lights tab): pick a controller, switch it on or off, set its brightness. 
 switch offers One effect and Stack ([stacks.md](stacks.md)); Brightness + Colour is offered only
 by firmware that cannot play stacks. Layers made as Brightness + Colour keep their card until
 switched.
+
+## Gradients and colours
+
+There is no Colors tab. A layer's **Gradient** (or Palette) button opens the gradient list: Recent
+(the last four picked on this phone), Yours (custom palettes), WLED, the last two in colour order.
+`LSUI.tidyPals()` leaves out the palettes made from a layer's colours (0-5) and near copies, and
+renames built-ins that share a name with a custom one; `LSUI.sortPals()` orders by the main hue.
+Nodes and Perform use the same rules. Left-out palettes stay on the controller, so looks that use
+them still play.
+
+**+** makes a gradient, **Edit** changes one of yours. It is saved as `/palette<j>.json` (id 200 - j)
+with its name in `/lspalnames.json`, on every controller that is online; a controller matches an
+edited gradient by its old name. **Color** on a One effect layer opens the three colour slots.

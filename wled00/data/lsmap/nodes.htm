@@ -601,9 +601,9 @@ async function loadPals() {
 			max = p.m || 0;
 			Object.entries(p.p || {}).forEach(([id, st]) => { if (Array.isArray(st) && Array.isArray(st[0])) palStops[id] = st; });
 		}
-		const rank = i => i > 100 ? 0 : 1; // custom gradients first, then built-ins by name
-		pals = Object.keys(palStops).map(Number).filter(i => i >= 6 && all[i])
-			.sort((a, b) => rank(a) - rank(b) || (rank(a) ? all[a].localeCompare(all[b]) : b - a)).map(id => ({ id, n: all[id] }));
+		const cut = LSUI.tidyPals(all), G0 = G ? G.nodes.map(n => n.params && n.params.pal) : [];
+		// a cut gradient that a node here already uses stays in the list
+		pals = LSUI.sortPals(Object.keys(palStops).map(Number).filter(i => i >= 6 && all[i] && (!cut.has(i) || G0.includes(i))), palStops).map(id => ({ id, n: all[id] }));
 		if (G) { recompile(); renderProps(); }
 	} catch (e) {}
 }

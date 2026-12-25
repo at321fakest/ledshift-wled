@@ -1106,8 +1106,8 @@ async function loadPalettes(h) {
 		const ids = [];
 		for (let j = 0; j < (info.cpalcount || 0); j++) { palNames[200 - j] = custom[j] || 'Custom ' + j; ids.push(200 - j); }
 		names.forEach((n, i) => { if (n && n !== '-' && !n.startsWith('RSVD')) ids.push(i); });
-		const hid = new Set(LSUI.get().hidePal || []);
-		palIds = ids.filter(i => !hid.has(palNames[i]));
+		const hid = new Set(LSUI.get().hidePal || []), cut = LSUI.tidyPals(palNames);
+		palIds = ids.filter(i => !cut.has(i) && !hid.has(palNames[i]));
 		boardSync();
 	} catch (e) {}
 }

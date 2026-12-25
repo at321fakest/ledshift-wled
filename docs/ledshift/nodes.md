@@ -46,7 +46,7 @@ node feeding it.
 
 The **Palette** node's **gradient** setting lists the first controller's gradients (custom ones
 first, with their colour bars). **Segment palette**, the default, uses whatever palette the
-segment plays, so the Colors page and presets change it. A chosen gradient is fixed: it travels
+segment plays, so the gradient list and presets change it. A chosen gradient is fixed: it travels
 with the program as `"pal"` (the WLED palette id) and the controller loads that palette for the
 graph. Custom gradients are numbered per controller (200, 199, ...), so a fixed custom gradient
 shows the same colours on every controller only when they hold the same gradients in the same order.

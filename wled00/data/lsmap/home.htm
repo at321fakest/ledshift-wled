@@ -105,9 +105,7 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 .slots button.on { border-color: var(--tx); }
 .sw8 { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
 .sw8 button { aspect-ratio: 1; min-height: 0; padding: 0; border-radius: 50%; }
-.pals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.pals button { height: 52px; padding: 6px 8px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; font-size: 11px; text-shadow: 0 1px 2px #000; border-width: 2px; overflow: hidden; }
-.pals button.on { border-color: var(--tx); }
+
 /* live preview */
 canvas.live { display: block; width: 100%; height: 30px; background: #07080A; border-radius: 10px; }
 #pin { flex-shrink: 0; padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -137,10 +135,23 @@ button.icon svg { width: 22px; height: 22px; }
 .palbtn { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; padding: 8px 12px; height: auto; }
 .palbtn .chg { color: var(--acc); font-size: 12px; flex-shrink: 0; }
 .palbtn > i { display: block; height: 10px; border-radius: 5px; }
-.plist { display: grid; gap: 6px; }
-.plist button { display: flex; flex-direction: column; align-items: stretch; gap: 6px; height: auto; min-height: 0; padding: 8px 10px; text-align: left; font-size: 13px; }
-.plist button > i { display: block; height: 14px; border-radius: 7px; }
-.plist button.on { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); }
+#picker { display: grid; gap: 12px; }
+#picker[hidden], #whiteRow[hidden] { display: none; }
+/* gradient list: two columns of tiles in groups, under a bar that stays while the list scrolls */
+.gbarTop { position: sticky; top: -16px; z-index: 2; display: grid; gap: 10px; margin: -16px -16px 0; padding: 16px 16px 10px; background: var(--bar); }
+.gbarTop h2 { flex: 1; margin: 0; }
+.gbarTop .gadd { width: 44px; min-height: 44px; padding: 0; font-size: 24px; line-height: 1; }
+.gtiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.gtiles button { display: block; height: 52px; min-height: 0; padding: 0; overflow: hidden; text-align: left; border-radius: 12px; background: var(--s1); }
+.gtiles button > i { display: block; height: 22px; }
+.gtiles button > span { display: block; padding: 0 10px; font-size: 12px; line-height: 27px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gtiles button.on { border-color: var(--tx); box-shadow: inset 0 0 0 1px var(--tx); font-weight: 650; }
+/* gradient editor: the gradient with a handle per colour */
+.gebar { position: relative; height: 56px; margin: 0 14px; border-radius: 12px; touch-action: none; }
+.gebar button { position: absolute; top: -4px; width: 44px; height: 64px; min-height: 0; margin-left: -22px; padding: 0; border: 0; background: none; touch-action: none; }
+.gebar button::after { content: ""; position: absolute; inset: 0 13px; border-radius: 9px; background: var(--c); border: 3px solid #fff; box-shadow: 0 0 0 1px #0009; opacity: .8; }
+.gebar button.on { z-index: 1; }
+.gebar button.on::after { inset: -3px 10px; opacity: 1; }
 .fxbtn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
 .fxbtn span:last-child { color: var(--acc); font-size: 12px; flex-shrink: 0; }
 /* effect gallery */
@@ -265,29 +276,20 @@ button.icon svg { width: 22px; height: 22px; }
 <main>
 	<section class="tab" id="tLights"></section>
 	<section class="tab" id="tLayers"></section>
-	<section class="tab" id="tColors">
-		<div class="card">
-			<div class="line"><div class="grow name" id="colLayer"></div></div>
-			<div class="slots" id="slots"></div>
-			<div id="sv"><canvas id="svCv" width="320" height="200"></canvas><div id="svDot"></div></div>
-			<input type="range" id="hue" min="0" max="359" value="30">
-			<div class="slider"><span>White</span><input type="range" id="white" min="0" max="255" value="0"></div>
-			<div class="sw8" id="swatches"></div>
-		</div>
-		<div class="card">
-			<h2>Palette</h2>
-			<div class="pals" id="pals"></div>
-		</div>
-	</section>
 	<section class="tab" id="tSched"></section>
 	<section class="tab" id="tSet"></section>
 </main>
 <nav>
 	<button data-tab="tLayers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
-	<button data-tab="tColors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/></svg>Colors</button>
 	<button data-tab="tSched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 </nav>
+<div id="picker" hidden>
+	<div id="sv"><canvas id="svCv" width="320" height="200"></canvas><div id="svDot"></div></div>
+	<input type="range" id="hue" min="0" max="359" value="30" aria-label="Hue">
+	<div class="slider" id="whiteRow"><span>White</span><input type="range" id="white" min="0" max="255" value="0"></div>
+	<div class="sw8" id="swatches"></div>
+</div>
 <div id="saveSheet" hidden><div class="card"></div></div>
 <div id="fxSheet" hidden role="dialog" aria-label="Effects">
 	<div class="top">
@@ -319,7 +321,7 @@ const homeHost = onDevice ? location.host : '';
 const SEND_MS = 60;
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8FF', '#5A3CFF', '#FF2D9A'];
-let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
+let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, pickCb = null, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
@@ -420,6 +422,7 @@ async function loadLists(host) {
 		try { names = (await fetchJson(host, '/lspalnames.json')).names || []; } catch (e) {}
 		for (let j = 0; j < cp; j++) palNames[200 - j] = names[j] || 'Custom ' + j;
 	}
+	palCut = LSUI.tidyPals(palNames);
 	graphSlots = {};
 	try { graphSlots = (await fetchJson(host, '/lsgindex.json')).slots || {}; } catch (e) {}
 	palPrev = {};
@@ -532,7 +535,6 @@ function pickGroup(name) {
 	if (first) curSeg = first.id;
 	updGroups();
 	if (tab === 'tLayers') updLayers();
-	if (tab === 'tColors') { const g = curSegObj(); if (g) pickFrom(g); updColors(); }
 }
 function updPresets() {
 	const row = gId('psRow'), c = ctl[cur];
@@ -716,7 +718,7 @@ function updLayers() {
 				send(cur, { seg: { id: g.id, [k]: v } });
 			});
 		});
-		card.querySelector('[data-a=col]').onclick = () => { curSeg = g.id; showTab('tColors'); };
+		card.querySelector('[data-a=col]').onclick = () => openColors(g);
 		card.onpointerdown = () => { curSeg = g.id; box.querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
 		box.appendChild(card);
 	});
@@ -1121,7 +1123,7 @@ function openHideList(kind) {
 		items.filter(o => !q || o.n.toLowerCase().includes(q)).forEach(o => hidden.add(o.n));
 		save(); draw();
 	};
-	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; updSettings(); buildPals(); if (tab === 'tLayers') updLayers(); };
+	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; updSettings(); if (tab === 'tLayers') updLayers(); };
 	sh.hidden = false;
 	draw();
 	if (fx && fxData === null) LSFX.load([...new Set([cur, homeHost])]).then(d => { fxData = d || false; if (!sh.hidden) draw(); });
@@ -1159,7 +1161,7 @@ function openAdjust() {
 		tempShow(rects, pieces.length + 1);
 	};
 	const move = (k, v) => { const [lo, hi] = lim(k); pos[k] = Math.max(lo, Math.min(hi, Math.round(v))); draw(); };
-	let drag = false;
+	let drag = false, x0 = null; // x0: where the finger went down, true once it drags
 	const at = e => { const r = bar.getBoundingClientRect(); return (e.clientX - r.left) / r.width * n; };
 	bar.onpointerdown = e => {
 		const v = at(e), px = bar.getBoundingClientRect().width / n;
@@ -1578,8 +1580,9 @@ function openLayerPick(kind, g, m) {
 		b.onclick = () => { sh.hidden = true; openFx(m); };
 		more.appendChild(b);
 	} else {
-		more.appendChild(el('div', 'mut', 'Gradients'));
-		more.appendChild(palList(g, i => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); }));
+		const b = el('button', 'fxbtn', '<span>All gradients</span><span>Open ›</span>');
+		b.onclick = () => openPalPick(g);
+		more.appendChild(b);
 	}
 	card.querySelector('[data-a=close]').onclick = () => sh.hidden = true;
 	sh.hidden = false;
@@ -1655,29 +1658,39 @@ function drawSv() {
 	dot.style.background = css(hsvToRgb(hsv.h, hsv.s, hsv.v));
 	gId('hue').value = Math.round(hsv.h);
 }
-function updColors() {
-	const g = curSegObj();
-	gId('colLayer').textContent = g ? segName(g) : 'No layer';
-	if (!g) return;
-	const slots = gId('slots');
-	slots.innerHTML = '';
-	['Main', 'Second', 'Third'].forEach((n, i) => {
-		const b = el('button', i === colSlot ? 'on' : '');
-		const c = g.col[i] || [0, 0, 0];
-		b.style.background = css(c);
-		b.title = n;
-		b.onclick = () => { colSlot = i; pickFrom(g); updColors(); };
-		slots.appendChild(b);
-	});
-	const pals = gId('pals');
-	if (!pals.childElementCount) buildPals();
-	pals.querySelectorAll('button').forEach(b => b.classList.toggle('on', +b.dataset.i === g.pal));
+// moves the colour picker into a sheet; cb gets every picked [r, g, b]
+const pickerEl = document.getElementById('picker'); // kept here: closing a sheet takes it out of the page
+function mountPicker(at, rgb, cb, white) {
+	at.appendChild(pickerEl);
+	pickerEl.hidden = false;
+	gId('whiteRow').hidden = white == null;
+	gId('white').value = white || 0;
+	hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+	pickCb = cb;
 	drawSv();
 }
-function pickFrom(g) {
-	const c = g.col[colSlot] || [0, 0, 0];
-	hsv = rgbToHsv(c[0], c[1], c[2]);
-	gId('white').value = c[3] || 0;
+// a layer's own colours, for effects that draw with them instead of a gradient
+function openColors(g0) {
+	curSeg = g0.id;
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	card.innerHTML = `<h2>Color · ${esc(segName(g0))}</h2><div class="mut">For effects that use plain colours. The gradient is separate.</div><div class="slots" id="slots"></div><div id="pkAt"></div><button data-a="close">Done</button>`;
+	const draw = () => {
+		const g = curSegObj(), slots = gId('slots');
+		if (!g) return;
+		slots.innerHTML = '';
+		['Main', 'Second', 'Third'].forEach((n, i) => {
+			const b = el('button', i === colSlot ? 'on' : '');
+			b.style.background = css(g.col[i] || [0, 0, 0]);
+			b.title = n; b.setAttribute('aria-label', n + ' colour');
+			b.onclick = () => { colSlot = i; draw(); };
+			slots.appendChild(b);
+		});
+		const c = g.col[colSlot] || [0, 0, 0];
+		mountPicker(gId('pkAt'), c, setColor, c.length > 3 ? c[3] : null);
+	};
+	draw();
+	card.querySelector('[data-a=close]').onclick = () => { sh.hidden = true; updLayers(); };
+	sh.hidden = false;
 }
 function setColor(rgb) {
 	const g = curSegObj();
@@ -1696,7 +1709,6 @@ function palGradient(i) {
 	if (!Array.isArray(p) || !p.length || !Array.isArray(p[0])) return null;
 	return 'linear-gradient(90deg,' + p.map(s => `rgb(${s[1]},${s[2]},${s[3]}) ${(s[0] / 2.55).toFixed(1)}%`).join(',') + ')';
 }
-// palette IDs in menu order: the first six built-ins, then custom palettes, then the rest by name
 // CSS for palette i as layer g shows it: its gradient, or for the colour palettes (Default, * Color 1,
 // ...) the layer's own colours; null for Random
 function palCssFor(i, g) {
@@ -1712,51 +1724,162 @@ function palCssFor(i, g) {
 	return null;
 }
 // the palette list: every palette drawn as its gradient, pick(i) on a tap
-function palList(g, pick) {
-	const box = el('div', 'plist'), ids = palOrder();
-	if (g && palNames[g.pal] && !ids.includes(g.pal)) ids.unshift(g.pal);
-	ids.forEach(i => {
-		const css = palCssFor(i, g);
-		const b = el('button', g.pal === i ? 'on' : '', `<span>${esc(palNames[i])}</span><i style="background:${css || 'repeating-linear-gradient(90deg,#f33 0 8%,#3f3 0 16%,#33f 0 24%,#ff3 0 32%)'}"></i>`);
-		b.onclick = () => pick(i);
-		box.appendChild(b);
-	});
-	return box;
+let palCut = new Set(); // ids left out of the lists (LSUI.tidyPals)
+const PAL_RECENT_KEY = 'ls-palrecent', PAL_RECENT = 4;
+function palRecent() { try { const r = JSON.parse(localStorage.getItem(PAL_RECENT_KEY)); return Array.isArray(r) ? r : []; } catch (e) { return []; } }
+function palUsed(name) { try { localStorage.setItem(PAL_RECENT_KEY, JSON.stringify([name].concat(palRecent().filter(n => n !== name)).slice(0, PAL_RECENT))); } catch (e) {} }
+// ids for the lists: your own gradients, then WLED's, both by colour; all = with those hidden in Settings
+function palOrder(all) {
+	const hid = new Set(all ? [] : LSUI.get().hidePal || []);
+	return LSUI.sortPals(Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD') && !palCut.has(i) && !hid.has(palNames[i])), palPrev);
 }
+function setPal(id, pal) {
+	const c = ctl[cur], g = c && c.state && c.state.seg.find(x => x.id === id);
+	if (g) g.pal = pal;
+	send(cur, { seg: { id, pal } });
+	palUsed(palNames[pal]);
+}
+// the gradient list for layer g: last used, your own, WLED's; + makes a new one
 function openPalPick(g) {
-	const sh = gId('saveSheet'), card = sh.querySelector('.card');
-	card.innerHTML = `<h2>Palette · ${esc(segName(g))}</h2>`;
-	card.appendChild(palList(g, i => { g.pal = i; send(cur, { seg: { id: g.id, pal: i } }); sh.hidden = true; updLayers(); }));
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), ids = palOrder();
+	const byName = n => ids.find(i => palNames[i] === n), own = g.pal > 100 && !!palGradient(g.pal);
+	// before anything was picked on this phone: what the layers play now
+	let recent = palRecent().map(byName).filter(i => i != null);
+	if (!recent.length) recent = [...new Set(ctl[cur].state.seg.map(x => x.pal))].filter(i => ids.includes(i)).slice(0, PAL_RECENT);
+	const groups = [['Playing now', ids.includes(g.pal) || !palGradient(g.pal) ? [] : [g.pal]], ['Recent', recent], ['Yours', ids.filter(i => i > 100)], ['WLED', ids.filter(i => i <= 100)]].filter(x => x[1].length);
+	card.innerHTML = `<div class="gbarTop"><div class="line"><h2>Gradient · ${esc(segName(g))}</h2>${own ? '<button data-a="edit">Edit</button>' : ''}<button class="gadd" data-a="add" aria-label="New gradient" title="New gradient">+</button></div><div class="chips"></div></div>`;
+	const chips = card.querySelector('.chips');
+	groups.forEach(([n, list]) => {
+		const h = el('div', 'mut', `${n} ${list.length}`), box = el('div', 'gtiles');
+		h.style.scrollMarginTop = '120px';
+		list.forEach(i => {
+			const b = el('button', g.pal === i ? 'on' : '', `<i style="background:${palCssFor(i, g) || 'var(--s2)'}"></i><span>${esc(palNames[i])}</span>`);
+			b.onclick = () => { setPal(g.id, i); sh.hidden = true; updLayers(); };
+			box.appendChild(b);
+		});
+		card.append(h, box);
+		const c = el('button', '', n);
+		c.onclick = () => h.scrollIntoView({ block: 'start' });
+		chips.appendChild(c);
+	});
 	const close = el('button', '', 'Close');
 	close.onclick = () => sh.hidden = true;
 	card.appendChild(close);
+	card.querySelector('[data-a=add]').onclick = () => openGradEdit(g, null);
+	if (own) card.querySelector('[data-a=edit]').onclick = () => openGradEdit(g, g.pal);
 	sh.hidden = false;
-	const on = card.querySelector('.plist .on');
-	if (on) on.scrollIntoView({ block: 'center' });
+	card.scrollTop = 0;
 }
-function palOrder(all) {
-	const hid = new Set(all ? [] : LSUI.get().hidePal || []);
-	const rank = i => i < 6 ? 0 : i > 100 ? 1 : 2;
-	return Object.keys(palNames).map(Number).filter(i => palNames[i] && palNames[i] !== '-' && !palNames[i].startsWith('RSVD') && !hid.has(palNames[i]))
-		.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? palNames[a].localeCompare(palNames[b]) : rank(a) === 1 ? b - a : a - b));
+
+// ---------- gradient editor ----------
+// A custom gradient is /palette<j>.json (id 200 - j) with its name in /lspalnames.json. WLED reads
+// up to 18 stops; the editor keeps 16 so the two ends can always be added.
+const GRAD_MAX = 16, GRAD_NEW = [[0, 20, 0, 60], [128, 255, 45, 110], [255, 255, 200, 90]];
+const hex2 = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+function gradAt(st, x) {
+	const s = st.slice().sort((a, b) => a[0] - b[0]);
+	if (x <= s[0][0]) return s[0].slice(1);
+	for (let i = 1; i < s.length; i++) if (x <= s[i][0]) { const a = s[i - 1], b = s[i], t = (x - a[0]) / ((b[0] - a[0]) || 1); return [1, 2, 3].map(k => Math.round(a[k] + (b[k] - a[k]) * t)); }
+	return s[s.length - 1].slice(1);
 }
-function buildPals() {
-	const pals = gId('pals');
-	pals.innerHTML = '';
-	pals.className = gradRow().className; // drawn in the gradient style picked in Settings
-	const g0 = curSegObj();
-	palOrder().forEach(i => {
-		const n = palNames[i];
-		const b = el('button', 'grd' + (g0 && g0.pal === i ? ' on' : ''), `<i style="background:${palGradient(i) || 'var(--s2)'}"></i><span>${esc(n)}</span>`);
-		b.dataset.i = i;
-		b.title = n;
-		b.onclick = () => {
-			const g = curSegObj(); if (!g) return;
-			g.pal = i; send(cur, { seg: { id: g.id, pal: i } });
-			pals.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-		};
-		pals.appendChild(b);
-	});
+// sorted, one stop per position, reaching both ends
+function gradStops(st) {
+	const at = new Map();
+	st.slice().sort((a, b) => a[0] - b[0]).forEach(q => at.set(Math.round(q[0]), q.slice(1)));
+	const out = [...at].map(([p, c]) => [p].concat(c));
+	if (out[0][0] > 0) out.unshift([0].concat(out[0].slice(1)));
+	if (out[out.length - 1][0] < 255) out.push([255].concat(out[out.length - 1].slice(1)));
+	return out;
+}
+// writes the gradient to controller h: over the one called oldName when it has it, else as a new
+// one; resolves to its id
+async function saveGrad(h, name, stops, oldName) {
+	const n = (await fetchJson(h, '/json/info', { cache: 'no-store' })), count = n.cpalcount || 0;
+	let index = {};
+	if (count) try { index = await fetchJson(h, '/lspalnames.json', { cache: 'no-store' }); } catch (e) { if (e.message !== 'HTTP 404') throw e; } // never replace names that could not be read
+	const names = Array.isArray(index.names) ? index.names.slice(0, count) : [];
+	while (names.length < count) names.push('Custom ' + names.length);
+	let j = oldName ? names.indexOf(oldName) : -1;
+	if (j < 0) j = count;
+	if (j >= (n.cpalmax || 10)) throw new Error('no room for more gradients');
+	names[j] = name;
+	await uploadText(h, `palette${j}.json`, JSON.stringify({ palette: [].concat(...stops.map(q => [q[0], (hex2(q[1]) + hex2(q[2]) + hex2(q[3])).toUpperCase()])) }));
+	await uploadText(h, 'lspalnames.json', JSON.stringify(Object.assign(index, { names })));
+	if (ctl[h].info) ctl[h].info.cpalcount = names.length;
+	return 200 - j;
+}
+// edit: id of one of your gradients to change, or null for a new one
+function openGradEdit(g, edit) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), src = palPrev[g.pal], hasSrc = Array.isArray(src) && Array.isArray(src[0]);
+	const copy = st => { // a gradient with more colours than the editor holds is sampled
+		return st.length <= GRAD_MAX ? st.map(q => q.slice()) : Array.from({ length: GRAD_MAX }, (_, i) => { const p = Math.round(i * 255 / (GRAD_MAX - 1)); return [p].concat(gradAt(st, p)); });
+	};
+	let st = copy(edit != null ? palPrev[edit] : GRAD_NEW), sel = 0;
+	card.innerHTML = `<h2>${edit != null ? 'Edit gradient' : 'New gradient'}</h2>
+		<input id="geName" maxlength="32" placeholder="Name" autocomplete="off" value="${edit != null ? esc(palNames[edit]) : ''}">
+		<div class="gebar" id="geBar"></div>
+		<div class="mut">Tap the bar to add a colour, drag a handle to move it.</div>
+		<div id="pkAt"></div>
+		<div class="pairbtns"><button data-a="rm">Remove colour</button><button data-a="even">Space evenly</button><button data-a="flip">Flip</button></div>
+		${edit == null && hasSrc ? `<button data-a="from">Start from ${esc(palNames[g.pal])}</button>` : ''}
+		<div class="line"><button data-a="back" style="flex:1">Back</button><button class="pri" data-a="save" style="flex:1">Save and use</button></div>`;
+	const bar = gId('geBar');
+	const paint = () => { bar.style.background = 'linear-gradient(90deg,' + gradStops(st).map(q => `${css(q.slice(1))} ${(q[0] / 2.55).toFixed(1)}%`).join(',') + ')'; };
+	const place = (b, q) => { b.style.left = q[0] / 2.55 + '%'; b.style.setProperty('--c', css(q.slice(1))); };
+	const draw = () => {
+		bar.innerHTML = '';
+		st.forEach((q, i) => { const b = el('button', i === sel ? 'on' : ''); b.dataset.i = i; b.setAttribute('aria-label', 'Colour ' + (i + 1)); b.onclick = () => { if (sel !== i) pick(i); }; place(b, q); bar.appendChild(b); });
+		card.querySelector('[data-a=rm]').disabled = st.length <= 2;
+		paint();
+	};
+	const pick = i => {
+		sel = i;
+		draw();
+		mountPicker(gId('pkAt'), st[i].slice(1), rgb => { st[sel] = [st[sel][0]].concat(rgb); place(bar.children[sel], st[sel]); paint(); }, null);
+	};
+	let drag = false;
+	const posOf = e => { const r = bar.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 255); };
+	bar.onpointerdown = e => {
+		const b = e.target.closest('button');
+		if (!b && st.length >= GRAD_MAX) { toast('A gradient holds ' + GRAD_MAX + ' colours', true); return; }
+		if (!b) { const p = posOf(e); st.push([p].concat(gradAt(st, p))); }
+		pick(b ? +b.dataset.i : st.length - 1);
+		drag = true; x0 = e.clientX;
+		bar.setPointerCapture(e.pointerId);
+	};
+	bar.onpointermove = e => {
+		if (!drag) return;
+		if (x0 !== true && Math.abs(e.clientX - x0) < 4) return; // a tap only chooses
+		x0 = true;
+		st[sel][0] = posOf(e); place(bar.children[sel], st[sel]); paint();
+	};
+	bar.onpointerup = bar.onpointercancel = () => { drag = false; x0 = null; };
+	card.querySelector('[data-a=rm]').onclick = () => { if (st.length > 2) { st.splice(sel, 1); pick(Math.min(sel, st.length - 1)); } };
+	card.querySelector('[data-a=even]').onclick = () => { const q = st[sel]; st.sort((a, b) => a[0] - b[0]).forEach((s, i) => { s[0] = Math.round(i * 255 / (st.length - 1)); }); pick(st.indexOf(q)); };
+	card.querySelector('[data-a=flip]').onclick = () => { st.forEach(q => { q[0] = 255 - q[0]; }); pick(sel); };
+	const from = card.querySelector('[data-a=from]');
+	if (from) from.onclick = () => { st = copy(src); pick(0); };
+	card.querySelector('[data-a=back]').onclick = () => openPalPick(g);
+	const save = card.querySelector('[data-a=save]');
+	save.onclick = async () => {
+		const name = gId('geName').value.trim(), host = cur;
+		if (!name) { toast('Give it a name', true); gId('geName').focus(); return; }
+		if (palNames.some((n, i) => n === name && i !== edit)) { toast('There is already a gradient called ' + name, true); return; }
+		const stops = gradStops(st), old = edit != null ? palNames[edit] : null, failed = [];
+		save.disabled = true; save.textContent = 'Saving…';
+		let id = null;
+		try { id = await saveGrad(host, name, stops, old); }
+		catch (e) { toast('Could not save: ' + (e.message === 'HTTP 401' ? 'settings are locked in WLED' : e.message), true); save.disabled = false; save.textContent = 'Save and use'; return; }
+		palNames[id] = name; palPrev[id] = stops;
+		if (cur === host) setPal(g.id, id);
+		for (const h of hosts) if (h !== host && ctl[h].ok) try { await saveGrad(h, name, stops, old); } catch (e) { failed.push((ctl[h].info && ctl[h].info.name) || h); }
+		sh.hidden = true;
+		updLayers();
+		toast(failed.length ? 'Saved here, but not on ' + failed.join(', ') : name + ' saved', failed.length > 0);
+	};
+	pick(0);
+	sh.hidden = false;
+	card.scrollTop = 0;
 }
 
 // ---------- schedule ----------
@@ -2200,7 +2323,7 @@ function updSettings() {
 	if (rec) return; // keep the recording progress on screen
 	box.innerHTML = '';
 	// kept on every controller, so the app's start screen finds the newest look whichever it asks
-	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); buildPals(); };
+	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); };
 
 	// controllers: names
 	const cc = el('div', 'card', '<h2>Controllers</h2>');
@@ -2358,7 +2481,6 @@ async function selectHost(h) {
 	cur = h; curSeg = 0;
 	await refresh(h);
 	await loadLists(h);
-	gId('pals').innerHTML = '';
 	updLights();
 	updPin();
 }
@@ -2367,13 +2489,12 @@ function showTab(id) {
 	document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === id));
 	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
-	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule', tSet: 'Settings' }[id];
+	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tSched: 'Schedule', tSet: 'Settings' }[id];
 	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (name || '') + ' ▾'; // the name opens the controller list
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
 	if (id === 'tLights') updLights();
 	updPin();
 	if (id === 'tLayers') updLayers();
-	if (id === 'tColors') { const g = curSegObj(); if (g) pickFrom(g); updColors(); }
 	if (id === 'tSched') loadSched();
 	if (id === 'tSet') updSettings();
 }
@@ -2411,13 +2532,13 @@ function bindUi() {
 		const r = sv.getBoundingClientRect();
 		hsv.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
 		hsv.v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
-		drawSv(); setColor(hsvToRgb(hsv.h, hsv.s, hsv.v));
+		drawSv(); pickCb(hsvToRgb(hsv.h, hsv.s, hsv.v));
 	};
 	sv.addEventListener('pointerdown', e => { sv.setPointerCapture(e.pointerId); sv._down = true; svPick(e); });
 	sv.addEventListener('pointermove', e => { if (sv._down) svPick(e); });
 	sv.addEventListener('pointerup', () => sv._down = false);
-	gId('hue').oninput = e => { hsv.h = +e.target.value; if (hsv.s < .05) hsv.s = 1; if (hsv.v < .05) hsv.v = 1; drawSv(); setColor(hsvToRgb(hsv.h, hsv.s, hsv.v)); };
-	gId('white').oninput = () => setColor(hsvToRgb(hsv.h, hsv.s, hsv.v));
+	gId('hue').oninput = e => { hsv.h = +e.target.value; if (hsv.s < .05) hsv.s = 1; if (hsv.v < .05) hsv.v = 1; drawSv(); pickCb(hsvToRgb(hsv.h, hsv.s, hsv.v)); };
+	gId('white').oninput = () => pickCb(hsvToRgb(hsv.h, hsv.s, hsv.v));
 	const sw = gId('swatches');
 	SWATCHES.forEach(hex => {
 		const b = el('button');
@@ -2425,7 +2546,7 @@ function bindUi() {
 		b.onclick = () => {
 			const rgb = [1, 3, 5].map(i => parseInt(hex.substr(i, 2), 16));
 			hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
-			drawSv(); setColor(rgb);
+			drawSv(); pickCb(rgb);
 		};
 		sw.appendChild(b);
 	});
