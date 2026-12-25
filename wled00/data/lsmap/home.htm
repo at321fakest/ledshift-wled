@@ -26,7 +26,7 @@ select, input:not([type=range]):not([type=checkbox]) { height: 40px; border-radi
 h1 { margin: 0; font-size: 20px; font-weight: 650; }
 h2 { margin: 0 0 8px; font-size: 11px; font-weight: 600; color: var(--mut); text-transform: uppercase; letter-spacing: .8px; }
 header { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 12px 16px 8px; }
-header .sub { color: var(--mut); font-size: 12px; }
+header .sub { color: var(--mut); font-size: 12px; border: 0; background: none; padding: 0; min-height: 24px; text-align: left; }
 header .sp { flex-grow: 1; }
 main { flex-grow: 1; overflow-y: auto; padding: 4px 16px 24px; }
 nav { flex-shrink: 0; display: flex; border-top: 1px solid var(--s2); background: var(--bar); padding-bottom: env(safe-area-inset-bottom); }
@@ -250,8 +250,8 @@ button.icon svg { width: 22px; height: 22px; }
 <body>
 <header>
 	<div>
-		<h1 id="title">Lights</h1>
-		<div class="sub" id="sub"></div>
+		<h1 id="title">Layers</h1>
+		<button class="sub" id="sub" aria-label="Controllers"></button>
 	</div>
 	<div class="sp"></div>
 	<button class="icon ghost" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
@@ -263,7 +263,7 @@ button.icon svg { width: 22px; height: 22px; }
 	<div id="psRow"></div>
 </div>
 <main>
-	<section class="tab on" id="tLights"></section>
+	<section class="tab" id="tLights"></section>
 	<section class="tab" id="tLayers"></section>
 	<section class="tab" id="tColors">
 		<div class="card">
@@ -283,7 +283,6 @@ button.icon svg { width: 22px; height: 22px; }
 	<section class="tab" id="tSet"></section>
 </main>
 <nav>
-	<button data-tab="tLights" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>Lights</button>
 	<button data-tab="tLayers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
 	<button data-tab="tColors"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/></svg>Colors</button>
 	<button data-tab="tSched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
@@ -320,7 +319,7 @@ const homeHost = onDevice ? location.host : '';
 const SEND_MS = 60;
 const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8FF', '#5A3CFF', '#FF2D9A'];
-let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLights';
+let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
@@ -698,7 +697,8 @@ function updLayers() {
 			<div class="slider"><span>Speed</span><input type="range" min="1" max="255" data-k="tm"></div>
 			<div class="slider"><span>Intensity</span><input type="range" min="0" max="255" data-k="ix"></div>
 			<div class="line"><span class="grow"></span><button class="ghost" data-a="split" style="padding:0">Split…</button></div>`;
-		card.querySelector('[data-mode="2"]').onclick = () => addMask(g);
+		const toPair = card.querySelector('[data-mode="2"]');
+		if (toPair) toPair.onclick = () => addMask(g);
 		const toStack = card.querySelector('[data-mode="3"]');
 		if (toStack) toStack.onclick = () => makeStack(g, null);
 		card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
@@ -1358,12 +1358,10 @@ async function makeStack(g, m) {
 	await segChange(segs);
 }
 // back to a plain layer; the slot is free again unless another piece still plays it
-async function leaveStack(g, two) {
+async function leaveStack(g) {
 	const slot = stackSlot(g), c = ctl[cur], ramp = fxIndex('LEDshift Ramp');
 	if (!c.state.seg.some(x => x.id !== g.id && stackSlot(x) === slot)) { delete graphSlots[slot]; delete stacks[cur + ':' + slot]; saveGraphIndex(cur); }
 	await segChange([{ id: g.id, fx: ramp >= 0 ? ramp : 0, fxdef: true }]);
-	const now = ctl[cur].state.seg.find(x => x.id === g.id);
-	if (two && now) await addMask(now);
 }
 function openAddStep(g, rec) {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card');
@@ -1458,8 +1456,7 @@ function stackCard(g, rec) {
 	card.querySelector('[data-a=pal]').onclick = () => openPalPick(g);
 	card.querySelector('[data-a=split]').onclick = () => openSplit(g, null);
 	card.querySelector('[data-a=ren]').onclick = () => openRename(g, null);
-	card.querySelector('[data-mode="1"]').onclick = () => leaveStack(g, false);
-	card.querySelector('[data-mode="2"]').onclick = () => leaveStack(g, true);
+	card.querySelector('[data-mode="1"]').onclick = () => leaveStack(g);
 	card.onpointerdown = () => { curSeg = g.id; gId('tLayers').querySelectorAll('.card').forEach(x => x.classList.toggle('sel', x === card)); };
 	return card;
 }
@@ -1870,10 +1867,12 @@ function fxType(k) { return (LSUI.get().fxType || {})[fxKeyName(k)] || fxGuess(k
 function typeFits(k, mode) { const t = fxType(k); return t === 'both' || t === (mode === 'mask' ? 'mask' : 'colour'); }
 const FX_TYPES = { mask: 'Brightness', colour: 'Colour', both: 'Both' };
 // One effect / Brightness + Colour switch of a layer card
-// mode: false / 1 = One effect, true / 2 = Brightness + Colour, 3 = Stack (when the firmware plays graphs)
+// mode: false / 1 = One effect, true / 2 = Brightness + Colour (older layers: neither button is lit), 3 = Stack.
+// Brightness + Colour is offered only by firmware that cannot play stacks.
 function modeSwitch(mode) {
-	const m = mode === true ? 2 : mode || 1, on = n => m === n ? ' class="on"' : '';
-	return `<div class="modes"><button data-mode="1"${on(1)}>One effect</button><button data-mode="2"${on(2)}>Brightness + Colour</button>${window.LSStack && graphFx() >= 0 ? `<button data-mode="3"${on(3)}>Stack</button>` : ''}</div>`;
+	const m = mode === true ? 2 : mode || 1, on = n => m === n ? ' class="on"' : '', stack = window.LSStack && graphFx() >= 0;
+	return `<div class="modes"><button data-mode="1"${on(1)}>One effect</button>${stack ? `<button data-mode="3"${on(3)}>Stack</button>` : `<button data-mode="2"${on(2)}>Brightness + Colour</button>`}</div>`
+		+ (stack && m === 2 ? '<div class="mut">An older Brightness + Colour layer. Stack does the same with steps.</div>' : '');
 }
 
 // ---------- effect gallery ----------
@@ -2368,8 +2367,9 @@ function showTab(id) {
 	document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === id));
 	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
-	gId('title').textContent = { tLights: 'Lights', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule', tSet: 'Settings' }[id];
-	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : name || '';
+	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tColors: 'Colors', tSched: 'Schedule', tSet: 'Settings' }[id];
+	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (name || '') + ' ▾'; // the name opens the controller list
+	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
 	if (id === 'tLights') updLights();
 	updPin();
 	if (id === 'tLayers') updLayers();
@@ -2391,7 +2391,7 @@ async function init() {
 	await Promise.all(hosts.map(refresh));
 	if (hosts.length) { cur = hosts[0]; await loadLists(cur); }
 	bindUi();
-	showTab(location.hash === '#settings' ? 'tSet' : 'tLights');
+	showTab(location.hash === '#settings' ? 'tSet' : 'tLayers');
 	useNewGraph();
 	setInterval(async () => {
 		if (document.hidden || tab !== 'tLights') return;
@@ -2402,7 +2402,8 @@ async function init() {
 
 function bindUi() {
 	document.querySelectorAll('nav button').forEach(b => b.onclick = () => b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
-	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLights' : 'tSet');
+	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
+	gId('sub').onclick = () => showTab(tab === 'tLights' ? 'tLayers' : 'tLights');
 	bindFx();
 	gId('allOn').onchange = e => hosts.forEach(h => send(h, { on: e.target.checked }));
 	const sv = gId('sv');

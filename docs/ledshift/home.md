@@ -223,3 +223,11 @@ Changes are merged and sent one request at a time per controller, at most every 
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
 
 <!-- AI: end -->
+
+## Controllers page and layer modes
+
+The app opens on Layers. The controller name under the title opens the Controllers page (the
+former Lights tab): pick a controller, switch it on or off, set its brightness. A layer's mode
+switch offers One effect and Stack ([stacks.md](stacks.md)); Brightness + Colour is offered only
+by firmware that cannot play stacks. Layers made as Brightness + Colour keep their card until
+switched.
