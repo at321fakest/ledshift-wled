@@ -112,7 +112,7 @@
 					const scale = ctl('scale');
 					// the drift is a second noise axis; ÷ scale so Speed means the same at every Scale
 					const y = node('add', { a: Y, b: node('div', { a: clock('speed'), b: scale }) });
-					v = node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: ROUGH[s.rough] ?? ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5 });
+					v = node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: s.rough in ROUGH ? ROUGH[s.rough] : ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5 });
 				} else if (step.t === 'solid') v = ctl('value');
 				else v = node('sound', { gain: ctl('gain'), decay: ctl('decay') }, { band: s.band });
 				if (!val || s.blend === 3) val = v;
