@@ -2,7 +2,8 @@
 /*
   LEDshift usermod: runs node graphs built in the LEDshift editor as a WLED effect.
 
-  - Effect "LEDshift Graph": evaluates the graph in slot custom3 for every pixel.
+  - Effect "LEDshift Graph": evaluates the graph in slot custom3 for every pixel (option 1 adds 32
+    to the slot, option 2 adds 64).
     speed/intensity = macros A/B, custom1/custom2 = XY pad.
   - Programs live in /lsg<slot>.json (written by the editor through /upload).
   - Pixel positions come from the "ls" block the LEDshift map editor writes into
@@ -28,7 +29,7 @@ namespace {
 constexpr int CACHE_SLOTS = 8;     // programs kept in RAM (about 3 KB each): one per layer playing a graph
 constexpr size_t MAX_FILE = 8192;  // largest program file accepted
 constexpr int MAX_GRADS = 4;        // fixed gradients one program can blend, besides the segment palette
-constexpr int MAX_SLOT = 31;       // custom3 range
+constexpr int MAX_SLOT = 127;      // custom3 (0..31) + 32 with option 1 + 64 with option 2
 constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
 constexpr unsigned PHONE_AUDIO_MS = 500;       // phone sound counts this long after a packet
 constexpr size_t PHONE_AUDIO_LEN = 4 + lsvm::BANDS; // "LSA1" + one byte per band
@@ -48,11 +49,13 @@ struct CachedProgram {
   float    params[lsvm::MAX_PARAMS]; // live controls ("params" = saved values, then {"ls":{"gp":..}})
   float    code[lsvm::MAX_CODE];
   float    frame[lsvm::MAX_FRAME_CODE];
+  uint16_t sig = 0;     // hash of the frame program
 };
 
 // per-segment state of the frame values, at the start of the segment's effect data
 struct FrameHeader {
-  uint16_t magic;          // FRAME_MAGIC + slot: anything else (new data, other graph) starts over
+  uint16_t magic;          // FRAME_MAGIC + slot: anything else (new data, other graph) starts over...
+  uint16_t sig;            // ...unless the frame program is the same one (a copy of the graph in another slot)
   uint32_t lastMs;
   lsvm::FrameState fs;
 };
@@ -201,6 +204,9 @@ void loadProgram(int slot, CachedProgram &p) {
     }
   }
   if (f) f.close();
+  uint32_t h = 2166136261u; // FNV-1a over the frame program
+  for (const uint8_t *b = reinterpret_cast<const uint8_t*>(p.frame), *end = b + p.flen * sizeof(float); b < end; b++) h = (h ^ *b) * 16777619u;
+  p.sig = (uint16_t)(h ^ (h >> 16));
   p.slot = slot; // publish (also when missing, so it is not re-read every frame)
 }
 
@@ -337,11 +343,11 @@ uint32_t shade(const CachedProgram* prog, const lsvm::Env &e, const uint32_t* pr
 static const char _data_FX_MODE_LSGRAPH[] PROGMEM = "LEDshift Graph@Macro A,Macro B,Pad X,Pad Y,Graph;;!;12;sx=128,ix=128,c1=128,c2=128,c3=1";
 
 static void mode_lsgraph(void) {
-  const int slot = SEGMENT.custom3 > MAX_SLOT ? MAX_SLOT : SEGMENT.custom3;
+  const int slot = (SEGMENT.custom3 & 31) + (SEGMENT.check1 ? 32 : 0) + (SEGMENT.check2 ? 64 : 0);
   const CachedProgram* prog = findProgram(slot);
-  if (!prog) {
+  if (!prog) { // being loaded: the last picture stays, so changing to another graph does not blink
     requestedSlot = slot;
-    SEGMENT.fill(BLACK);
+    if (SEGENV.call == 0) SEGMENT.fill(BLACK);
     return;
   }
   if (!prog->ok) { SEGMENT.fill(BLACK); return; }
@@ -373,8 +379,10 @@ static void mode_lsgraph(void) {
   if (haveData && head) {
     FrameHeader* fh = reinterpret_cast<FrameHeader*>(SEGENV.data);
     float dt = 0.0f;
-    if (SEGENV.call == 0 || fh->magic != FRAME_MAGIC + slot) { fh->magic = FRAME_MAGIC + slot; lsvm::resetFrame(fh->fs); }
+    const bool started = SEGENV.call != 0 && (fh->magic & ~MAX_SLOT) == FRAME_MAGIC;
+    if (!started || (fh->magic != FRAME_MAGIC + slot && fh->sig != prog->sig)) { lsvm::resetFrame(fh->fs); fh->lastMs = strip.now; }
     else dt = min((strip.now - fh->lastMs) * 0.001f, 1.0f);
+    fh->magic = FRAME_MAGIC + slot; fh->sig = prog->sig;
     fh->lastMs = strip.now;
     e.u = e.v = e.i = 0.0f;
     lsvm::runFrame(prog->frame, prog->flen, e, fh->fs, dt);
@@ -725,6 +733,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
+      ls[F("slots")] = MAX_SLOT;
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 

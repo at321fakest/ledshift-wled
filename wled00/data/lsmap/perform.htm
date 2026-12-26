@@ -354,7 +354,7 @@ function applyState(s) {
 		if (!padDown && !springAnim) {
 			ui.x = graph ? seg.c1 : tempoOf(seg); ui.y = graph ? seg.c2 : seg.ix;
 		}
-		active = s.ps > 0 ? 'p' + s.ps : (c && seg.fx === c.fx ? 'g' + seg.c3 : '');
+		active = s.ps > 0 ? 'p' + s.ps : (c && seg.fx === c.fx && !seg.o1 && !seg.o2 ? 'g' + seg.c3 : '');
 	}
 	syncUi();
 }
@@ -476,7 +476,7 @@ function playScene(s) {
 	else {
 		const missing = hosts.filter(h => conns[h] && conns[h].fx < 0);
 		if (missing.length) toast('No LEDshift Graph effect on ' + missing.join(', '), true);
-		send(c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: s.slot } });
+		send(c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: s.slot, o1: false, o2: false } });
 	}
 	active = s.key; ui.on = true;
 	syncUi();
@@ -531,7 +531,7 @@ const ACTIONS = {
 		ui.on = !ui.on; send({ on: ui.on }, w.host); syncUi();
 	} },
 	preset: { n: 'Play preset', val: 'Preset #', down: w => send({ on: true, ps: +w.value || 1 }, w.host) },
-	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0 } }) },
+	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0, o1: false, o2: false } }) },
 	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: `${psIds[0]}~${psIds[psIds.length - 1]}~` }, w.host) : toast('No presets saved', true) },
 	nextfx: { n: 'Next effect', down: w => stepFx(w, 1) },
 	prevfx: { n: 'Previous effect', down: w => stepFx(w, -1) },

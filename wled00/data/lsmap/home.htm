@@ -124,10 +124,19 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinRuler .rp.on { border-top-color: var(--acc); color: var(--acc); }
 #pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
 #pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
-#psRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-#psRow::-webkit-scrollbar { display: none; }
-#psRow button { flex-shrink: 0; min-height: 34px; padding: 0 12px; font-size: 12px; border-radius: 17px; }
-#psRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+#lookBar { display: flex; gap: 6px; }
+#lookBar button { min-height: 44px; font-size: 13px; }
+#lookBar .lkname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 0 12px; }
+#lookBar .lkname > span:first-child { flex: 1; min-width: 0; }
+.lkname b, .lkname .mut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lkname b { font-size: 14px; }
+.lkname .mut { font-size: 11px; }
+.lkrow { display: flex; gap: 6px; }
+.lkrow > button:first-child { flex: 1; min-width: 0; text-align: left; padding: 10px 12px; }
+.lkrow > button.on { border-color: var(--acc); }
+.lkrow b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lkpic { display: flex; gap: 3px; margin-top: 8px; }
+.lkpic i { height: 12px; border-radius: 5px; min-width: 6px; }
 @media (min-width: 720px) { #pin { max-width: 680px; width: 100%; margin: 0 auto; } }
 #grpRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 #grpRow[hidden] { display: none; }
@@ -294,7 +303,7 @@ button.icon svg { width: 22px; height: 22px; }
 <div id="pin" class="off">
 	<div class="bar"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
 	<div id="grpRow" aria-label="Controls drive" hidden></div>
-	<div id="psRow"></div>
+	<div id="lookBar"></div>
 </div>
 <main>
 	<section class="tab" id="tLights"></section>
@@ -385,6 +394,7 @@ function send(host, obj) {
 	const c = ctl[host];
 	if (!c) return;
 	if (obj.seg || obj.on != null || obj.bri != null) layoutChanged(host, false);
+	lookSoon();
 	const q = c.q || (c.q = { top: {}, segs: {} });
 	for (const k in obj) {
 		if (k === 'seg') (Array.isArray(obj.seg) ? obj.seg : [obj.seg]).forEach(s => {
@@ -424,6 +434,7 @@ function pump(c) {
 function applyState(c, s) {
 	c.state = LSUI.noTemp(s);
 	if (tab === 'tLights') updLights();
+	lookSoon();
 }
 async function refresh(host) {
 	const c = ctl[host];
@@ -509,7 +520,7 @@ function updPin() {
 	}
 	pinLive.setLen(ledCount(c));
 	updGroups();
-	updPresets();
+	updLook();
 }
 
 // ---------- groups ----------
@@ -560,43 +571,179 @@ function pickGroup(name) {
 	updGroups();
 	if (tab === 'tLayers') updLayers();
 }
-function updPresets() {
-	const row = gId('psRow'), c = ctl[cur];
-	const ids = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS).sort((a, b) => a - b);
-	const act = c && c.state ? c.state.ps : -1;
-	const key = ids.map(k => k + (presets[k].n || '')).join(',');
-	if (row.dataset.ids !== key) {
-		row.dataset.ids = key;
-		row.innerHTML = '';
-		ids.forEach(k => {
-			const p = presets[k], part = partOf(p);
-			const b = el('button', '', esc(p.n || 'Preset ' + k));
-			b.dataset.ps = k;
-			const lk = layerKind(p), ls = lk && Array.isArray(p.seg) ? p.seg[0] || {} : null;
-			b.title = lk ? 'Sets the ' + lk : part ? 'Sets ' + part.map(x => PART_NAMES[x].toLowerCase()).join(' and ') : 'Sets the whole look';
-			if (lk === 'mask') b.innerHTML = '◐ ' + b.innerHTML;
-			// a gradient preset shows its gradient as a bar along the bottom of the chip
-			const pal = ls ? (lk === 'colour' ? ls.pal : null) : part && part.includes('grad') && p.seg ? p.seg.pal : null, grd = pal != null && palGradient(pal);
-			if (grd) { b.style.backgroundImage = grd; b.style.backgroundSize = '100% 3px'; b.style.backgroundPosition = 'bottom'; b.style.backgroundRepeat = 'no-repeat'; }
-			b.onclick = () => applyPreset(+k);
-			b.oncontextmenu = e => { e.preventDefault(); deletePreset(+k); };
-			row.appendChild(b);
-		});
-		const add = el('button', '', '+ Save');
-		add.style.borderStyle = 'dashed';
-		add.onclick = openSave;
-		row.appendChild(add);
+// ---------- looks: the whole controller ----------
+/*
+	A look is a WLED preset of everything the controller plays: every layer with its bounds, name,
+	brightness and steps, and the brightness of the controller. So it also plays from a schedule, a
+	Play button or WLED itself. "lsp": ["look"] marks it and "lsv" is its picture, [[LEDs, palette id], ...]
+	per layer. Other presets that set whole segments are listed as looks too.
+
+	The steps of a layer are a program in a slot; the preset only names the slot. So a slot that a
+	preset uses is never written again: saveStack() moves the layer to a free slot first. That keeps
+	saved looks as they are, saving is one small file, and a look that is replaced or deleted frees
+	its slots by itself (slotUsed).
+*/
+const LOOK_KEY = 'ls-look', LOOK_WAIT_MS = 200;
+const LOOK_SEG = ['start', 'stop', 'startY', 'stopY', 'n', 'on', 'bri', 'grp', 'spc', 'of', 'rev', 'mi', 'rY', 'mY', 'tp', 'cct', 'fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'pal', 'col', 'si', 'm12', 'bm', 'tm'];
+const seenPs = {}; // host -> the last "ps" (playing preset) seen in its state
+let lookOf = {}; // host -> preset id of the look it plays (or played before it was changed)
+try { lookOf = JSON.parse(localStorage.getItem(LOOK_KEY)) || {}; } catch (e) {}
+function isLook(p) { return !!p && Array.isArray(p.seg) && p.n !== LSUI.LAYOUT_PS && !partOf(p) && !layerKind(p); }
+const lookSegs = p => p.seg.filter(x => x && x.stop > 0);
+function lookIds() { return Object.keys(presets).filter(k => +k > 0 && isLook(presets[k])).map(Number); }
+// is everything the look sets as it was saved
+function lookSame(p, s) {
+	const want = lookSegs(p), name = (q, v) => v || '';
+	if (want.length !== s.seg.length || (p.bri != null && p.bri !== s.bri)) return false;
+	return want.every((q, i) => {
+		const g = s.seg.find(x => x.id === (q.id != null ? q.id : i));
+		return !!g && LOOK_SEG.every(k => k === 'n' ? name(q, q.n) === name(g, g.n) : q[k] === undefined || JSON.stringify(q[k]) === JSON.stringify(g[k]));
+	});
+}
+function lookSet(id) { lookOf[cur] = id; try { localStorage.setItem(LOOK_KEY, JSON.stringify(lookOf)); } catch (e) {} }
+// {id, p, edited} of the look the controller plays; id 0 = none
+function lookNow() {
+	const s = ctl[cur] && ctl[cur].state;
+	if (!s || !s.seg) return { id: 0, p: null, edited: false };
+	const pending = Object.keys(stackTimers).some(k => k.startsWith(cur + ':'));
+	if (s.ps !== seenPs[cur]) { // a schedule or a button played it
+		const first = !(cur in seenPs), had = presets[lookOf[cur]];
+		seenPs[cur] = s.ps;
+		if (s.ps > 0 && isLook(presets[s.ps]) && !(first && isLook(had) && lookSame(had, s))) lookSet(s.ps);
 	}
-	row.querySelectorAll('button[data-ps]').forEach(b => b.classList.toggle('on', +b.dataset.ps === act));
+	let id = isLook(presets[lookOf[cur]]) ? lookOf[cur] : 0;
+	if (!pending && !(id && lookSame(presets[id], s))) { // another one that is playing exactly
+		const same = lookIds().find(k => lookSame(presets[k], s));
+		if (same) { id = same; lookSet(id); return { id, p: presets[id], edited: false }; }
+	}
+	return { id, p: id ? presets[id] : null, edited: !!id && (pending || !lookSame(presets[id], s)) };
+}
+let lookTimer = 0;
+function lookSoon() { clearTimeout(lookTimer); lookTimer = setTimeout(updLook, LOOK_WAIT_MS); }
+function updLook() {
+	const bar = gId('lookBar'), c = ctl[cur];
+	if (!c || !c.state) return;
+	const { id, p, edited } = lookNow(), key = [cur, id, p && p.n, edited].join('|');
+	if (bar.dataset.key === key) return;
+	bar.dataset.key = key;
+	bar.innerHTML = '';
+	const b = el('button', 'lkname', `<span><b>${esc(p ? p.n || 'Preset ' + id : 'Not saved yet')}</b><span class="mut">${p ? (edited ? 'Changed, not saved' : 'Saved') : 'Save all layers as a look'}</span></span><span class="mut">▾</span>`);
+	b.setAttribute('aria-label', 'Looks');
+	b.onclick = openLooks;
+	bar.appendChild(b);
+	const btn = (n, cls, fn) => { const x = el('button', cls, n); x.onclick = fn; bar.appendChild(x); };
+	if (edited) btn('Undo', '', () => playLook(id));
+	if (edited) btn('Save', 'pri', () => saveLook(id, p.n));
+	else btn(p ? 'Save as new' : 'Save', p ? '' : 'pri', openLookSave);
+}
+// the picture of a look: each layer as long as its LEDs, in its gradient
+function lookPic(p) {
+	const list = Array.isArray(p.lsv) ? p.lsv : lookSegs(p).map(x => [x.stop - x.start, x.pal, x.col]);
+	return '<span class="lkpic">' + list.map(([n, pal, col]) => `<i style="flex:${+n || 1};background:${palCssFor(+pal, { col }) || 'var(--s2)'}"></i>`).join('') + '</span>';
+}
+function openLooks() {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), now = lookNow();
+	const parts = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS && !isLook(presets[k]));
+	card.innerHTML = `<div class="line"><h2 class="grow">Looks on ${esc(hostName(cur))}</h2></div>`;
+	const add = el('button', now.id && !now.edited ? '' : 'pri', '+ Save as new');
+	add.onclick = openLookSave;
+	card.appendChild(add);
+	const row = (id, html, play) => {
+		const r = el('div', 'lkrow'), b = el('button', id === now.id ? 'on' : '', html), x = el('button', 'ghost', 'Delete');
+		b.onclick = play;
+		x.onclick = async () => { if (await deletePreset(id)) openLooks(); };
+		r.append(b, x);
+		card.appendChild(r);
+	};
+	const ids = lookIds();
+	ids.forEach(id => row(id, `<b>${esc(presets[id].n || 'Preset ' + id)}</b>` + lookPic(presets[id]), () => { sh.hidden = true; playLook(id); }));
+	if (!ids.length) card.appendChild(el('div', 'mut', 'No looks yet. A look keeps every layer of this controller: steps, gradients, brightness, names and LED ranges.'));
+	if (parts.length) {
+		card.appendChild(el('div', 'mut', 'Older presets (they change only a part)'));
+		parts.forEach(k => row(+k, `<b>${esc(presets[k].n || 'Preset ' + k)}</b>`, () => { sh.hidden = true; applyPreset(+k); }));
+	}
+	if (now.id && !now.edited) {
+		const r = el('button', '', 'Rename ' + esc(now.p.n || 'this look'));
+		r.onclick = () => openLookSave(now.id);
+		card.appendChild(r);
+	}
+	const close = el('button', '', 'Close');
+	close.onclick = () => sh.hidden = true;
+	card.appendChild(close);
+	sh.hidden = false;
+	card.scrollTop = 0;
+}
+// asks for a name; id: the look that plays gets the name instead of a new one
+function openLookSave(id) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), ren = typeof id === 'number' ? id : 0;
+	let n = 1;
+	const taken = x => Object.keys(presets).some(k => +k !== ren && presets[k] && presets[k].n === x);
+	while (taken('Look ' + n)) n++;
+	card.innerHTML = `<h2>${ren ? 'Rename the look' : 'Save all layers as a look'}</h2><input id="psName" maxlength="32" value="${esc(ren ? presets[ren].n || '' : 'Look ' + n)}">
+		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="save">Save</button></div>`;
+	const name = gId('psName');
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	card.querySelector('[data-a=save]').onclick = async e => {
+		const v = name.value.trim();
+		if (!v || taken(v)) { toast(v ? 'There is already one called ' + v : 'Give it a name', true); return; }
+		e.target.disabled = true;
+		if (await saveLook(ren, v)) sh.hidden = true; else e.target.disabled = false;
+	};
+	sh.hidden = false;
+	name.select();
+}
+// saves what the controller plays now over look id, or as a new one (id 0)
+async function saveLook(id, name) {
+	const host = cur, c = ctl[host];
+	try {
+		await stepsQueue;
+		if (!(await flushStacks(host))) return false;
+		for (let i = 0; i < 40 && (c.q || c.busy); i++) await new Promise(r => setTimeout(r, 50)); // slider moves still on their way
+		const s = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' })), all = await fetchJson(host, '/presets.json', { cache: 'no-store' });
+		if (cur !== host) return false;
+		c.state = s;
+		if (!id) for (id = 1; all[id] && Object.keys(all[id]).length; id++) if (id >= 249) { toast('All presets are in use', true); return false; }
+		const seg = s.seg.map(g => { const o = { id: g.id }; LOOK_SEG.forEach(k => { if (g[k] !== undefined) o[k] = g[k]; }); if (!o.n) o.n = ''; return o; });
+		// layers of another look that this one does not have go away
+		const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
+		for (let i = 0; i < max; i++) if (!seg.some(x => x.id === i)) seg.push({ id: i, stop: 0 });
+		const lsv = looks(c, '').map(g => { const L = layerOf(g); let pal = (L.m || g).pal; if (L.steps.length) { const own = []; eachColour(L.steps, x => own.push(x.pal)); if (own.length && own[0] >= 0) pal = own[0]; } return [g.stop - g.start, pal]; });
+		await postJson(host, '/json/state', { psave: id, n: name, o: true, lsp: ['look'], lsv, on: true, bri: s.bri, seg });
+		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
+		presets = await fetchJson(host, '/presets.json', { cache: 'no-store' });
+		if (!isLook(presets[id])) throw new Error('the controller did not keep it');
+		lookSet(id);
+		updLook();
+		toast('Saved ' + name);
+		return true;
+	} catch (e) { toast('Save failed: ' + e.message, true); return false; }
+}
+// plays look id on the whole controller, dropping changes that were not saved
+async function playLook(id) {
+	const host = cur, c = ctl[host];
+	await stepsQueue;
+	Object.keys(stackTimers).forEach(k => { if (k.startsWith(host + ':')) { clearTimeout(stackTimers[k]); delete stackTimers[k]; } });
+	Object.keys(stacks).forEach(k => { if (k.startsWith(host + ':')) delete stacks[k]; });
+	c.q = null;
+	try {
+		await postJson(host, '/json/state', { ps: id, ls: { reload: true } }); // reload: sliders moved in memory only go back too
+		await new Promise(r => setTimeout(r, 400)); // it is applied after the answer
+		const s = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' }));
+		if (cur !== host) return;
+		c.ok = true; c.state = s;
+		lookSet(id);
+		updLook(); updGroups();
+		if (tab === 'tLayers') updLayers();
+		layoutChanged(host, true);
+	} catch (e) { toast('Could not reach the controller', true); }
 }
 
 // ---------- partial presets ----------
-// A preset saved here holds only the parts picked (WLED "API call" preset, "o":true): gradient =
+// Earlier versions saved presets that hold only the parts picked (WLED "API call" preset, "o":true): gradient =
 // palette, colours, brightness, effect = effect and its settings. Its segment part has no id, so
 // WLED applies it to the selected segments, i.e. the group chosen when it plays.
 const PART_NAMES = { grad: 'Gradient', col: 'Colours', bri: 'Brightness', fx: 'Effect' };
-const PART_KEYS = { grad: ['pal'], col: ['col'], fx: ['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'] };
-function partOf(p) { return p && Array.isArray(p.lsp) && !layerKind(p) ? p.lsp.filter(x => PART_NAMES[x]) : null; }
+function partOf(p) { const a = p && Array.isArray(p.lsp) ? p.lsp.filter(x => PART_NAMES[x]) : []; return a.length && !layerKind(p) ? a : null; }
 // 'mask' or 'colour' for a mask or colour preset (saved from a mask + colour pair), else ''
 function layerKind(p) { return p && Array.isArray(p.lsp) ? p.lsp.find(x => x === 'mask' || x === 'colour') || '' : ''; }
 // the layers (not masks) the controls work on: the chosen group's, or all
@@ -607,53 +754,15 @@ function partBody(p) {
 	if (p.seg && !Array.isArray(p.seg)) body.seg = Object.assign({}, p.seg);
 	return body;
 }
-function openSave() {
-	const c = ctl[cur], g = curSegObj();
-	if (!c || !c.state || !g) { toast('Controller offline', true); return; }
-	const grp = curGroup(), sh = gId('saveSheet');
-	const def = ['grad', 'bri'];
-	sh.querySelector('.card').innerHTML = `<h2>Save a preset</h2>
-		<input id="psName" placeholder="Name" maxlength="32">
-		<div class="mut">What it sets (the rest stays as it is when you play it):</div>
-		${Object.keys(PART_NAMES).map(k => `<label class="line"><span class="grow">${PART_NAMES[k]}<span class="mut" style="display:block">${k === 'grad' ? esc(palNames[g.pal] || 'Palette ' + g.pal) : k === 'bri' ? (grp ? 'opacity of the group, now ' : 'now ') + Math.round((grp ? g.bri : c.state.bri) / 2.55) + '%' : k === 'fx' ? esc(fxNames[g.fx] || '') + ' with its speed and settings' : 'the three colour slots'}</span></span><label class="sw"><input type="checkbox" data-part="${k}"${def.includes(k) ? ' checked' : ''}><span></span></label></label>`).join('')}
-		<div class="mut">${grp ? 'Plays on the group chosen at the time (now ' + esc(grp) + ').' : 'Plays on all layers, or on the group chosen at the time.'}</div>
-		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="save">Save</button></div>`;
-	const name = gId('psName'), parts = () => [...sh.querySelectorAll('[data-part]')].filter(x => x.checked).map(x => x.dataset.part);
-	const suggest = () => { if (name.dataset.typed) return; const pp = parts(); name.value = [pp.includes('fx') ? fxNames[g.fx] : '', pp.includes('grad') ? palNames[g.pal] : '', pp.includes('bri') ? Math.round((grp ? g.bri : c.state.bri) / 2.55) + '%' : '', pp.includes('col') && !pp.includes('grad') ? 'Colours' : ''].filter(Boolean).join(' · '); };
-	name.oninput = () => { name.dataset.typed = 1; };
-	sh.querySelectorAll('[data-part]').forEach(x => x.onchange = suggest);
-	suggest();
-	sh.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
-	sh.querySelector('[data-a=save]').onclick = () => savePartial(parts(), name.value.trim(), grp, g);
-	sh.hidden = false;
-}
-async function savePartial(parts, name, grp, g) {
-	const c = ctl[cur];
-	if (!parts.length) { toast('Pick at least one part', true); return; }
-	let id = 1;
-	while (presets[id] && Object.keys(presets[id]).length && id < 250) id++;
-	const body = { psave: id, n: name || 'Preset ' + id, o: true, lsp: parts };
-	const seg = {};
-	parts.forEach(k => (PART_KEYS[k] || []).forEach(key => { if (g[key] !== undefined) seg[key] = g[key]; }));
-	if (parts.includes('bri')) { if (grp) seg.bri = g.bri; else body.bri = c.state.bri; }
-	if (Object.keys(seg).length) body.seg = seg;
-	try {
-		await postJson(cur, '/json/state', body);
-		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
-		presets = await fetchJson(cur, '/presets.json');
-		gId('saveSheet').hidden = true;
-		updPresets();
-		toast('Saved ' + body.n);
-	} catch (e) { toast('Save failed: ' + e.message, true); }
-}
 async function deletePreset(id) {
 	const p = presets[id];
-	if (!p || !confirm(`Delete preset "${p.n || id}"?`)) return;
+	if (!p || !confirm(`Delete "${p.n || id}"?`)) return false;
 	try {
 		await postJson(cur, '/json/state', { pdel: id });
 		delete presets[id];
-		updPresets();
-	} catch (e) { toast('Delete failed: ' + e.message, true); }
+		updLook();
+		return true;
+	} catch (e) { toast('Delete failed: ' + e.message, true); return false; }
 }
 function applyPreset(id) {
 	const c = ctl[cur];
@@ -677,9 +786,9 @@ function applyPreset(id) {
 		return;
 	}
 	if (c.state) c.state.ps = id;
-	updPresets();
+	updLook();
 	postJson(cur, '/json/state', { ps: id, v: true })
-		.then(s => { c.ok = true; if (s && s.seg) { c.state = LSUI.noTemp(s); updPresets(); if (tab === 'tLayers') updLayers(); } })
+		.then(s => { c.ok = true; if (s && s.seg) { c.state = LSUI.noTemp(s); updLook(); if (tab === 'tLayers') updLayers(); } })
 		.catch(() => toast('Could not reach the controller', true));
 }
 
@@ -761,16 +870,15 @@ async function segChange(segs) {
 /*
 	WLED forgets segments when a controller restarts. So the layers are saved as a preset named
 	LSUI.LAYOUT_PS with segment bounds and brightness, made the boot preset ("bootps"). It is saved
-	2 s after a split, adjust, rename or mask change, and when the app is hidden after other changes
-	(effects, colours), so a restart comes back to the last look. The preset is hidden from lists.
+	2 s after a split, adjust, rename or steps change, 10 s after the last other change (sliders,
+	effects, colours) and when the app is hidden, so a restart comes back to the last look. The preset is hidden from lists.
 */
-const LAYOUT_SAVE_MS = 2000;
+const LAYOUT_SAVE_MS = 2000, LAYOUT_IDLE_MS = 10000;
 const layoutDirty = new Set(), layoutTimers = {};
 function layoutChanged(host, now) {
 	layoutDirty.add(host);
-	if (!now) return;
 	clearTimeout(layoutTimers[host]);
-	layoutTimers[host] = setTimeout(() => saveLayout(host), LAYOUT_SAVE_MS);
+	layoutTimers[host] = setTimeout(() => saveLayout(host), now ? LAYOUT_SAVE_MS : LAYOUT_IDLE_MS);
 }
 async function saveLayout(host) {
 	const c = ctl[host];
@@ -791,7 +899,7 @@ async function saveLayout(host) {
 		if (leds) leds.bootps = id;
 	} catch (e) { layoutDirty.add(host); }
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) [...layoutDirty].forEach(saveLayout); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushStacks(cur).then(() => [...layoutDirty].forEach(saveLayout)); });
 
 // adds a mask (brightness layer) over layer g playing fields fxm (default Noise 1); resolves to its id
 async function addMask(g, fxm) {
@@ -1292,7 +1400,10 @@ const stackTimers = {}; // "host:slot" -> pending save
 const STACK_SAVE_MS = 1500, STACK_SLIDER_STEPS = 1000;
 const stepKey = g => cur + ':' + g.id;
 function openLayerId(list) { return cur in openLayers ? openLayers[cur] : list.length === 1 ? list[0].id : -1; }
-function stackSlot(g) { const gf = graphFx(); return g && gf >= 0 && g.fx === gf ? g.c3 | 0 : 0; }
+// Slots 1..31 are custom 3 of the graph effect; newer firmware has more, with option 1 (+32) and option 2 (+64)
+const slotTop = () => ((ctl[cur].info || {}).ls || {}).slots || GRAPH_SLOTS;
+const slotMsg = slot => slotTop() > GRAPH_SLOTS ? { c3: slot & 31, o1: !!(slot & 32), o2: !!(slot & 64) } : { c3: slot };
+function stackSlot(g) { const gf = graphFx(); return !g || gf < 0 || g.fx !== gf ? 0 : (g.c3 | 0) + (slotTop() > GRAPH_SLOTS ? (g.o1 ? 32 : 0) + (g.o2 ? 64 : 0) : 0); }
 // the steps in a slot of the current controller: a record, 'wait' while they are read, or null
 function stackRec(slot) {
 	const host = cur, key = host + ':' + slot;
@@ -1318,16 +1429,17 @@ function layerOf(g) {
 	if (!rec) return { g, m, slot: 0, rec: null, steps: only };
 	return { g, m, slot, rec, steps: m ? rec.st.steps : rec.st.steps.filter(x => x.t !== 'effect') };
 }
-// slots a layer or a saved look plays; the saved layout follows the layers by itself
-function slotUsed(slot) {
+// the saved layout follows the layers by itself, so it does not count
+function slotSaved(slot) {
 	const plays = x => !!x && stackSlot(x) === slot;
-	return ctl[cur].state.seg.some(plays) || Object.values(presets).some(p => p && p.n !== LSUI.LAYOUT_PS && [].concat(p.seg || []).some(plays));
+	return Object.values(presets).some(p => p && p.n !== LSUI.LAYOUT_PS && [].concat(p.seg || []).some(plays));
 }
+function slotUsed(slot) { return slotSaved(slot) || ctl[cur].state.seg.some(x => stackSlot(x) === slot); }
 async function newSlot() {
 	let other = {};
 	if (hosts[0] !== cur) try { other = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {}
-	for (let i = GRAPH_SLOTS; i >= 1; i--) if (!(i in graphSlots) && !(i in other)) return i; // from the top: the node editor fills slots from 1
-	for (let i = GRAPH_SLOTS; i >= 1; i--) if (STEPS_NAME.test(graphSlots[i] || '') && !slotUsed(i)) return i; // one left behind by an earlier layer
+	for (let i = slotTop(); i >= 1; i--) if (STEPS_NAME.test(graphSlots[i] || '') && !slotUsed(i)) return i; // one left behind by an earlier layer: its files are there already
+	for (let i = slotTop(); i >= 1; i--) if (!(i in graphSlots) && !(i in other)) return i; // from the top: the node editor fills slots from 1
 	return 0;
 }
 /*
@@ -1356,25 +1468,26 @@ async function doSetSteps(id, steps) {
 	}
 	const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32, top = Math.max(...c.state.seg.map(x => x.id)) + 1;
 	if (fx && !m && top >= max) { toast('No free segments on this controller', true); return; }
-	const slot = L.slot || await newSlot(), key = host + ':' + slot;
-	if (!slot) { toast('All ' + GRAPH_SLOTS + ' graph slots are in use', true); return; }
+	let slot = L.slot || await newSlot(), key = host + ':' + slot;
+	if (!slot) { toast('No room for more layers: delete a look', true); return; }
 	const rec = L.rec || { st: { v: LSStack.VERSION, steps: [] }, name: segName(g) + ' stack', controls: [] };
 	rec.st.steps = steps;
-	clearTimeout(stackTimers[key]);
+	clearTimeout(stackTimers[key]); delete stackTimers[key];
 	if (!(await saveStack(host, slot, rec, true))) { if (L.slot) delete stacks[key]; updLayers(); return; }
+	slot = rec.slot; key = host + ':' + slot;
 	stacks[key] = rec;
 	if (!L.slot) { graphSlots[slot] = rec.name; await saveGraphIndex(host); }
 	if (fx && m && !L.old) {
-		if (!L.slot) segs.push({ id: m.id, fx: gf, c3: slot }); // its program was gone
+		if (!L.slot) segs.push(Object.assign({ id: m.id, fx: gf }, slotMsg(slot))); // its program was gone
 	} else if (fx) {
-		const t = Object.assign({ id: m ? m.id : top, start: g.start, stop: g.stop, n: low.n, on: g.on, bri: g.bri, sel: !!g.sel, grp: g.grp, spc: g.spc, of: g.of, rev: g.rev, mi: g.mi, pal: g.pal, fx: gf, c3: slot }, LSUI.STEPS);
+		const t = Object.assign({ id: m ? m.id : top, start: g.start, stop: g.stop, n: low.n, on: g.on, bri: g.bri, sel: !!g.sel, grp: g.grp, spc: g.spc, of: g.of, rev: g.rev, mi: g.mi, pal: g.pal, fx: gf }, slotMsg(slot), LSUI.STEPS);
 		if (g.stopY > 1) Object.assign(t, { startY: g.startY, stopY: g.stopY });
 		low.bri = 1;
 		if (!had) Object.assign(low, { fx: Math.max(1, fxIndex('Chase')), fxdef: true, pal: g.pal }); // it played the steps until now
 		segs.push(t);
 	} else {
 		if (m) { if (!L.old) low.bri = m.bri; segs.push({ id: m.id, stop: 0 }); }
-		if (had) Object.assign(low, { fx: gf, c3: slot });
+		if (had) Object.assign(low, { fx: gf }, slotMsg(slot));
 	}
 	if (segs.length > 1 || low.fx != null) await segChange(segs); else updLayers();
 }
@@ -1390,7 +1503,7 @@ async function ownSlots() {
 		const rec = { st, name: segName(x) + ' stack', controls: [] };
 		if (!(await saveStack(cur, to, rec, true))) return;
 		stacks[cur + ':' + to] = rec; graphSlots[to] = rec.name;
-		segs.push({ id: x.id, c3: to });
+		segs.push(Object.assign({ id: x.id }, slotMsg(to)));
 	}
 	if (segs.length) { await saveGraphIndex(cur); await segChange(segs); }
 }
@@ -1400,8 +1513,46 @@ async function uploadText(host, name, text) {
 	const r = await fetch(url(host, '/upload'), { method: 'POST', body: fd });
 	if (!r.ok) throw new Error('HTTP ' + r.status);
 }
-// builds the program of a layer's steps and writes it and its source; reload: the controller reads it again now
-async function saveStack(host, slot, rec, reload) {
+/*
+	Builds the program of a layer's steps and writes it and its source; reload: the controller reads
+	it again now. A slot that a saved look uses stays as it is: the layer moves to another one
+	(rec.slot). One save of a layer at a time.
+*/
+function saveStack(host, slot, rec, reload) {
+	rec.queue = (rec.queue || Promise.resolve()).then(() => writeStack(host, rec.slot || slot, rec, reload)).catch(() => { toast('Could not save the layer', true); return false; });
+	return rec.queue;
+}
+async function writeStack(host, slot, rec, reload) {
+	const old = host === cur && slotSaved(slot) ? slot : 0;
+	if (old) {
+		slot = await newSlot();
+		if (!slot) { toast('No room to change this layer: delete a look', true); return false; }
+	}
+	const wrote = JSON.stringify(rec.st);
+	if (!(await putStack(host, slot, rec, reload && !old))) return false;
+	rec.slot = slot;
+	if (!old) return true;
+	delete stacks[host + ':' + old];
+	stacks[host + ':' + slot] = rec;
+	graphSlots[slot] = rec.name;
+	await saveGraphIndex(host);
+	const segs = ctl[host].state.seg.filter(x => stackSlot(x) === old).map(x => Object.assign(x, slotMsg(slot))).map(x => Object.assign({ id: x.id }, slotMsg(slot)));
+	if (segs.length) await postJson(host, '/json/state', { seg: segs, ls: { reload: true } }); // reload: the sliders moved in the look's program go back
+	layoutChanged(host, true);
+	lookSoon();
+	return wrote === JSON.stringify(rec.st) || putStack(host, slot, rec, true); // moved on meanwhile
+}
+// writes the slider changes that are waiting; false when one could not be written
+async function flushStacks(host) {
+	let ok = true;
+	for (const k of Object.keys(stackTimers).filter(x => x.startsWith(host + ':'))) {
+		const rec = stacks[k];
+		clearTimeout(stackTimers[k]); delete stackTimers[k];
+		if (rec && rec.st && !(await saveStack(host, +k.slice(host.length + 1), rec, false))) ok = false;
+	}
+	return ok;
+}
+async function putStack(host, slot, rec, reload) {
 	const b = LSStack.build(rec.st, rec.name), c = LSGraph.compile(b.graph);
 	if (c.errors.length) { toast('Too much for one layer: ' + c.errors[0], true); return false; }
 	rec.controls = b.controls;
@@ -1420,12 +1571,13 @@ async function saveGraphIndex(host) {
 }
 // a slider moved: the running program's control now, the files a moment later
 function stackLive(L, step, key, v) {
-	const { slot, rec } = L, host = cur, tk = host + ':' + slot;
+	const { rec } = L, host = cur, slot = rec.slot || L.slot, tk = host + ':' + slot;
 	step.p[key] = v;
 	const k = rec.controls.findIndex(x => x.step === step && x.key === key);
 	if (k >= 0) send(host, { ls: { gp: [slot, k, v] } });
 	clearTimeout(stackTimers[tk]);
-	stackTimers[tk] = setTimeout(() => saveStack(host, slot, rec, false), STACK_SAVE_MS);
+	stackTimers[tk] = setTimeout(() => { delete stackTimers[tk]; saveStack(host, slot, rec, false).then(lookSoon); }, STACK_SAVE_MS);
+	lookSoon();
 }
 /*
 	Saved groups: Groups kept for other layers, in /lsblocks.json as {blocks: [{n, step}]}. Written
@@ -1587,7 +1739,7 @@ function openRampEdit(L, step) {
 		dirty = true;
 		if (busy) return;
 		busy = true;
-		while (dirty) { dirty = false; clearTimeout(stackTimers[host + ':' + slot]); if (!(await saveStack(host, slot, rec, true))) break; }
+		while (dirty) { dirty = false; const tk = host + ':' + (rec.slot || slot); clearTimeout(stackTimers[tk]); delete stackTimers[tk]; if (!(await saveStack(host, slot, rec, true))) break; }
 		busy = false;
 	};
 	const at = e => { const r = box.getBoundingClientRect(), c = v => Math.max(0, Math.min(1, v)); return [c((e.clientX - r.left) / r.width), c(1 - (e.clientY - r.top) / r.height)]; };
@@ -1804,6 +1956,28 @@ function openStepPal(L, step) {
 		stepsQueue.then(() => { const g = ctl[cur].state.seg.find(x => x.id === L.g.id); if (g) setSteps(g.id, layerOf(g).steps); });
 	} });
 }
+// copies a layer's steps, effect, gradient and opacity to other layers of the controller
+function openCopy(L) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), others = looks(ctl[cur], '').filter(x => x.id !== L.g.id);
+	card.innerHTML = `<h2>Copy ${esc(segName(L.g))} to</h2>` + others.map(x => `<label class="line"><span class="grow">${esc(segName(x))}</span><span class="sw"><input type="checkbox" data-id="${x.id}"${others.length === 1 ? ' checked' : ''}><span></span></span></label>`).join('')
+		+ '<div class="mut">Replaces what they play. Their names and LEDs stay.</div><div class="line"><button data-a="cancel" style="flex:1">Cancel</button><button class="pri" data-a="ok" style="flex:1">Copy</button></div>';
+	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
+	card.querySelector('[data-a=ok]').onclick = async e => {
+		const ids = [...card.querySelectorAll('[data-id]')].filter(x => x.checked).map(x => +x.dataset.id);
+		if (!ids.length) { toast('Pick a layer', true); return; }
+		e.target.disabled = true;
+		const src = ctl[cur].state.seg.find(x => x.id === L.g.id), top = L.m || src, bri = top.bri, fx = L.steps.some(x => x.t === 'effect'), look = {};
+		['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
+		for (const id of ids) {
+			await setSteps(id, LSStack.clean({ steps: L.steps }).steps);
+			const g = ctl[cur].state.seg.find(x => x.id === id), m = g && LSUI.maskOf(g, ctl[cur].state.seg);
+			if (g) await segChange([Object.assign({ id, pal: src.pal, col: src.col }, fx ? look : {}, m ? {} : { bri })].concat(m ? { id: m.id, pal: top.pal, bri } : []));
+		}
+		sh.hidden = true;
+		toast('Copied');
+	};
+	sh.hidden = false;
+}
 // a layer: folded it is its name, steps and live LEDs; unfolded its steps and what goes for all of them
 function layerCard(L, open) {
 	const g = L.g, top = L.m || g, card = el('div', 'card layer' + (open ? ' sel' : ''));
@@ -1834,7 +2008,7 @@ function layerCard(L, open) {
 		card.appendChild(acts);
 	}
 	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity %</span><input type="range" min="1" max="255"></div>
-		<div class="pairbtns"><button data-a="ren">Rename</button><button data-a="split">Split…</button></div>`);
+		<div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
 	if (usesPal) foot.insertBefore(palButton(top.pal, g, () => openPalPick(g)), foot.firstChild);
@@ -1842,6 +2016,9 @@ function layerCard(L, open) {
 	op.value = top.bri;
 	op.oninput = () => { top.bri = +op.value; send(cur, { seg: { id: top.id, bri: top.bri } }); };
 	numBox(op.parentNode, op, PERCENT);
+	const cp = foot.querySelector('[data-a=copy]');
+	cp.disabled = looks(ctl[cur], '').length < 2;
+	cp.onclick = () => openCopy(L);
 	foot.querySelector('[data-a=ren]').onclick = () => openRename(g, L.m);
 	foot.querySelector('[data-a=split]').onclick = () => openSplit(g, L.m);
 	card.appendChild(foot);
@@ -1997,7 +2174,7 @@ async function saveLayerPreset(kind, seg, name) {
 		await new Promise(r => setTimeout(r, 300));
 		presets = await fetchJson(cur, '/presets.json');
 		gId('saveSheet').hidden = true;
-		updPresets();
+		updLook();
 		toast('Saved ' + body.n);
 	} catch (e) { toast('Save failed: ' + e.message, true); }
 }
@@ -2364,9 +2541,9 @@ let graphSlots = {}; // slot -> name, from the current controller's /lsgindex.js
 function graphFx() { return fxNames.indexOf('LEDshift Graph'); }
 function fxKeyName(k) { return k >= GRAPH_KEY ? 'Graph: ' + (graphSlots[k - GRAPH_KEY] || 'slot ' + (k - GRAPH_KEY)) : fxNames[k] || 'Effect ' + k; }
 // the gallery key of what segment g plays
-function liveKey(g) { const gf = graphFx(); return !g ? -1 : gf >= 0 && g.fx === gf ? GRAPH_KEY + (g.c3 | 0) : g.fx; }
+function liveKey(g) { const gf = graphFx(); return !g ? -1 : gf >= 0 && g.fx === gf ? GRAPH_KEY + stackSlot(g) : g.fx; }
 // the segment fields that play key k
-function fxMsg(k) { return k >= GRAPH_KEY ? { fx: graphFx(), c3: k - GRAPH_KEY } : { fx: k, fxdef: true }; }
+function fxMsg(k) { return k >= GRAPH_KEY ? Object.assign({ fx: graphFx() }, slotMsg(k - GRAPH_KEY)) : { fx: k, fxdef: true }; }
 function graphOptions() { return graphFx() < 0 ? [] : Object.keys(graphSlots).filter(s => !STEPS_NAME.test(graphSlots[s])).map(s => ({ n: fxKeyName(GRAPH_KEY + +s), i: GRAPH_KEY + +s })); }
 function fxGuess(k) {
 	if (k >= GRAPH_KEY) return 'both';
@@ -2864,6 +3041,7 @@ function recordFx(card) {
 // ---------- navigation ----------
 async function selectHost(h) {
 	if (h === cur) return;
+	await flushStacks(cur);
 	cur = h; curSeg = 0;
 	await refresh(h);
 	await loadLists(h);

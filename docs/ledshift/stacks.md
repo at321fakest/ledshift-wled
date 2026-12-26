@@ -73,6 +73,22 @@ another brightness. Segments are drawn in order, so it is this frame's picture. 
 **Layer below** and **Colour below**. Without a Colour step the effect keeps its own colours.
 `/json/info` has `ls.below` on firmware that can do this.
 
+## Looks: saving the whole controller
+
+The bar at the top of Layers shows the look the controller plays and whether it was changed since it
+was saved. A look is a WLED preset (`"lsp": ["look"]`) with every layer (bounds, name, brightness,
+effect, gradient, steps) and the brightness of the controller, so schedules, Play buttons and WLED
+can play it too. `lsv` in it is the picture: `[LEDs, palette id]` per layer.
+
+A preset names the slot of a layer's program, not the steps themselves. So a slot that a preset uses
+is never written: the first change after saving moves the layer to a free slot (`writeStack` in
+`home.htm`). The clocks go on, because the controller only starts them over when the frame program
+differs. A replaced or deleted look leaves its slots free for the next layers.
+
+Slots 1 to 31 are custom 3 of the LEDshift Graph effect; option 1 adds 32 and option 2 adds 64, so
+there are 127 (`ls.slots` in `/json/info`). The node editor uses 1 to 31. In practice the file
+system fills first.
+
 ## How it runs
 
 `LSStack.build()` turns the stack into an ordinary node graph and `LSGraph.compile()` into a

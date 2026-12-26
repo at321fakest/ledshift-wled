@@ -772,7 +772,7 @@ async function run() {
 			const fx = await fetchJson(h, '/json/effects');
 			const id = fx.indexOf('LEDshift Graph');
 			if (id < 0) throw new Error('firmware has no LEDshift Graph effect');
-			const r = await postState(h, { on: true, seg: { fx: id, c3: slot } });
+			const r = await postState(h, { on: true, seg: { fx: id, c3: slot, o1: false, o2: false } });
 			if (!r.ok) throw new Error('HTTP ' + r.status);
 		} catch (e) { failed.push(h + ': ' + e.message); }
 	}
