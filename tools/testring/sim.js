@@ -230,7 +230,7 @@
 			if (seqPos >= 2 * q.n) seqPos = q.n + seqPos % q.n;
 			q.rows.forEach(r => {
 				if (!r.b.length) return;
-				const st = self.LSSeq.stages(q, r.b, seqPos), done = {};
+				const st = self.LSSeq.stages(q, r.b, seqPos, id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }), done = {};
 				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
 					if (done[g.start + '-' + g.stop]) return;
 					done[g.start + '-' + g.stop] = 1;
@@ -320,6 +320,7 @@
 			if (o.ls.sq) {
 				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
 				delete q.p;
+				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
 				if (q.on && !was.on) seqPos = 0;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;

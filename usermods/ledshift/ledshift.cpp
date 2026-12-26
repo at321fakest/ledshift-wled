@@ -564,6 +564,7 @@ class LEDshiftUsermod : public Usermod {
     uint16_t beatSec = 10;
     unsigned long lastBeat = 0;
     lsseq::Seq seq;
+    CRGBPalette16 seqPal[lsseq::MAX_STAGES]; // the gradients of the stages of the row being drawn
     unsigned long seqMs = 0;   // when the sequence was last moved on
     bool seqPending = true;    // read /lsseq.json once the strip runs
     bool groupsPending = true; // apply /lsgroups.json once the strip runs
@@ -584,14 +585,14 @@ class LEDshiftUsermod : public Usermod {
       }
     }
 
-    // takes the parts of a sequence that q has; turning it on starts at step 1
+    // takes the parts of a sequence that q has; turning it on starts at the first beat
     void setSequence(JsonObject q) {
       const auto part = [&q](const __FlashStringHelper* key, float &v, float lo, float hi) {
         const float x = q[key] | v;
         if (std::isfinite(x)) v = constrain(x, lo, hi);
       };
-      float steps = seq.steps, flashes = seq.flashes;
-      part(F("n"), steps, 2, lsseq::MAX_STEPS);
+      float beats = seq.beats, flashes = seq.flashes;
+      part(F("n"), beats, 1, lsseq::MAX_BEATS);
       part(F("sr"), flashes, 1, 8);
       part(F("bpm"), seq.bpm, 20, 300);
       part(F("at"), seq.attack, 0, 3);
@@ -601,9 +602,11 @@ class LEDshiftUsermod : public Usermod {
       part(F("tl"), seq.tail, 0.05f, 1);
       seq.flashes = flashes;
       JsonArray rows = q["r"];
-      if ((uint8_t)steps != seq.steps) { seq.pos = fmodf(seq.pos, seq.steps); seq.steps = steps; }
+      if ((uint8_t)beats != seq.beats) { seq.pos = fmodf(seq.pos, seq.beats); seq.beats = beats; }
       if (!rows.isNull()) {
         seq.rows = 0; // the frame being drawn meanwhile leaves the layers alone
+        const bool ticks = (q["u"] | 0) == lsseq::TICKS; // else whole beats, see lsseq.js
+        const int total = seq.beats * lsseq::TICKS, size = ticks ? 2 : 4;
         int used = 0, n = 0;
         for (JsonArray r : rows) {
           if (n >= lsseq::MAX_ROWS) break;
@@ -611,13 +614,15 @@ class LEDshiftUsermod : public Usermod {
           strlcpy(row.name, r[0] | "", sizeof(row.name));
           row.first = used; row.count = 0;
           int end = 0; // blocks come in order and do not overlap
-          for (size_t j = 1; j + 3 < r.size() && used < lsseq::MAX_BLOCKS; j += 4) {
-            const int start = r[j] | -1, len = r[j + 1] | 1, kind = r[j + 2] | 0;
-            if (start < end || start >= seq.steps || kind < 0 || kind > 31) continue;
+          for (size_t j = 1; j + size - 1 < r.size() && used < lsseq::MAX_BLOCKS; j += size) {
+            const int v = r[j] | -1;
+            if (v < 0) continue;
+            const int start = ticks ? v & 255 : v * lsseq::TICKS, len = ticks ? (v >> 8) & 511 : (r[j + 1] | 1) * lsseq::TICKS, kind = ticks ? v >> 17 : r[j + 2] | 0;
+            if (start < end || start >= total || kind < 0 || kind > 31) continue;
             lsseq::Block &b = seq.blocks[used++];
-            b.start = start; b.len = constrain(len, 1, seq.steps - start); b.kind = kind & 7; b.way = kind >> 3;
-            const uint32_t color = r[j + 3] | 0;
-            b.color = color == lsseq::LAYER ? color : color & 0xFFFFFF;
+            b.start = start; b.len = constrain(len, 1, total - start); b.kind = kind & 7; b.way = kind >> 3;
+            const uint32_t color = r[j + size - 1] | 0;
+            b.color = color == lsseq::LAYER || (color >= lsseq::GRAD && color <= lsseq::GRAD + 255) ? color : color & 0xFFFFFF;
             end = start + b.len;
             row.count++;
           }
@@ -745,7 +750,12 @@ class LEDshiftUsermod : public Usermod {
         lsseq::Stages st;
         lsseq::stages(seq, row, st);
         if (st.n == 0 && seq.ambient >= 1.0f) continue;
-        lsseq::Gain g = lsseq::led(seq, st, 0, 1);
+        for (int j = 0; j < st.n; j++) if (st.s[j].pal >= 0) strip.getSegment(0).loadPalette(seqPal[j], st.s[j].pal); // read each frame, so an edited gradient shows at once
+        const auto grad = [this](int j, float place, float* c) {
+          const uint32_t rgb = (uint32_t)CRGBW(ColorFromPalette(seqPal[j], (uint8_t)(place * 255.0f), 255, LINEARBLEND_NOWRAP));
+          c[0] = R(rgb); c[1] = G(rgb); c[2] = B(rgb);
+        };
+        lsseq::Gain g = lsseq::led(seq, st, 0, 1, grad);
         unsigned doneStart = 0, doneStop = 0; // a layer's mask covers the same LEDs: once is enough
         for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
           const Segment &s = strip.getSegment(i);
@@ -758,7 +768,7 @@ class LEDshiftUsermod : public Usermod {
           for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++) {
             const unsigned at = y * width + x;
             if (at >= total) break;
-            if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start); // on a matrix they move along the rows
+            if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start, grad); // on a matrix they move along the rows
             const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
             const uint32_t c = strip.getPixelColor(at);
             strip.setPixelColor(at, RGBW32(min(255U, (R(c) * a >> 8) + add[0]), min(255U, (G(c) * a >> 8) + add[1]), min(255U, (B(c) * a >> 8) + add[2]), W(c) * a >> 8));
@@ -771,7 +781,8 @@ class LEDshiftUsermod : public Usermod {
       if (!seq.rows) return;
       JsonObject q = root.createNestedObject(F("ls")).createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
-      q["n"] = seq.steps;
+      q["n"] = seq.beats;
+      q["u"] = lsseq::TICKS;
       q[F("bpm")] = seq.bpm;
       q[F("at")] = seq.attack;
       q[F("ho")] = seq.hold;
@@ -786,7 +797,8 @@ class LEDshiftUsermod : public Usermod {
         row.add((const char*)seq.row[r].name);
         for (unsigned j = 0; j < seq.row[r].count; j++) {
           const lsseq::Block &b = seq.blocks[seq.row[r].first + j];
-          row.add(b.start); row.add(b.len); row.add(b.kind + 8 * b.way); row.add(b.color);
+          row.add(b.start + 256UL * b.len + 131072UL * (b.kind + 8 * b.way));
+          row.add(b.color);
         }
       }
     }

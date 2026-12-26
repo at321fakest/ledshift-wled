@@ -585,33 +585,33 @@ describe('Sequence', () => {
 	const Q = require('../wled00/data/lsmap/lsseq.js'), W = { k: 0, c: 0xFFFFFF }, R = { k: 0, c: 0xFF0000 };
 	const seq = (o, rows) => Object.assign(Q.read({}), { on: true, bpm: 60, ho: 0.5, de: 0.25 }, o, { rows });
 	it('lights three layers one after another and loops', () => {
-		const p = Q.pattern('down', ['a', 'b', 'c'], W, 3), s = seq({ n: p.n }, p.rows);
+		const p = Q.pattern('down', ['a', 'b', 'c'], W, 3, 16), s = seq({ n: p.n }, p.rows);
 		assert.strictEqual(p.n, 3);
 		for (const pos of [0.1, 1.1, 2.1, 3.1, 4.1, 5.1]) assert.deepStrictEqual(p.rows.map(r => Q.gain(s, r.b, pos).b[0]), [0, 1, 2].map(i => i === Math.floor(pos) % 3 ? 255 : 0));
 	});
 	it('attack, hold and decay in seconds, whatever the tempo', () => {
-		const b = [{ s: 0, len: 1, k: 0, c: 0xFFFFFF }], at = (o, t, bpm = 60) => Q.gain(seq(Object.assign({ n: 4, bpm }, o), []), b, t * bpm / 60).b[0] / 255;
+		const b = [{ s: 0, len: 16, k: 0, c: 0xFFFFFF }], at = (o, t, bpm = 60) => Q.gain(seq(Object.assign({ n: 4, bpm }, o), []), b, t * bpm / 60).b[0] / 255;
 		assert.ok(Math.abs(at({ at: 0.2 }, 0.1) - 0.5) < 1e-9 && at({}, 0.49) === 1);
 		assert.ok(Math.abs(at({}, 0.625) - 0.5) < 1e-9 && at({}, 0.8) === 0);
 		assert.ok(Math.abs(at({}, 0.25 + 0.125, 120) - 0.5) < 1e-9);
 	});
 	it('keeps layers under it at the level between beats, and Own effect brings them up', () => {
 		const s = seq({ am: 0.2, de: 0 }, []);
-		assert.deepStrictEqual([Q.gain(s, [{ s: 0, len: 1, k: 2, c: 0 }], 0.1).a, Q.gain(s, [{ s: 0, len: 1, k: 2, c: 0 }], 1.1).a, Q.gain(s, [{ s: 0, len: 1, k: 3, c: 0 }], 0.1).a, Q.gain(s, [], 0.1).a], [1, 0.2, 0, 1]);
+		assert.deepStrictEqual([Q.gain(s, [{ s: 0, len: 16, k: 2, c: 0 }], 0.1).a, Q.gain(s, [{ s: 0, len: 16, k: 2, c: 0 }], 1.1).a, Q.gain(s, [{ s: 0, len: 16, k: 3, c: 0 }], 0.1).a, Q.gain(s, [], 0.1).a], [1, 0.2, 0, 1]);
 	});
 	it('does not show the end of a round that never played', () => {
-		const s = seq({ n: 2, de: 3 }, []), b = [{ s: 1, len: 1, k: 0, c: 0xFFFFFF }];
+		const s = seq({ n: 2, de: 3 }, []), b = [{ s: 16, len: 16, k: 0, c: 0xFFFFFF }];
 		assert.strictEqual(Q.gain(s, b, 0.1).b[0], 0);
 		assert.ok(Q.gain(s, b, 2.1).b[0] > 0);
 	});
 	it('strobes inside a block, at most 15 times a second', () => {
-		const s = seq({ sr: 4, bpm: 300, ho: 1, de: 0 }, []), b = [{ s: 0, len: 2, k: 1, c: 0xFFFFFF }];
+		const s = seq({ sr: 4, bpm: 300, ho: 1, de: 0 }, []), b = [{ s: 0, len: 32, k: 1, c: 0xFFFFFF }];
 		let rises = 0, was = 0;
 		for (let t = 0; t < 2; t += 0.001) { const v = Q.gain(s, b, t).b[0]; if (v && !was) rises++; was = v; }
 		assert.strictEqual(rises, 6); // 0.4 s
 	});
 	const N = 60, line = (s, b, pos) => { const st = Q.stages(s, b, pos); return Array.from({ length: N }, (_, i) => Q.led(s, st, i, N)); };
-	const one = (k, d, len = 1, c = 0xFFFFFF) => [{ s: 0, len, k, d, c }];
+	const one = (k, d, len = 1, c = 0xFFFFFF) => [{ s: 0, len: len * 16, k, d, c }];
 	it('a wipe fills the layer over its block, either way or from the middle, then fades', () => {
 		const s = seq({ n: 4, de: 1 }, []), lit = (d, pos, len) => line(s, one(Q.WIPE, d, len), pos).map(g => g.b[0] > 127 ? 1 : 0), sum = a => a.reduce((x, y) => x + y, 0);
 		[0, 1, 2, 3].forEach(d => { assert.ok(Math.abs(sum(lit(d, 0.5)) - 30) <= 2, 'half ' + d); assert.ok(Math.abs(sum(lit(d, 0.5, 2)) - 15) <= 2, 'slower ' + d); assert.strictEqual(sum(lit(d, 0.999)), N); });
@@ -636,33 +636,69 @@ describe('Sequence', () => {
 		const lit = line(s, one(Q.SPARKLE, 0), 0.5).filter(g => g.b[0] > 20).length;
 		assert.ok(lit > 2 && lit < N / 2, String(lit));
 		const q = Q.write(seq({}, [{ l: 'a', b: one(Q.COMET, 3, 2, Q.LAYER) }]));
-		assert.deepStrictEqual(q.r, [['a', 0, 2, 29, 0x1000000]]);
+		assert.deepStrictEqual(q.r, [['a', 256 * 32 + 131072 * 29, 0x1000000]]);
 		assert.deepStrictEqual(Q.write(Q.read(q)), q);
 	});
+	it('gradients: along the layer, the way a wipe goes, tail to head, by heat', () => {
+		const s = seq({ n: 4, de: 0, tl: 0.5, ho: 1 }, []), grad = id => t => [t * 255, id, 0], G = Q.GRAD + 200;
+		const red = (k, d, pos) => { const st = Q.stages(s, one(k, d, 1, G), pos, grad); return Array.from({ length: N }, (_, i) => Q.led(s, st, i, N).b); };
+		const solid = red(Q.SOLID, 0, 0.5), back = red(Q.WIPE, 1, 0.999), comet = red(Q.COMET, 0, 0.5);
+		assert.ok(solid[0][0] < 5 && solid[59][0] > 250 && Math.abs(solid[30][1] - 200) < 1e-6);
+		assert.ok(back[59][0] < 5 && back[0][0] > 250);
+		const head = comet.findIndex((c, i) => i && c[0] < comet[i - 1][0]) - 1;
+		assert.ok(head > 38 && head < 47 && comet[head][0] > 200, 'head at ' + head);
+		assert.deepStrictEqual(Q.read({ r: [['a', 0, 1, 6, G]] }).rows[0].b, [{ s: 0, len: 16, k: 6, d: 0, c: G }]);
+		assert.strictEqual(Q.gradOf(Q.LAYER), -1);
+	});
+	it('plays parts of a beat, next to long blocks', () => {
+		const p = Q.pattern('down', ['a', 'b', 'c'], W, 3, 4), s = seq({ n: p.n, ho: 1, de: 0 }, []);
+		assert.deepStrictEqual([p.n, p.rows.map(r => r.b.length)], [3, [4, 4, 4]]);
+		for (let c = 0; c < 24; c++) assert.deepStrictEqual(p.rows.map(r => Q.gain(s, r.b, (c + 0.5) / 4).b[0] > 0), [0, 1, 2].map(i => i === c % 3), 'square ' + c);
+		const b = [{ s: 0, len: 1, k: 0, c: 0xFFFFFF }, { s: 1, len: 1, k: 0, c: 0xFF0000 }, { s: 16, len: 32, k: 0, c: 0xFF }], at = pos => Q.gain(s, b, pos).b;
+		assert.deepStrictEqual([at(0.03), at(0.09), at(0.5), at(1.1), at(2.9), at(3.03)], [[255, 255, 255], [255, 0, 0], [0, 0, 0], [0, 0, 255], [0, 0, 255], [255, 255, 255]]);
+	});
+	it('merges what is in a square into one block', () => {
+		const b = [{ s: 0, len: 2, k: 0, c: 7 }, { s: 4, len: 2, k: 1, c: 1 }, { s: 14, len: 6, k: 0, c: 1 }, { s: 32, len: 4, k: 0, c: 1 }];
+		assert.deepStrictEqual(Q.merge(b, 9, 16), [{ s: 0, len: 20, k: 0, c: 7 }, b[3]]);
+		assert.deepStrictEqual(Q.merge(b, 5, 8).map(q => [q.s, q.len, q.c]), [[0, 8, 7], [14, 6, 1], [32, 4, 1]]);
+		assert.deepStrictEqual(Q.merge(b, 33, 16).map(q => q.len), [2, 2, 6, 16]);
+		assert.ok(Q.merge(b, 50, 16) === null && Q.merge([{ s: 0, len: 16, k: 0, c: 1 }], 3, 8) === null);
+	});
+	it('fills only the free part of a coarse square', () => {
+		const b = [{ s: 0, len: 4, k: 0, c: 1 }, { s: 12, len: 2, k: 0, c: 1 }];
+		assert.deepStrictEqual(Q.tap(b, 6, W, 16).map(q => [q.s, q.len]), [[0, 4], [4, 8], [12, 2]]);
+		assert.deepStrictEqual(Q.tap(b, 13, { k: 0, c: 1 }, 16).map(q => q.s), [0]);
+	});
+	it('reads what 0.5.0 and 0.5.1 saved, in whole beats', () => {
+		const old = { on: 1, n: 4, bpm: 100, at: 0, ho: 0.5, de: 0.4, am: 1, sr: 4, r: [['Outer Ring', 0, 2, 0, 16777215, 2, 1, 13, 255]] }, now = Q.write(Q.read(old));
+		assert.deepStrictEqual(Q.read(old).rows[0].b, [{ s: 0, len: 32, k: 0, d: 0, c: 16777215 }, { s: 32, len: 16, k: 5, d: 1, c: 255 }]);
+		assert.ok(Q.same(old, now) && now.u === 16);
+		assert.deepStrictEqual(Q.write(Q.read(now)), now);
+	});
 	it('taps, joins and cuts blocks', () => {
-		let b = Q.tap([], 2, W);
-		b = Q.join(b, 0, 1, R);
+		let b = Q.tap([], 2, W, 1);
+		b = Q.join(b, 0, 1, R, 1);
 		assert.deepStrictEqual(b.map(q => [q.s, q.len, q.c]), [[0, 2, 0xFF0000], [2, 1, 0xFFFFFF]]);
-		assert.deepStrictEqual(Q.join(Q.join([], 0, 5, R), 3, 2, W).map(q => [q.s, q.len]), [[0, 2], [2, 2], [4, 2]]);
-		assert.strictEqual(Q.tap(b, 1, W)[0].c, 0xFFFFFF);
-		assert.strictEqual(Q.tap(b, 1, R).length, 1);
+		assert.deepStrictEqual(Q.join(Q.join([], 0, 5, R, 1), 3, 2, W, 1).map(q => [q.s, q.len]), [[0, 2], [2, 2], [4, 2]]);
+		assert.strictEqual(Q.tap(b, 1, W, 1)[0].c, 0xFFFFFF);
+		assert.strictEqual(Q.tap(b, 1, R, 1).length, 1);
 	});
 	it('survives the way to the controller and refuses nonsense', () => {
-		const s = seq({ n: 5, sr: 6 }, [{ l: 'Outer "Ring"', b: Q.join([], 1, 3, R) }, { l: 'x', b: [] }]), q = Q.write(s);
+		const s = seq({ n: 5, sr: 6 }, [{ l: 'Outer "Ring"', b: Q.join([], 16, 48, R, 16) }, { l: 'x', b: [] }]), q = Q.write(s);
 		assert.deepStrictEqual(Q.write(Q.read(JSON.parse(JSON.stringify(q)))), q);
 		assert.strictEqual(q.r.length, 1);
 		const bad = Q.read({ n: 99, bpm: 'x', at: NaN, r: [['a', 0, 40, 99, -1, 0, 1, 0, 0, 50, 1, 0, 0], 7] });
-		assert.deepStrictEqual([bad.n, bad.bpm, bad.at, bad.rows[0].b.length, bad.rows[0].b[0].len], [16, 100, 0, 1, 16]);
+		assert.deepStrictEqual([bad.n, bad.bpm, bad.at, bad.rows[0].b.length, bad.rows[0].b[0].len], [16, 100, 0, 1, 256]);
 		assert.ok(Q.same(null, Object.assign({}, q, { on: 0 })) && !Q.same(null, q) && Q.same(q, Object.assign({ p: 3 }, q)));
 	});
 	it('patterns fill every layer and stay in range', () => {
-		['down', 'up', 'back', 'random', 'all'].forEach(k => [1, 2, 3, 9, 16].forEach(n => {
-			const p = Q.pattern(k, Array.from({ length: n }, (_, i) => 'L' + i), W, 6);
+		['down', 'up', 'back', 'random', 'all'].forEach(k => [1, 2, 3, 9, 16].forEach(n => [16, 8, 4, 2, 1].forEach(u => {
+			const p = Q.pattern(k, Array.from({ length: n }, (_, i) => 'L' + i), W, 6, u);
 			assert.ok(p.n >= 2 && p.n <= 16, k + n);
-			p.rows.forEach(r => assert.deepStrictEqual(Q.fit(r.b, p.n), r.b));
+			p.rows.forEach(r => assert.deepStrictEqual(Q.fit(r.b, p.n * 16), r.b));
 			assert.ok(p.rows.some(r => r.b.length));
-		}));
-		assert.strictEqual(Q.pattern('back', ['a', 'b', 'c'], W, 3).n, 4);
+		})));
+		assert.strictEqual(Q.pattern('back', ['a', 'b', 'c'], W, 3, 16).n, 4);
 	});
 });
 
