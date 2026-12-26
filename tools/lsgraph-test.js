@@ -657,6 +657,15 @@ describe('Sequence', () => {
 		const b = [{ s: 0, len: 1, k: 0, c: 0xFFFFFF }, { s: 1, len: 1, k: 0, c: 0xFF0000 }, { s: 16, len: 32, k: 0, c: 0xFF }], at = pos => Q.gain(s, b, pos).b;
 		assert.deepStrictEqual([at(0.03), at(0.09), at(0.5), at(1.1), at(2.9), at(3.03)], [[255, 255, 255], [255, 0, 0], [0, 0, 0], [0, 0, 255], [0, 0, 255], [255, 255, 255]]);
 	});
+	it('takes the tempo from taps and puts a beat on them', () => {
+		const tap = Q.tapper();
+		assert.strictEqual(tap(0, 0.4), null);
+		assert.deepStrictEqual(tap(500, 3.2), { bpm: 120, p: 3 });
+		assert.deepStrictEqual(tap(1000, 3.8), { bpm: 120, p: 4 });
+		assert.strictEqual(tap(9000, 5), null);
+		assert.strictEqual(tap(9500, 5).bpm, 120);
+		assert.strictEqual(Q.tapper()(0, 0), null);
+	});
 	it('merges what is in a square into one block', () => {
 		const b = [{ s: 0, len: 2, k: 0, c: 7 }, { s: 4, len: 2, k: 1, c: 1 }, { s: 14, len: 6, k: 0, c: 1 }, { s: 32, len: 4, k: 0, c: 1 }];
 		assert.deepStrictEqual(Q.merge(b, 9, 16), [{ s: 0, len: 20, k: 0, c: 7 }, b[3]]);

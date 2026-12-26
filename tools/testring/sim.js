@@ -322,6 +322,7 @@
 				delete q.p;
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
 				if (q.on && !was.on) seqPos = 0;
+				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
 			}

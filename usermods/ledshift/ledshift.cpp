@@ -634,6 +634,8 @@ class LEDshiftUsermod : public Usermod {
       const bool on = sw.is<int>() ? sw.as<int>() != 0 : getBoolVal(sw, seq.on);
       if (on && !seq.on) { seq.pos = 0.0f; seqMs = millis(); }
       seq.on = on;
+      const float at = q["p"] | -1.0f; // tap tempo puts a beat where the finger was
+      if (at >= 0.0f && at < 1000.0f) seq.pos = at < 2 * seq.beats ? at : seq.beats + fmodf(at, seq.beats);
       stateChanged = true; // tell the other pages
     }
 
