@@ -581,6 +581,49 @@ describe('Drivers', () => {
 	});
 });
 
+describe('Play board changes', () => {
+	const P = require('../wled00/data/lsmap/lsplay.js');
+	const clear = b => b.widgets.every((a, i) => a.x >= 0 && a.x + a.w <= P.COLS && b.widgets.every((c, j) => i === j || !(a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h)));
+	const board = (...types) => { const b = { v: 2, widgets: [] }; types.forEach(t => P.add(b, t)); return b; };
+	it('swaps controls of one size and pushes others down', () => {
+		const b = board('button', 'button', 'slider', 'pad'), [a, c, s, p] = b.widgets;
+		P.move(b, a, { x: 1 });
+		assert.deepStrictEqual([a.x, c.x, c.y], [1, 0, 0]);
+		P.move(b, a, { w: 3, h: 2 });
+		assert.ok(clear(b)); assert.deepStrictEqual([a.w, a.h], [3, 2]); assert.ok(s.y >= 2 && p.y > s.y);
+	});
+	it('comes back to the start when a drag does', () => {
+		const b = board('button', 'slider', 'pad', 'button'), from = P.spots(b), was = JSON.stringify(b), w = b.widgets[0];
+		for (let y = 0; y < 6; y++) for (let x = 0; x < 4; x++) { P.move(b, w, { x, y }, from); assert.ok(clear(b)); }
+		P.move(b, w, { x: from[0][1].x, y: from[0][1].y }, from);
+		assert.strictEqual(JSON.stringify(b), was);
+	});
+	it('keeps sizes on the board and closes empty rows', () => {
+		const b = board('button', 'pad'), w = b.widgets[0];
+		P.move(b, w, { x: 3, w: 9, h: 0 });
+		assert.deepStrictEqual([w.x, w.w, w.h], [0, 4, 1]);
+		b.widgets.shift(); b.widgets[0].y = 5; P.tidy(b);
+		assert.strictEqual(b.widgets[0].y, 0);
+	});
+	it('changes the kind of a control and keeps what it moves', () => {
+		const b = board('slider', 'button'), w = b.widgets[0], on = b.widgets[1];
+		w.maps = [P.mapAim('', 'Ring', 'opacity')]; P.relabel(w);
+		assert.strictEqual(w.label, 'Ring');
+		P.retype(b, w, 'key');
+		assert.deepStrictEqual([w.type, w.mode, w.out, w.maps[0].a, w.label], ['button', 'key', 0.3, 'opacity', 'Ring']);
+		P.retype(b, w, 'pad');
+		assert.ok(w.mx[0].a === 'opacity' && !w.maps && w.w === 2 && w.h === 2 && clear(b));
+		P.retype(b, w, 'knob');
+		assert.ok(w.type === 'knob' && w.maps[0].a === 'opacity' && !w.mx);
+		on.maps = [P.mapAim('', 'Ring', 'on')]; on.label = 'Mine';
+		P.retype(b, on, 'slider');
+		assert.deepStrictEqual([on.maps[0].a, on.label], ['opacity', 'Mine']);
+		on.action = 'flash'; on.type = 'button'; delete on.maps;
+		P.retype(b, on, 'toggle');
+		assert.ok(P.isEmpty(on) && !on.action);
+	});
+});
+
 describe('Play maps', () => {
 	const S = require('../wled00/data/lsmap/lsstack.js'), P = require('../wled00/data/lsmap/lsplay.js');
 	const recOf = steps => { const st = S.clean({ steps }); return { st, controls: S.build(st).controls }; };

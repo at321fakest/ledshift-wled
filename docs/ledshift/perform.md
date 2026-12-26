@@ -11,10 +11,21 @@ made from the layers of the controller: brightness and each layer's opacity on s
 off and the first looks on buttons, the first two sliders of the first layer on the pad. Empty
 controls say **Connect**: tap one to choose what it moves.
 
-**Map** (top right) turns on editing: tap a control to connect it, drag to move it, drag its
-bottom-right corner to resize it. **+ Slider**, **+ XY** and **+ Button** add one, **Reset** makes the
-first layout again. In Layers, the wave button of a slider has **To Play**: it puts that slider on an
-empty control, or on a new one.
+**Edit** (top right) changes the board. Tap a control to select it; a panel at the bottom then has:
+
+- **Moves** (or **Does**, ↔ and ↕): what it is connected to. Tap it to pick something else; buttons can
+  also get a look or an action.
+- **Slider, Knob, XY, Toggle, Key**: turns it into another kind in its place. What it moves stays.
+- **Wide** and **High**, **Copy**, **Remove**, and **More…** for its label, the values at both ends,
+  several parameters, and fades.
+
+Drag the selected control to move it, or its bottom-right corner to resize it. A control of the same
+size it lands on swaps places with it; others move down, so controls never overlap. Swiping over
+controls that are not selected scrolls. With nothing selected the panel adds controls, and **Start
+over** makes the first layout again. **Undo** takes back one change at a time until **Done**.
+
+In Layers, the wave button of a slider has **To Play**: it puts that slider on an empty control, or on
+a new one.
 
 A control moves one or more parameters, each between its own two values (From and To, or Off and On for
 a button; either way round):
@@ -77,7 +88,7 @@ still shows). The look underneath keeps running and is unchanged afterwards. The
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
 lists, and the deleted segment's slot is reused by the next hold.
 
-The controls are saved as `/lsboard.json` on the controller serving the page when editing ends,
+The controls are saved as `/lsboard.json` on the controller serving the page 4 seconds after a change and when editing ends,
 so every phone sees the same board; it is also kept in the browser, which is the only copy
 when the page is not served by a controller or the upload is refused (settings PIN).
 
