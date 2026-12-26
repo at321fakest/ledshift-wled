@@ -1627,7 +1627,10 @@ function stepSwatch(step, g) {
 	if (step.t === 'level') return step.s.invert ? 'linear-gradient(90deg,#fff 20%,#000 80%)' : 'linear-gradient(90deg,#000 20%,#fff 80%)';
 	if (step.t === 'trail') return 'linear-gradient(90deg,#000,#fff 90%,#000 90%)';
 	if (step.t === 'group') return stepSwatch(step.steps.find(LSStack.coloured) || step.steps[0], g);
-	return palCssFor(step.pal >= 0 ? step.pal : g.pal, g) || 'var(--s1)';
+	const pal = step.pal >= 0 ? step.pal : g.pal, p = palPrev[pal];
+	if (LSStack.TYPES.colour.sel.from[1][step.s.from] === 'Noise' && Array.isArray(p) && Array.isArray(p[0])) // places on the gradient in no order
+		return 'linear-gradient(90deg,' + [0.5, 0.15, 0.7, 0.35, 0.95, 0.55, 0.05, 0.6].map(x => css(gradAt(p, x * 255))).join(',') + ')';
+	return palCssFor(pal, g) || 'var(--s1)';
 }
 // the effect's own controls, from its description (/json/fxdata): the sliders and switches it names
 function effectBody(g) {
@@ -1679,8 +1682,14 @@ function stepRow(L, list, step, key) {
 	if (!open) return row;
 	const body = step.t === 'effect' ? effectBody(g) : el('div', 'sbody'), changed = () => setSteps(g.id, L.steps);
 	if (isCol) body.appendChild(palButton(step.pal >= 0 ? step.pal : g.pal, g, () => openStepPal(L, step), step.pal >= 0 ? '' : 'Layer gradient · '));
+	const dropdown = (k, label, opts) => {
+		const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === step.s[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
+		p.querySelector('select').onchange = e => { const v = +e.target.value; if (k === 'from') LSStack.setMode(step, v); else step.s[k] = v; changed(); };
+		body.appendChild(p);
+	};
+	if (isCol) dropdown('from', ...d.sel.from); // the mode decides which controls follow
 	d.c.forEach(([k, label, lo, hi]) => {
-		if (k === 'amount' && !blends) return;
+		if ((k === 'amount' && !blends) || !LSStack.uses(step, k)) return;
 		const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
 		inp.value = Math.round((step.p[k] - lo) / (hi - lo) * STACK_SLIDER_STEPS);
 		inp.addEventListener('input', () => {
@@ -1694,13 +1703,9 @@ function stepRow(L, list, step, key) {
 		step.steps.forEach(x => box.appendChild(stepRow(L, step.steps, x, step)));
 		body.appendChild(box);
 	}
-	const sels = Object.keys(d.sel).map(k => [k, d.sel[k][0], d.sel[k][1]]);
+	const sels = Object.keys(d.sel).filter(k => k !== 'from' && LSStack.uses(step, k)).map(k => [k, d.sel[k][0], d.sel[k][1]]);
 	if (blends) sels.push(['blend', 'Blend with above', names]);
-	sels.forEach(([k, label, opts]) => {
-		const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === step.s[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
-		p.querySelector('select').onchange = e => { step.s[k] = +e.target.value; changed(); };
-		body.appendChild(p);
-	});
+	sels.forEach(q => dropdown(...q));
 	if (step.curve) {
 		const cb = el('button', 'curvebtn', '<canvas></canvas><span>Edit ramp ›</span>');
 		cb.onclick = () => openRampEdit(L, step);

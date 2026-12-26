@@ -10,7 +10,8 @@
 	               a second source joins the value so far by its blend (Multiply, Add, Lighten, Replace)
 	  Group        value and Colour steps combined into one named step: worked out on their own,
 	               then blended in; with a Colour inside it brings its own colours
-	  Colour       turns the value into colour through the layer's gradient or one of its own (pal);
+	  Colour       turns the value into colour through the layer's gradient or one of its own (pal),
+	               laid along the LEDs, picked by brightness or noise, or one colour at a time;
 	               a second one blends its gradient into the colours so far, by Amount
 	  Trail        keeps some of the previous frame (one per stack, always last)
 	build() turns a stack into an ordinary node graph (lsgraph.js compiles it). Every slider is a
@@ -47,7 +48,8 @@
 		level: { kind: 'mod', label: 'Level', help: 'Contrast and offset',
 			c: [['contrast', 'Contrast', 0, 6, 1], ['offset', 'Offset', -1, 1, 0]], sel: { invert: ['Invert', ['Off', 'On']] } },
 		colour: { kind: 'col', label: 'Colour', help: 'A gradient: a second one mixes with the first',
-			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0], ['amount', 'Amount', 0, 1, 0.5]], sel: { from: ['Runs', ['Along the LEDs', 'From brightness']] } },
+			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0], ['scale', 'Scale', 0.5, 20, 3], ['amount', 'Amount', 0, 1, 0.5]],
+			sel: { from: ['Mode', ['Ramp', 'From brightness', 'Noise', 'Solid']], wrap: ['Ends', ['Repeat', 'Mirror']], rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
 			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay']] } }
 	};
@@ -70,13 +72,29 @@
 		}
 		return v;
 	}
+	// where a Colour step's place on its gradient comes from (s.from)
+	const FROM_BRIGHTNESS = 1, FROM_NOISE = 2, FROM_SOLID = 3;
+	const COLOUR_SEED = 7; // so colour noise is not the same pattern as a Noise step's brightness
+	// does the step use control key: a Colour step's depend on its mode
+	function uses(step, key) {
+		if (step.t !== 'colour') return true;
+		if (key === 'scale' || key === 'rough') return step.s.from === FROM_NOISE;
+		return key !== 'repeat' || step.s.from !== FROM_SOLID;
+	}
+	// a Colour step's mode; Noise and Solid start moving, Solid there and back so it never jumps
+	function setMode(step, from) {
+		step.s.from = from;
+		if (from !== FROM_NOISE && from !== FROM_SOLID) return;
+		if (!step.p.speed) step.p.speed = from === FROM_SOLID ? 0.1 : 0.3;
+		if (from === FROM_SOLID) step.s.wrap = 1;
+	}
 	const ROUGH = [0, 0.35, 0.55, 0.75]; // noise persistence per Detail option
 
 	function newStep(t) {
 		const d = TYPES[t], p = {}, s = {};
 		d.c.forEach(([k, , , , dflt]) => { p[k] = dflt; });
 		Object.keys(d.sel).forEach(k => { s[k] = 0; });
-		if (t === 'noise') s.rough = 1;
+		if ('rough' in s) s.rough = 1;
 		if (d.kind === 'src' || d.kind === 'grp') s.blend = 0;
 		if (t === 'group') return { t, p, s, n: 'Group', steps: [] };
 		// pal: WLED palette id, -1 = the layer's gradient; pn: its name, as ids of own gradients differ per controller
@@ -142,7 +160,7 @@
 	function summary(step) {
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
-		return d.c.filter(q => q[0] !== 'amount').map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
+		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => q[0] !== 'amount' && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
 	/*
@@ -186,6 +204,12 @@
 			return sum || node('value', {}, { value: c[0][1] });
 		};
 
+		// noise of the step being built, 0..1. The drift is a second noise axis; ÷ scale so Speed means the same at every Scale
+		const noise = seed => {
+			const scale = ctl('scale'), y = node('add', { a: Y, b: node('div', { a: clock('speed'), b: scale }) }), rough = at.s.rough;
+			return node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: rough in ROUGH ? ROUGH[rough] : ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5, seed });
+		};
+
 		const join = (a, b, blend) => !a || blend === REPLACE ? b : node(blend === OVERLAY ? 'overlay' : ['mul', 'add', 'max'][blend] || 'mul', { a, b });
 		// blends value v, and colours c when the new step has them, into what is there
 		const joinAll = (v, c, blend) => {
@@ -201,9 +225,15 @@
 		// a Colour step: its gradient drawn at the brightness so far, or blended into the colours there are
 		const paint = (step, s) => {
 			if (col && !val) val = 1;
-			const along = s.from !== 1 || !val;
-			const base = node('mul', { a: along ? X : val, b: JUST_UNDER_ONE });
-			const i = node('sub', { a: node('add', { a: node('mul', { a: base, b: ctl('repeat') }), b: ctl('offset') }), b: clock('speed') });
+			const along = s.from !== FROM_BRIGHTNESS || !val; // the brightness so far is not in the colour yet: draw at it
+			let i;
+			if (s.from === FROM_SOLID) i = node('add', { a: ctl('offset'), b: clock('speed') });
+			else {
+				const place = s.from === FROM_NOISE ? noise(COLOUR_SEED) : along ? X : val;
+				i = node('add', { a: node('mul', { a: node('mul', { a: place, b: JUST_UNDER_ONE }), b: ctl('repeat') }), b: ctl('offset') });
+				if (s.from !== FROM_NOISE) i = node('sub', { a: i, b: clock('speed') });
+			}
+			if (s.wrap === 1) i = node('mul', { a: node('tri', { x: node('mul', { a: i, b: 0.5 }) }), b: JUST_UNDER_ONE });
 			if (!col && step === last) { // the only colours: the controller reads the gradient itself
 				colour = node('palette', { i, v: along && val ? val : 1 }, { pal: step.pal }, 'color');
 				return;
@@ -235,12 +265,8 @@
 					const a = node('sub', { a: node('mul', { a: X, b: ctl('repeat') }), b: clock('speed') });
 					v = s.wrap === 1 ? node('tri', { x: node('mul', { a, b: 0.5 }) }) : node('saw', { x: node('mul', { a, b: JUST_UNDER_ONE }) });
 					v = shape(v, step.curve, s.join);
-				} else if (step.t === 'noise') {
-					const scale = ctl('scale');
-					// the drift is a second noise axis; ÷ scale so Speed means the same at every Scale
-					const y = node('add', { a: Y, b: node('div', { a: clock('speed'), b: scale }) });
-					v = node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: s.rough in ROUGH ? ROUGH[s.rough] : ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5 });
-				} else if (step.t === 'solid') v = ctl('value');
+				} else if (step.t === 'noise') v = noise(0);
+				else if (step.t === 'solid') v = ctl('value');
 				else v = node('sound', { gain: ctl('gain'), decay: ctl('decay') }, { band: s.band });
 				joinAll(v, null, s.blend);
 			} else if (kind === 'mod') {
@@ -267,6 +293,6 @@
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls };
 	}
 
-	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, summary, build };
+	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

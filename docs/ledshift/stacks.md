@@ -16,7 +16,7 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Solid | value | Value | |
 | Sound | value | Gain, Fall | Band |
 | Level | changes the value | Contrast, Offset | Invert |
-| Colour | value → colour; a second one mixes in | Repeat, Offset, Speed, Amount (when it mixes) | Runs along the LEDs / from brightness |
+| Colour | value → colour; a second one mixes in | Repeat, Offset, Speed, Scale (Noise), Amount (when it mixes) | Mode, Ends: Repeat / Mirror, Detail (Noise) |
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
 
 A second value step joins the value so far by its "Blend with above" dropdown (Multiply, Add, Lighten,
@@ -29,6 +29,13 @@ of the value steps is kept. A program can blend four fixed gradients besides the
 Colour is drawn by the controller's own palette code (`OP_OUT_PAL`); blended ones are read as red,
 green and blue (`OP_GRAD`, the **Gradient channels** node). `/json/info` has `ls.mix` on firmware
 that can do this.
+
+The Mode of a Colour step says where on the gradient each LED reads its colour: **Ramp** lays the
+gradient along the LEDs, **From brightness** uses the value so far, **Noise** uses drifting noise
+(patches of the gradient's colours), **Solid** gives every LED the same colour, moving through the
+gradient at Speed. In all but From brightness the value so far still dims the colour. Choosing Noise
+or Solid sets a Speed when it was 0, and Solid turns Ends to Mirror so it does not jump from the last
+colour to the first.
 
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
 steps between them), drawn in the ramp editor. It is built into the program, so the lights follow

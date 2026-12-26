@@ -433,6 +433,20 @@ describe('Blending gradients', () => {
 		const three = G.compile(S.build({ steps }).graph);
 		assert.deepStrictEqual(three.errors, [], 'three: ' + three.code.length);
 	});
+	it('Colour modes: Noise varies along the LEDs, Solid moves as one colour', () => {
+		const c1 = mode => { const x = colour(-1); S.setMode(x, mode); return x; };
+		// position on the gradient read back as red
+		const at = (steps, u, clock) => { const c = G.compile(S.build(S.clean({ steps })).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return G.run(c.code, { u, v: 0, t: 0, i: u, par: c.params, fr: new Array(G.MAX_FRAME).fill(clock) }, (i, v) => [i * 255 * v, 0, 0])[0]; };
+		const us = [0, 0.2, 0.4, 0.6, 0.8, 1];
+		const solidAt = t => us.map(u => at([c1(3)], u, t));
+		assert.strictEqual(new Set(solidAt(0.25)).size, 1);
+		near([solidAt(0.25)[0], solidAt(0.75)[0], solidAt(1.25)[0], solidAt(1)[0]], [64, 191, 191, 255]); // there and back
+		near([at([solid(0.5), c1(3)], 0, 0.5)], [64]); // the brightness steps still dim it
+		assert.ok(new Set(us.map(u => at([c1(2)], u, 0))).size > 3);
+		assert.notStrictEqual(at([c1(2)], 0.4, 0), at([c1(2)], 0.4, 2)); // it drifts
+		assert.ok(!S.uses(c1(3), 'repeat') && !S.uses(c1(3), 'scale') && S.uses(c1(2), 'scale'));
+		play([solid(1), c1(2), Object.assign(c1(3), { pal: 50 })]); // both blend like any other Colour
+	});
 	it('takes at most four gradients of its own', () => {
 		const c = G.compile(S.build({ steps: [colour(-1), colour(50), colour(51), colour(52), colour(53), colour(54)] }).graph);
 		assert.ok(c.errors.some(e => /different gradients/.test(e)));
