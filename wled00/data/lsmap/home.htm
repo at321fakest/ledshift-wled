@@ -1624,6 +1624,7 @@ function stepSwatch(step, g) {
 	if (step.t === 'noise') return NOISE_CSS;
 	if (step.t === 'solid') return grey(step.p.value);
 	if (step.t === 'sound') return 'linear-gradient(90deg,#fff 62%,#222 62%)';
+	if (step.t === 'strobe') return 'linear-gradient(90deg,#000 12%,#fff 12% 26%,#000 26% 44%,#fff 44% 58%,#000 58% 76%,#fff 76% 90%,#000 90%)';
 	if (step.t === 'level') return step.s.invert ? 'linear-gradient(90deg,#fff 20%,#000 80%)' : 'linear-gradient(90deg,#000 20%,#fff 80%)';
 	if (step.t === 'trail') return 'linear-gradient(90deg,#000,#fff 90%,#000 90%)';
 	if (step.t === 'group') return stepSwatch(step.steps.find(LSStack.coloured) || step.steps[0], g);
@@ -1688,12 +1689,22 @@ function stepRow(L, list, step, key) {
 		body.appendChild(p);
 	};
 	if (isCol) dropdown('from', ...d.sel.from); // the mode decides which controls follow
-	d.c.forEach(([k, label, lo, hi]) => {
+	if (step.t === 'strobe') { // starting points: they only set the sliders
+		const chips = el('div', 'chips');
+		Object.keys(LSStack.STROBES).forEach(n => {
+			const to = LSStack.STROBES[n], b = el('button', Object.keys(to).every(k => Math.abs(to[k] - step.p[k]) < 0.01) ? 'on' : '', n);
+			b.onclick = () => { Object.keys(to).forEach(k => stackLive(L, step, k, to[k])); updLayers(); };
+			chips.appendChild(b);
+		});
+		body.appendChild(chips);
+	}
+	d.c.forEach(([k, label, lo, hi, , bend = 1]) => {
 		if ((k === 'amount' && !blends) || !LSStack.uses(step, k)) return;
 		const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
-		inp.value = Math.round((step.p[k] - lo) / (hi - lo) * STACK_SLIDER_STEPS);
+		inp.value = Math.round(Math.pow((step.p[k] - lo) / (hi - lo), 1 / bend) * STACK_SLIDER_STEPS);
 		inp.addEventListener('input', () => {
-			stackLive(L, step, k, lo + (hi - lo) * inp.value / STACK_SLIDER_STEPS);
+			stackLive(L, step, k, lo + (hi - lo) * Math.pow(inp.value / STACK_SLIDER_STEPS, bend));
+			body.querySelectorAll('.chips .on').forEach(b => b.classList.remove('on'));
 			head.querySelector('.mut').textContent = sum();
 		});
 		body.appendChild(s);

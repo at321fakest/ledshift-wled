@@ -453,6 +453,32 @@ describe('Blending gradients', () => {
 	});
 });
 
+describe('Strobe step', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	// brightness 0..1 of one LED at place u when the beat clock stands at t
+	const at = (p, t, u = 0.3) => { const x = S.newStep('strobe'); Object.assign(x.p, p); const c = G.compile(S.build(S.clean({ steps: [x] })).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return G.run(c.code, { u, v: 0, t: 0, i: u, par: c.params, fr: new Array(G.MAX_FRAME).fill(t) })[0] / 255; };
+	const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, a + ', not ' + b);
+	const beats = Array.from({ length: 200 }, (_, i) => i / 20 + 0.01);
+	it('flashes with attack, hold and decay', () => {
+		const p = { freq: 1, attack: 0.2, hold: 0.2, decay: 0.4 };
+		[[0.1, 0.5], [0.3, 1], [0.6, 0.5], [0.9, 0], [5.1, 0.5]].forEach(([t, v]) => near(at(p, t), v));
+		near(at(Object.assign({ low: 0.5 }, p), 0.9), 0.5);
+		near(at({ freq: 1, attack: 1, hold: 0, decay: 1 }, 0.25), 0.507); // longer than the beat: squeezed
+		near(at({ freq: 15, hold: 0 }, 0.4), 1); // still on for a frame
+	});
+	it('every starting point stays in range, moves, and is the same on all LEDs', () => {
+		Object.keys(S.STROBES).forEach(n => {
+			const v = beats.map(t => at(S.STROBES[n], t));
+			assert.ok(Math.max(...v) > 0.6 && Math.min(...v) < 0.45, n + ' ' + Math.min(...v) + ' ' + Math.max(...v));
+			near(at(S.STROBES[n], 3.4, 0), at(S.STROBES[n], 3.4, 1));
+		});
+	});
+	it('Random makes the flashes differ', () => {
+		const peak = k => Math.max(...Array.from({ length: 50 }, (_, i) => at({ freq: 1, hold: 0.2, random: 1 }, k + i / 50)));
+		assert.ok(new Set([0, 1, 2, 3, 4, 5].map(k => peak(k).toFixed(2))).size > 3);
+	});
+});
+
 describe('Group step', () => {
 	const S = require('../wled00/data/lsmap/lsstack.js');
 	const solid = (v, blend) => { const x = S.newStep('solid'); x.p.value = v; x.s.blend = blend || 0; return x; };

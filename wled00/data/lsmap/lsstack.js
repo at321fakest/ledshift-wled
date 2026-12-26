@@ -6,7 +6,7 @@
 	A stack is {v, steps: [{t, p: {control: value}, s: {select: index}}]}. Steps run top to bottom:
 	  Effect       a WLED effect playing on its own segment under this one (one per layer, first);
 	               the steps read its picture
-	  value steps  make or change a brightness value per LED (Ramp, Noise, Solid, Sound, Level);
+	  value steps  make or change a brightness value per LED (Ramp, Noise, Solid, Strobe, Sound, Level);
 	               a second source joins the value so far by its blend (Multiply, Add, Lighten, Replace)
 	  Group        value and Colour steps combined into one named step: worked out on their own,
 	               then blended in; with a Colour inside it brings its own colours
@@ -34,7 +34,7 @@
 	const NOISE_SPREAD = 1.6;      // noise sits near the middle: spread it over black to white
 
 	// kind: 'src' makes a value, 'mod' changes it, 'col' colours it, 'fb' is the trail
-	// c: sliders [key, label, min, max, default]; sel: dropdowns {key: [label, options]}
+	// c: sliders [key, label, min, max, default, bend]; bend > 1 gives low values more of the slider; sel: dropdowns {key: [label, options]}
 	const TYPES = {
 		effect: { kind: 'fx', label: 'Effect', help: 'A WLED effect, to build on', c: [], sel: {} },
 		ramp: { kind: 'src', label: 'Ramp', help: 'Black to white along the LEDs',
@@ -42,6 +42,8 @@
 		noise: { kind: 'src', label: 'Noise', help: 'Drifting soft blobs',
 			c: [['scale', 'Scale', 0.5, 20, 3], ['speed', 'Speed', 0, 3, 0.3]], sel: { rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		solid: { kind: 'src', label: 'Solid', help: 'One brightness everywhere', c: [['value', 'Value', 0, 1, 1]], sel: {} },
+		strobe: { kind: 'src', label: 'Strobe', help: 'The whole layer flashes, flickers or wanders in brightness',
+			c: [['freq', 'Frequency', 0.1, 15, 6, 2.5], ['attack', 'Attack', 0, 1, 0], ['hold', 'Hold', 0, 1, 0.2], ['decay', 'Decay', 0, 1, 0], ['random', 'Random', 0, 1, 0], ['noise', 'Noise', 0, 1, 0], ['low', 'Lowest', 0, 1, 0]], sel: {} },
 		sound: { kind: 'src', label: 'Sound', help: 'Follows the mic',
 			c: [['gain', 'Gain', 0.1, 8, 1.5], ['decay', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
 		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },
@@ -53,6 +55,15 @@
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
 			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay']] } }
 	};
+	// starting points of a Strobe: what its sliders are set to
+	const STROBES = {
+		Strobe: { freq: 6, attack: 0, hold: 0.2, decay: 0, random: 0, noise: 0, low: 0 },
+		Pulse: { freq: 1, attack: 0.05, hold: 0.05, decay: 0.8, random: 0, noise: 0, low: 0 },
+		Breathe: { freq: 0.2, attack: 0.5, hold: 0, decay: 0.5, random: 0, noise: 0, low: 0.05 },
+		Flicker: { freq: 9, attack: 0.1, hold: 0.2, decay: 0.5, random: 0.8, noise: 0.4, low: 0.25 },
+		Noise: { freq: 1.5, attack: 0.5, hold: 0, decay: 0.5, random: 0, noise: 1, low: 0 }
+	};
+	const FLASH_MIN = 0.03;        // seconds a flash stays on at least, so that no frame misses it
 	const CURVE_MAX = 8;           // points of a Ramp's curve
 	const CURVES = { Up: [[0, 0], [1, 1]], Down: [[0, 1], [1, 0]], Peak: [[0, 0], [0.5, 1], [1, 0]], Pulse: [[0, 0], [0.35, 0], [0.4, 1], [0.6, 1], [0.65, 0], [1, 0]], Fade: [[0, 0], [0.15, 1], [1, 0]] };
 	const JOINS = ['Straight', 'Smooth', 'Steps'];
@@ -160,6 +171,7 @@
 	function summary(step) {
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
+		if (step.t === 'strobe') return r(step.p.freq) + ' per second';
 		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => q[0] !== 'amount' && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
@@ -210,6 +222,26 @@
 			return node('noisegen', { y, scale }, { type: 0, speed: 0, octaves: 4, persistence: rough in ROUGH ? ROUGH[rough] : ROUGH[1], amplitude: NOISE_SPREAD, offset: 0.5, seed });
 		};
 
+		/*
+			One brightness for every LED. Each beat is a flash: attack, hold and decay are shares of
+			the beat, squeezed to fit when they are longer than it. Random gives every flash its own
+			brightness and its own start within the time left over; Noise fades from the flashes to
+			smooth noise at the same pace.
+		*/
+		const strobe = () => {
+			const freq = ctl('freq'), attack = ctl('attack'), decay = ctl('decay'), random = ctl('random');
+			const t = node('clock', { rate: freq }), beat = node('floor', { x: t });
+			const top = node('add', { a: attack, b: node('max', { a: ctl('hold'), b: node('mul', { a: freq, b: FLASH_MIN }) }) }); // where the hold ends
+			const total = node('add', { a: top, b: decay }), len = node('max', { a: 1, b: total });
+			const chance = row => node('noise', { x: beat, y: row, z: 0 }, { scale: 1 }); // at whole numbers noise is a random number
+			const late = node('mul', { a: node('mul', { a: random, b: chance(17) }), b: node('sub', { a: len, b: total }) });
+			const f = node('sub', { a: node('mul', { a: node('fract', { x: t }), b: len }), b: late });
+			const slope = (x, w) => node('clamp', { x: node('div', { a: x, b: node('max', { a: w, b: 1e-4 }) }), lo: 0, hi: 1 });
+			const flash = node('min', { a: slope(f, attack), b: slope(node('sub', { a: total, b: f }), decay) });
+			const each = node('mul', { a: flash, b: node('mix', { a: 1, b: chance(43), t: random }) });
+			const v = node('mix', { a: each, b: node('noise', { x: t, y: 71, z: 0 }, { scale: 1 }), t: ctl('noise') });
+			return node('mix', { a: ctl('low'), b: 1, t: v });
+		};
 		const join = (a, b, blend) => !a || blend === REPLACE ? b : node(blend === OVERLAY ? 'overlay' : ['mul', 'add', 'max'][blend] || 'mul', { a, b });
 		// blends value v, and colours c when the new step has them, into what is there
 		const joinAll = (v, c, blend) => {
@@ -267,6 +299,7 @@
 					v = shape(v, step.curve, s.join);
 				} else if (step.t === 'noise') v = noise(0);
 				else if (step.t === 'solid') v = ctl('value');
+				else if (step.t === 'strobe') v = strobe();
 				else v = node('sound', { gain: ctl('gain'), decay: ctl('decay') }, { band: s.band });
 				joinAll(v, null, s.blend);
 			} else if (kind === 'mod') {
@@ -293,6 +326,6 @@
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls };
 	}
 
-	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
+	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, STROBES, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

@@ -14,6 +14,7 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Ramp | value | Repeat, Speed | Ends: Repeat / Mirror |
 | Noise | value | Scale, Speed | Detail |
 | Solid | value | Value | |
+| Strobe | value, the same for every LED | Frequency, Attack, Hold, Decay, Random, Noise, Lowest | |
 | Sound | value | Gain, Fall | Band |
 | Level | changes the value | Contrast, Offset | Invert |
 | Colour | value → colour; a second one mixes in | Repeat, Offset, Speed, Scale (Noise), Amount (when it mixes) | Mode, Ends: Repeat / Mirror, Detail (Noise) |
@@ -36,6 +37,12 @@ gradient along the LEDs, **From brightness** uses the value so far, **Noise** us
 gradient at Speed. In all but From brightness the value so far still dims the colour. Choosing Noise
 or Solid sets a Speed when it was 0, and Solid turns Ends to Mirror so it does not jump from the last
 colour to the first.
+
+**Strobe** flashes Frequency times a second. Attack, Hold and Decay are shares of one beat; when they
+add up to more than a beat they are squeezed to fit. A flash stays on for at least 0.03 s, so frames
+do not miss it. Random gives each flash its own brightness and start, Noise fades from flashes to
+smooth noise at the same pace, and Lowest is the brightness between flashes. Strobe, Pulse, Breathe,
+Flicker and Noise are buttons that only set these sliders (`STROBES`).
 
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
 steps between them), drawn in the ramp editor. It is built into the program, so the lights follow
