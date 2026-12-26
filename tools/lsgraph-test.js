@@ -657,6 +657,30 @@ describe('Sequence', () => {
 		const b = [{ s: 0, len: 1, k: 0, c: 0xFFFFFF }, { s: 1, len: 1, k: 0, c: 0xFF0000 }, { s: 16, len: 32, k: 0, c: 0xFF }], at = pos => Q.gain(s, b, pos).b;
 		assert.deepStrictEqual([at(0.03), at(0.09), at(0.5), at(1.1), at(2.9), at(3.03)], [[255, 255, 255], [255, 0, 0], [0, 0, 0], [0, 0, 255], [0, 0, 255], [255, 255, 255]]);
 	});
+	it('random layer: every hit somewhere, no repeats until all have played', () => {
+		const names = ['a', 'b', 'c', 'd'], run = (o, L, hits, blocks) => {
+			const s = seq(Object.assign({ n: 4, ho: 0.5, de: 0, rn: 1 }, o), names.slice(0, L).map((l, i) => ({ l, b: i ? [] : blocks || [0, 1, 2, 3].map(x => ({ s: x * 16, len: 16, k: 0, c: 0xFFFFFF })) }))), seen = [];
+			for (let h = 0; h < hits; h++) { const st = Q.randomStages(s, h + 0.2 < 4 ? h + 0.2 : 4 + (h + 0.2) % 4, Math.floor(h / 4), 12345); const on = st.map((q, i) => q.length ? i : -1).filter(i => i >= 0); seen.push(on.join('+')); }
+			return seen;
+		};
+		[2, 3, 4].forEach(L => {
+			const seen = run({ nr: 1 }, L, 240);
+			for (let i = 0; i < 240; i += L) assert.strictEqual(new Set(seen.slice(i, i + L)).size, L, L + ' layers, round ' + i / L);
+			assert.ok(seen.every((v, i) => !i || v !== seen[i - 1]), 'never twice in a row');
+			if (L > 2) assert.ok(new Set(Array.from({ length: 240 / L }, (_, i) => seen.slice(i * L, i * L + L).join())).size > 3, 'not always the same order');
+		});
+		const free = run({ nr: 0 }, 3, 300), cnt = [0, 1, 2].map(i => free.filter(v => v === String(i)).length);
+		assert.ok(cnt.every(c => c > 60) && free.some((v, i) => i && v === free[i - 1]), String(cnt));
+		assert.deepStrictEqual([...new Set(run({ nr: 1 }, 1, 8))], ['0']);
+	});
+	it('random layer: steps at one moment go apart, and a tail stays on its layer', () => {
+		const two = l => [{ s: 0, len: 16, k: 0, c: 0xFFFFFF }], s = seq({ n: 2, rn: 1, nr: 0, de: 0.45 }, [{ l: 'a', b: two() }, { l: 'b', b: two() }, { l: 'c', b: [] }]);
+		for (let l = 0; l < 40; l++) {
+			const lit = p => Q.randomStages(s, (l ? 2 : 0) + p, l, 99).map((q, i) => q.length ? i : -1).filter(i => i >= 0).join();
+			assert.strictEqual(lit(0.1).length, 3, 'two layers'); assert.strictEqual(lit(0.9), lit(0.1));
+		}
+		assert.ok(!Q.isEmpty(Q.write(s)) && Q.isEmpty({ on: 1, r: [['a'], ['b']] }) && Q.write(s).r.length === 3);
+	});
 	it('takes the tempo from taps and puts a beat on them', () => {
 		const tap = Q.tapper();
 		assert.strictEqual(tap(0, 0.4), null);
@@ -695,7 +719,7 @@ describe('Sequence', () => {
 	it('survives the way to the controller and refuses nonsense', () => {
 		const s = seq({ n: 5, sr: 6 }, [{ l: 'Outer "Ring"', b: Q.join([], 16, 48, R, 16) }, { l: 'x', b: [] }]), q = Q.write(s);
 		assert.deepStrictEqual(Q.write(Q.read(JSON.parse(JSON.stringify(q)))), q);
-		assert.strictEqual(q.r.length, 1);
+		assert.strictEqual(q.r.length, 2);
 		const bad = Q.read({ n: 99, bpm: 'x', at: NaN, r: [['a', 0, 40, 99, -1, 0, 1, 0, 0, 50, 1, 0, 0], 7] });
 		assert.deepStrictEqual([bad.n, bad.bpm, bad.at, bad.rows[0].b.length, bad.rows[0].b[0].len], [16, 100, 0, 1, 256]);
 		assert.ok(Q.same(null, Object.assign({}, q, { on: 0 })) && !Q.same(null, q) && Q.same(q, Object.assign({ p: 3 }, q)));

@@ -200,7 +200,7 @@
 		6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255,
 		11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255
 	};
-	let lastT = 0, leds = [], seqPos = 0;
+	let lastT = 0, leds = [], seqPos = 0, seqLoops = 0, seqSeed = 1;
 	function render() {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
@@ -227,10 +227,11 @@
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
 			seqPos += dt * q.bpm / 60;
-			if (seqPos >= 2 * q.n) seqPos = q.n + seqPos % q.n;
-			q.rows.forEach(r => {
-				if (!r.b.length) return;
-				const st = self.LSSeq.stages(q, r.b, seqPos, id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }), done = {};
+			if (seqPos >= 2 * q.n) { const k = Math.floor(seqPos / q.n) - 1; seqLoops += k; seqPos -= k * q.n; }
+			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, rnd = q.rn && self.LSSeq.randomStages(q, seqPos, seqLoops + (seqPos >= q.n ? 1 : 0), seqSeed, grad);
+			q.rows.forEach((r, k) => {
+				if (!r.b.length && !rnd) return;
+				const st = rnd ? rnd[k] : self.LSSeq.stages(q, r.b, seqPos, grad), done = {};
 				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
 					if (done[g.start + '-' + g.stop]) return;
 					done[g.start + '-' + g.stop] = 1;
@@ -321,7 +322,7 @@
 				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
 				delete q.p;
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
-				if (q.on && !was.on) seqPos = 0;
+				if (q.on && !was.on) { seqPos = seqLoops = 0; seqSeed = Math.floor(Math.random() * 1e9); }
 				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
@@ -349,7 +350,7 @@
 		}
 		saveSoon();
 	}
-	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), S.ls && S.ls.sq && S.ls.sq.r.length ? { ls: { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } } : { ls: undefined });
+	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { ls: { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } } : { ls: undefined });
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {

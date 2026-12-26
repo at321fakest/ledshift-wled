@@ -16,6 +16,9 @@ over all layers of one controller, on top of whatever they play.
   whole loop, tap it or use ‹ › to move. The patterns use the chosen squares.
 - **Merge**: while it is on, a tap makes everything in a square one block, in the color of the first.
   Choose a larger grid first. A drag across squares does the same for any stretch.
+- **Random layer**: the grid says when and how, and the controller picks the layer for every step, a new one
+  each time around. All layers take part, also those with an empty row. Steps at the same moment get
+  different layers. With **No repeats** every layer has a turn before one comes again.
 - **Beats in the loop**: 1 to 16.
 - Kinds: **Solid**, **Strobe**, **Own effect** (the layer at full brightness) and **Dark**.
 - Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail), **Fireball** (white
@@ -33,7 +36,7 @@ over all layers of one controller, on top of whatever they play.
   flashes a second).
 
 A look saves the sequence with the layers, running or not. Playing a look without one stops it. In Play,
-the picker has **Sequence** (on/off, for a button), BPM, attack, hold, decay and the level between beats
+the picker has **Sequence**, **Random layer** and **No repeats** (on/off, for a button), BPM, attack, hold, decay and the level between beats
 under **Everything**, once there is a sequence.
 
 ## How it works
@@ -48,6 +51,9 @@ compiler, only tests of the JavaScript (`tools/lsgraph-test.js`).
 - State: `{"ls":{"sq":{...}}}`. Parts that are left out stay as they are, so a slider sends only its own
   value. Turning it on starts at the first beat. Times are in 1/16 of a beat; `u` says so, and
   must come with `r`. `p` moves it to that beat. `/json/state` returns it with `p`, the position in beats.
+- Random layer remembers nothing: the layer of hit number n follows from n and a seed drawn when the
+  sequence starts (`pick()`), so the tail of a hit stays on its layer. No repeats deals the layers in
+  shuffled rounds.
 - `/lsseq.json` holds it for the next start. The pages write it together with the layers.
 - `info.ls.seq` is 1 on firmware that has it; the pages hide the editor without it.
 - Rows go by layer name. Renaming a layer in the app renames its row.

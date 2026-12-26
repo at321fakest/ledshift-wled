@@ -21,21 +21,37 @@ constexpr uint32_t GRAD = 0x2000000;  // + a WLED palette id: a gradient
 enum Kind : uint8_t { Solid, Strobe, Own, Dark, Wipe, Comet, Fireball, Sparkle }; // from Wipe on they move
 enum Way : uint8_t { Forward, Backward, FromMiddle, ToMiddle };
 
-struct Block { uint16_t start, len; uint8_t kind, way; uint32_t color; }; // start and length in 1/16 of a beat; // color 0xRRGGBB, LAYER or GRAD + id
+struct Block { uint16_t start, len; uint8_t kind, way, row; uint32_t color; }; // start and length in 1/16 of a beat; // color 0xRRGGBB, LAYER or GRAD + id
 struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blocks[first .. first+count), in order
 
 struct Seq {
-  bool on = false;
+  bool on = false, random = false, noRepeat = true;
   uint8_t beats = 3, flashes = 4;
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f;
   uint8_t rows = 0;
   Row row[MAX_ROWS];
   Block blocks[MAX_BLOCKS];
+  uint16_t order[MAX_BLOCKS], hits = 0; // all blocks by start, then row (for random)
+  uint32_t seed = 0, loops = 0;         // loops played before the one pos starts in
   float pos = 0.0f; // beats since the start; kept in the second round once the first is over
 
   void advance(float seconds) {
     pos += seconds * bpm / 60.0f;
-    if (pos >= 2.0f * beats) pos = beats + fmodf(pos, beats);
+    if (pos >= 2.0f * beats) { const int k = (int)(pos / beats) - 1; loops += k; pos -= k * beats; }
+  }
+  uint32_t loop() const { return loops + (pos >= beats ? 1 : 0); }
+
+  void sortHits() { // after the blocks changed
+    for (int i = 0; i < hits; i++) {
+      int j = i;
+      const Block &b = blocks[i];
+      for (; j > 0; j--) {
+        const Block &o = blocks[order[j - 1]];
+        if (o.start < b.start || (o.start == b.start && o.row < b.row)) break;
+        order[j] = order[j - 1];
+      }
+      order[j] = i;
+    }
   }
 };
 
@@ -49,35 +65,93 @@ inline float hash(uint32_t i, uint32_t j) {
   return (h ^ (h >> 16)) / 4294967296.0f;
 }
 
+// adds what block q does age beats after its start; the oldest goes when there are too many
+inline void addStage(const Seq &s, const Block &q, float age, Stages &out) {
+  const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
+  const bool flies = q.kind == Comet || q.kind == Fireball;
+  if (flies && age >= len) return; // out at the far end, tail and all
+  const float hold = fmaxf(fmaxf(s.attack, MIN_HOLD), (q.kind >= Wipe ? len : len - fminf(len, 1.0f) * (1.0f - s.hold)) * beat);
+  float e;
+  if (flies)         e = 1.0f;
+  else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
+  else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay) : 0.0f;
+  if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
+  if (e <= 0.0f) return;
+  if (out.n == MAX_STAGES) { for (int k = 1; k < MAX_STAGES; k++) out.s[k - 1] = out.s[k]; out.n--; }
+  Stage &g = out.s[out.n++];
+  g.kind = q.kind; g.way = q.way; g.own = q.kind == Own || q.color == LAYER;
+  g.pal = q.kind != Own && q.kind != Dark && q.color >= GRAD ? q.color & 255 : -1;
+  const uint32_t c = q.kind == Dark || q.color >= LAYER ? 0 : q.color;
+  for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
+  g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
+  if (q.kind >= Wipe || g.pal >= 0) out.still = false;
+}
+
 // the blocks of a row that do something now, older ones first: a new one covers the tail of the last
 inline void stages(const Seq &s, const Row &r, Stages &out) {
   out.n = 0; out.still = true;
   if (r.count == 0) return;
   const Block *b = s.blocks + r.first;
-  const float beat = 60.0f / s.bpm, at = fmodf(s.pos, s.beats) * TICKS, rate = fminf(s.flashes, MAX_HZ * beat);
+  const float at = fmodf(s.pos, s.beats) * TICKS;
   int cur = r.count - 1;
   while (cur > 0 && b[cur].start > at) cur--;
   if (b[cur].start > at) cur = r.count - 1; // the last one, from the round before
   for (int j = r.count > MAX_STAGES ? r.count - MAX_STAGES + 1 : 1; j <= r.count; j++) {
     const Block &q = b[(cur + j) % r.count];
-    const float len = q.len / (float)TICKS, age = (at >= q.start ? at - q.start : at - q.start + s.beats * TICKS) / TICKS;
-    if (age > s.pos) continue; // has not played yet
-    const bool flies = q.kind == Comet || q.kind == Fireball;
-    if (flies && age >= len) continue; // out at the far end, tail and all
-    const float t = age * beat, hold = fmaxf(fmaxf(s.attack, MIN_HOLD), (q.kind >= Wipe ? len : len - fminf(len, 1.0f) * (1.0f - s.hold)) * beat);
-    float e;
-    if (flies)         e = 1.0f;
-    else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
-    else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay) : 0.0f;
-    if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
-    if (e <= 0.0f) continue;
-    Stage &g = out.s[out.n++];
-    g.kind = q.kind; g.way = q.way; g.own = q.kind == Own || q.color == LAYER;
-    g.pal = q.kind != Own && q.kind != Dark && q.color >= GRAD ? q.color & 255 : -1;
-    const uint32_t c = q.kind == Dark || q.color >= LAYER ? 0 : q.color;
-    for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
-    g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
-    if (q.kind >= Wipe || g.pal >= 0) out.still = false;
+    const float age = (at >= q.start ? at - q.start : at - q.start + s.beats * TICKS) / TICKS;
+    if (age <= s.pos) addStage(s, q, age, out); // else it has not played yet
+  }
+}
+
+// 0..n-1 in an order that depends on seed and key only
+inline void shuffle(uint32_t seed, uint32_t key, int n, uint8_t* p) {
+  for (int i = 0; i < n; i++) p[i] = i;
+  for (int i = n - 1; i > 0; i--) { const int j = (int)(hash(seed + i * 7919u, key) * (i + 1)); const uint8_t x = p[i]; p[i] = p[j]; p[j] = x; }
+}
+
+// Random layer: the row hit number n plays on, first = the number of the first hit at the same moment (see lsseq.js)
+inline int pick(const Seq &s, uint32_t n, uint32_t first) {
+  uint8_t p[MAX_ROWS], before[MAX_ROWS];
+  const int layers = s.rows;
+  if (!s.noRepeat) { shuffle(s.seed, first, layers, p); return p[n - first]; }
+  if (layers == 2) { shuffle(s.seed, 0, 2, p); return p[n % 2]; }
+  const uint32_t round = n / layers;
+  shuffle(s.seed, round, layers, p);
+  if (round > 0 && layers > 2) {
+    shuffle(s.seed, round - 1, layers, before);
+    if (p[0] == before[layers - 1]) { p[0] = p[1]; p[1] = before[layers - 1]; }
+  }
+  return p[n % layers];
+}
+
+// the rows of the latest hits, worked out once per frame; then stages() for each row
+constexpr int MAX_BACK = 64; // hits looked back for what still shows
+struct Picks { int n, cur; int8_t row[MAX_BACK]; }; // row[j]: of the hit j before the current one, -1 = none
+
+inline void pickRows(const Seq &s, Picks &out) {
+  const float at = fmodf(s.pos, s.beats) * TICKS;
+  out.cur = s.hits - 1;
+  while (out.cur >= 0 && s.blocks[s.order[out.cur]].start > at) out.cur--;
+  out.n = s.hits < MAX_BACK ? s.hits : MAX_BACK;
+  for (int j = 0; j < out.n; j++) {
+    int i = out.cur - j;
+    uint32_t l = s.loop();
+    out.row[j] = -1;
+    if (i < 0) { if (l == 0) continue; i += s.hits; l--; } // has not played yet
+    int first = i;
+    while (first > 0 && s.blocks[s.order[first - 1]].start == s.blocks[s.order[i]].start) first--;
+    out.row[j] = pick(s, l * s.hits + i, l * s.hits + first);
+  }
+}
+
+inline void randomStages(const Seq &s, const Picks &picks, int row, Stages &out) {
+  out.n = 0; out.still = true;
+  const float at = fmodf(s.pos, s.beats) * TICKS;
+  for (int j = picks.n - 1; j >= 0; j--) { // older ones first
+    if (picks.row[j] != row) continue;
+    const int i = picks.cur - j;
+    const Block &q = s.blocks[s.order[i < 0 ? i + s.hits : i]];
+    addStage(s, q, (at - q.start) / TICKS + (i < 0 ? s.beats : 0), out);
   }
 }
 

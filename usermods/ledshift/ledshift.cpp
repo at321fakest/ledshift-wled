@@ -601,6 +601,12 @@ class LEDshiftUsermod : public Usermod {
       part(F("am"), seq.ambient, 0, 1);
       part(F("tl"), seq.tail, 0.05f, 1);
       seq.flashes = flashes;
+      const auto flag = [&q](const __FlashStringHelper* key, bool &v) { // 0, 1, true, false or "t"
+        const JsonVariant x = q[key];
+        v = x.is<int>() ? x.as<int>() != 0 : getBoolVal(x, v);
+      };
+      flag(F("rn"), seq.random);
+      flag(F("nr"), seq.noRepeat);
       JsonArray rows = q["r"];
       if ((uint8_t)beats != seq.beats) { seq.pos = fmodf(seq.pos, seq.beats); seq.beats = beats; }
       if (!rows.isNull()) {
@@ -620,19 +626,22 @@ class LEDshiftUsermod : public Usermod {
             const int start = ticks ? v & 255 : v * lsseq::TICKS, len = ticks ? (v >> 8) & 511 : (r[j + 1] | 1) * lsseq::TICKS, kind = ticks ? v >> 17 : r[j + 2] | 0;
             if (start < end || start >= total || kind < 0 || kind > 31) continue;
             lsseq::Block &b = seq.blocks[used++];
+            b.row = n;
             b.start = start; b.len = constrain(len, 1, total - start); b.kind = kind & 7; b.way = kind >> 3;
             const uint32_t color = r[j + size - 1] | 0;
             b.color = color == lsseq::LAYER || (color >= lsseq::GRAD && color <= lsseq::GRAD + 255) ? color : color & 0xFFFFFF;
             end = start + b.len;
             row.count++;
           }
-          if (row.count) n++;
+          n++; // also without blocks: a layer Random layer can pick
         }
-        seq.rows = n;
+        seq.hits = used;
+        seq.sortHits();
+        seq.rows = used ? n : 0;
       }
       const JsonVariant sw = q["on"]; // 0 or 1; also true, false and "t" (the other way round)
       const bool on = sw.is<int>() ? sw.as<int>() != 0 : getBoolVal(sw, seq.on);
-      if (on && !seq.on) { seq.pos = 0.0f; seqMs = millis(); }
+      if (on && !seq.on) { seq.pos = 0.0f; seq.loops = 0; seq.seed = hw_random(); seqMs = millis(); }
       seq.on = on;
       const float at = q["p"] | -1.0f; // tap tempo puts a beat where the finger was
       if (at >= 0.0f && at < 1000.0f) seq.pos = at < 2 * seq.beats ? at : seq.beats + fmodf(at, seq.beats);
@@ -747,10 +756,13 @@ class LEDshiftUsermod : public Usermod {
       seq.advance(dt);
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
       const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
+      lsseq::Picks picks;
+      if (seq.random) lsseq::pickRows(seq, picks);
       for (unsigned r = 0; r < seq.rows; r++) {
         const lsseq::Row &row = seq.row[r];
+        if (!row.count && !seq.random) continue;
         lsseq::Stages st;
-        lsseq::stages(seq, row, st);
+        if (seq.random) lsseq::randomStages(seq, picks, r, st); else lsseq::stages(seq, row, st);
         if (st.n == 0 && seq.ambient >= 1.0f) continue;
         for (int j = 0; j < st.n; j++) if (st.s[j].pal >= 0) strip.getSegment(0).loadPalette(seqPal[j], st.s[j].pal); // read each frame, so an edited gradient shows at once
         const auto grad = [this](int j, float place, float* c) {
@@ -792,6 +804,8 @@ class LEDshiftUsermod : public Usermod {
       q[F("am")] = seq.ambient;
       q[F("sr")] = seq.flashes;
       q[F("tl")] = seq.tail;
+      q[F("rn")] = seq.random ? 1 : 0;
+      q[F("nr")] = seq.noRepeat ? 1 : 0;
       q["p"] = seq.on ? seq.pos : 0.0f;
       JsonArray rows = q.createNestedArray("r");
       for (unsigned r = 0; r < seq.rows; r++) {
