@@ -14,6 +14,8 @@
   - JSON state {"ls":{"gp":[slot, k, value, k, value, ...]}} sets live controls of the graph in a
     slot (Control nodes, OP_PARAM) in RAM: sliders move the running effect without a file write.
     The program file carries their saved values ("params").
+  - JSON state {"ls":{"sq":{...}}} sets the sequence (ls_seq.h): layers lit on the beats of a loop, drawn
+    over all segments. Parts that are left out stay as they are; /lsseq.json holds it for the next start.
   - Trigger / Sound nodes run once per frame in the program's "frame" part; their state lives in
     the segment's effect data, before the previous frame Feedback keeps.
   - Sound comes from the LEDshift app (phone mic, UDP "LSA1" packets on PHONE_AUDIO_PORT) while
@@ -21,6 +23,7 @@
 */
 #include "wled.h"
 #include "ls_vm.h"
+#include "ls_seq.h"
 
 // paletteBlend: 0 - wrap when moving, 1 - always wrap, 2 - never wrap, 3 - none (same as FX.cpp)
 #define PALETTE_SOLID_WRAP (paletteBlend == 1 || paletteBlend == 3)
@@ -560,6 +563,9 @@ class LEDshiftUsermod : public Usermod {
     bool clockLeader = false;
     uint16_t beatSec = 10;
     unsigned long lastBeat = 0;
+    lsseq::Seq seq;
+    unsigned long seqMs = 0;   // when the sequence was last moved on
+    bool seqPending = true;    // read /lsseq.json once the strip runs
     bool groupsPending = true; // apply /lsgroups.json once the strip runs
     bool phoneAudio = true;    // listen for the app's sound levels
     bool phoneUdpOn = false;
@@ -576,6 +582,60 @@ class LEDshiftUsermod : public Usermod {
         phoneMs = millis();
         phoneSeen = true;
       }
+    }
+
+    // takes the parts of a sequence that q has; turning it on starts at step 1
+    void setSequence(JsonObject q) {
+      const auto part = [&q](const __FlashStringHelper* key, float &v, float lo, float hi) {
+        const float x = q[key] | v;
+        if (std::isfinite(x)) v = constrain(x, lo, hi);
+      };
+      float steps = seq.steps, flashes = seq.flashes;
+      part(F("n"), steps, 2, lsseq::MAX_STEPS);
+      part(F("sr"), flashes, 1, 8);
+      part(F("bpm"), seq.bpm, 20, 300);
+      part(F("at"), seq.attack, 0, 3);
+      part(F("ho"), seq.hold, 0.05f, 1);
+      part(F("de"), seq.decay, 0, 3);
+      part(F("am"), seq.ambient, 0, 1);
+      seq.flashes = flashes;
+      JsonArray rows = q["r"];
+      if ((uint8_t)steps != seq.steps) { seq.pos = fmodf(seq.pos, seq.steps); seq.steps = steps; }
+      if (!rows.isNull()) {
+        seq.rows = 0; // the frame being drawn meanwhile leaves the layers alone
+        int used = 0, n = 0;
+        for (JsonArray r : rows) {
+          if (n >= lsseq::MAX_ROWS) break;
+          lsseq::Row &row = seq.row[n];
+          strlcpy(row.name, r[0] | "", sizeof(row.name));
+          row.first = used; row.count = 0;
+          int end = 0; // blocks come in order and do not overlap
+          for (size_t j = 1; j + 3 < r.size() && used < lsseq::MAX_BLOCKS; j += 4) {
+            const int start = r[j] | -1, len = r[j + 1] | 1, kind = r[j + 2] | 0;
+            if (start < end || start >= seq.steps || kind < 0 || kind > lsseq::Dark) continue;
+            lsseq::Block &b = seq.blocks[used++];
+            b.start = start; b.len = constrain(len, 1, seq.steps - start); b.kind = kind;
+            b.color = (r[j + 3] | 0) & 0xFFFFFF;
+            end = start + b.len;
+            row.count++;
+          }
+          if (row.count) n++;
+        }
+        seq.rows = n;
+      }
+      const JsonVariant sw = q["on"]; // 0 or 1; also true, false and "t" (the other way round)
+      const bool on = sw.is<int>() ? sw.as<int>() != 0 : getBoolVal(sw, seq.on);
+      if (on && !seq.on) { seq.pos = 0.0f; seqMs = millis(); }
+      seq.on = on;
+      stateChanged = true; // tell the other pages
+    }
+
+    void loadSequence() {
+      if (!WLED_FS.exists(F("/lsseq.json"))) { seqPending = false; return; }
+      if (!requestJSONBufferLock(USERMOD_ID_LEDSHIFT)) return; // busy: try again next loop
+      seqPending = false;
+      if (readObjectFromFile(PSTR("/lsseq.json"), nullptr, pDoc)) setSequence(pDoc->as<JsonObject>());
+      releaseJSONBufferLock();
     }
 
     // Map groups are segments. /lsgroups.json is a /json/state body ({"seg":[...]}, one named
@@ -669,7 +729,64 @@ class LEDshiftUsermod : public Usermod {
       phoneUdpOn = phoneAudio && phoneUdp.begin(PHONE_AUDIO_PORT);
     }
 
+    // the sequence over the finished picture: every segment with the name of a row, masks included
+    void handleOverlayDraw() override {
+      const unsigned long now = millis();
+      const float dt = min(now - seqMs, 1000UL) * 0.001f;
+      seqMs = now;
+      if (!seq.on || !seq.rows) return;
+      seq.advance(dt);
+      if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
+      const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
+      for (unsigned r = 0; r < seq.rows; r++) {
+        const lsseq::Row &row = seq.row[r];
+        const lsseq::Gain g = lsseq::gain(seq, row);
+        const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
+        if (a == 256 && !(add[0] | add[1] | add[2])) continue;
+        unsigned doneStart = 0, doneStop = 0; // a layer's mask covers the same LEDs: once is enough
+        for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
+          const Segment &s = strip.getSegment(i);
+          if (!s.isActive() || (s.start == doneStart && s.stop == doneStop)) continue;
+          char unnamed[16];
+          const char* name = s.name;
+          if (!name || !*name) { snprintf_P(unnamed, sizeof(unnamed), PSTR("Layer %u"), i + 1); name = unnamed; } // as the pages call it
+          if (strncmp(name, row.name, lsseq::NAME_LEN - 1) != 0) continue;
+          doneStart = s.start; doneStop = s.stop;
+          for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++) {
+            const unsigned at = y * width + x;
+            if (at >= total) break;
+            const uint32_t c = strip.getPixelColor(at);
+            strip.setPixelColor(at, RGBW32(min(255U, (R(c) * a >> 8) + add[0]), min(255U, (G(c) * a >> 8) + add[1]), min(255U, (B(c) * a >> 8) + add[2]), W(c) * a >> 8));
+          }
+        }
+      }
+    }
+
+    void addToJsonState(JsonObject& root) override {
+      if (!seq.rows) return;
+      JsonObject q = root.createNestedObject(F("ls")).createNestedObject(F("sq"));
+      q["on"] = seq.on ? 1 : 0;
+      q["n"] = seq.steps;
+      q[F("bpm")] = seq.bpm;
+      q[F("at")] = seq.attack;
+      q[F("ho")] = seq.hold;
+      q[F("de")] = seq.decay;
+      q[F("am")] = seq.ambient;
+      q[F("sr")] = seq.flashes;
+      q["p"] = seq.on ? seq.pos : 0.0f;
+      JsonArray rows = q.createNestedArray("r");
+      for (unsigned r = 0; r < seq.rows; r++) {
+        JsonArray row = rows.createNestedArray();
+        row.add((const char*)seq.row[r].name);
+        for (unsigned j = 0; j < seq.row[r].count; j++) {
+          const lsseq::Block &b = seq.blocks[seq.row[r].first + j];
+          row.add(b.start); row.add(b.len); row.add(b.kind); row.add(b.color);
+        }
+      }
+    }
+
     void loop() override {
+      if (seqPending && !strip.isUpdating()) loadSequence();
       if (phoneUdpOn) readPhoneAudio();
       if (mc.on) {
         const unsigned long now = millis();
@@ -746,6 +863,8 @@ class LEDshiftUsermod : public Usermod {
         const int slot = beat[0] | -1, k = beat[1] | -1;
         if (slot >= 0 && slot <= MAX_SLOT && k >= 0 && k < lsvm::MAX_FRAME) { beatK = k; beatSlot = slot; }
       }
+      JsonObject sq = ls[F("sq")];
+      if (!sq.isNull()) setSequence(sq);
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;
       for (CachedProgram &p : cache) p.stale = true; // replaced in loop(), so the lights do not blink
@@ -766,6 +885,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
+      ls[F("seq")] = 1;   // has a sequence ({"ls":{"sq":..}})
       ls[F("slots")] = MAX_SLOT;
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }

@@ -200,7 +200,7 @@
 		6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255,
 		11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255
 	};
-	let lastT = 0, leds = [];
+	let lastT = 0, leds = [], seqPos = 0;
 	function render() {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
@@ -223,6 +223,20 @@
 				leds[at] = b.map((v, k) => v + ((mix ? mix(c[k], v) : c[k]) - v) * o);
 			}
 		});
+		const sq = S.ls && S.ls.sq;
+		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
+			const q = self.LSSeq.read(sq);
+			seqPos += dt * q.bpm / 60;
+			if (seqPos >= 2 * q.n) seqPos = q.n + seqPos % q.n;
+			q.rows.forEach(r => {
+				const { a, b } = self.LSSeq.gain(q, r.b, seqPos), done = {};
+				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
+					if (done[g.start + '-' + g.stop]) return;
+					done[g.start + '-' + g.stop] = 1;
+					for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = leds[i].map((v, k) => Math.min(255, v * a + b[k]));
+				});
+			});
+		}
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
@@ -302,6 +316,13 @@
 		if (o.seg) applySegs(o.seg);
 		if (o.bri != null || o.on != null || o.seg) S.ps = -1;
 		if (o.ls) {
+			if (o.ls.sq) {
+				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
+				delete q.p;
+				if (q.on && !was.on) seqPos = 0;
+				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
+				S.ps = -1;
+			}
 			if (o.ls.reload) Object.keys(programs).forEach(k => delete programs[k]);
 			if (o.ls.groups) { const g = readJson('lsgroups.json'); if (g && g.seg) applySegs(g.seg.concat(Array.from({ length: Math.max(0, S.seg.length - g.seg.length) }, (_, i) => ({ id: g.seg.length + i, stop: 0 })))); }
 			const gp = o.ls.gp, p = Array.isArray(gp) && program(gp[0]);
@@ -325,7 +346,7 @@
 		}
 		saveSoon();
 	}
-	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S));
+	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), S.ls && S.ls.sq && S.ls.sq.r.length ? { ls: { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } } : { ls: undefined });
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {
@@ -333,7 +354,7 @@
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };

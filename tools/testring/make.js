@@ -61,7 +61,7 @@ const seed = {
 };
 
 // ---------- the pages ----------
-fs.writeFileSync(path.join(out, 'testring.js'), `self.TESTRING_SEED = ${JSON.stringify(seed)};\n` + read(path.join(PAGES, 'lsgraph.js')) + '\n' + read(path.join(__dirname, 'sim.js')));
+fs.writeFileSync(path.join(out, 'testring.js'), `self.TESTRING_SEED = ${JSON.stringify(seed)};\n` + read(path.join(PAGES, 'lsgraph.js')) + '\n' + read(path.join(PAGES, 'lsseq.js')) + '\n' + read(path.join(__dirname, 'sim.js')));
 fs.readdirSync(PAGES).filter(f => f.endsWith('.js')).forEach(f => fs.copyFileSync(path.join(PAGES, f), path.join(out, f)));
 fs.copyFileSync(path.join(ROOT, 'wled00/data/common.js'), path.join(out, 'common.js'));
 const HEAD = /<head>/i;

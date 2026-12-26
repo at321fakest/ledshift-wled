@@ -26,3 +26,4 @@ A program slot on a 4 MB controller holds 1,572,864 bytes.
 |---|---|---|
 | `esp32dev`, scripts copied into every page | 1,547,344 | 25,520 |
 | `ledshift`, scripts shared | 1,420,112 | 152,752 |
+| `ledshift` with the sequencer (`sequence.md`) | 1,433,104 | 139,760 |

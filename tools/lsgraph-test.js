@@ -581,6 +581,62 @@ describe('Drivers', () => {
 	});
 });
 
+describe('Sequence', () => {
+	const Q = require('../wled00/data/lsmap/lsseq.js'), W = { k: 0, c: 0xFFFFFF }, R = { k: 0, c: 0xFF0000 };
+	const seq = (o, rows) => Object.assign(Q.read({}), { on: true, bpm: 60, ho: 0.5, de: 0.25 }, o, { rows });
+	it('lights three layers one after another and loops', () => {
+		const p = Q.pattern('down', ['a', 'b', 'c'], W, 3), s = seq({ n: p.n }, p.rows);
+		assert.strictEqual(p.n, 3);
+		for (const pos of [0.1, 1.1, 2.1, 3.1, 4.1, 5.1]) assert.deepStrictEqual(p.rows.map(r => Q.gain(s, r.b, pos).b[0]), [0, 1, 2].map(i => i === Math.floor(pos) % 3 ? 255 : 0));
+	});
+	it('attack, hold and decay in seconds, whatever the tempo', () => {
+		const b = [{ s: 0, len: 1, k: 0, c: 0xFFFFFF }], at = (o, t, bpm = 60) => Q.gain(seq(Object.assign({ n: 4, bpm }, o), []), b, t * bpm / 60).b[0] / 255;
+		assert.ok(Math.abs(at({ at: 0.2 }, 0.1) - 0.5) < 1e-9 && at({}, 0.49) === 1);
+		assert.ok(Math.abs(at({}, 0.625) - 0.5) < 1e-9 && at({}, 0.8) === 0);
+		assert.ok(Math.abs(at({}, 0.25 + 0.125, 120) - 0.5) < 1e-9);
+	});
+	it('keeps layers under it at the level between beats, and Own effect brings them up', () => {
+		const s = seq({ am: 0.2, de: 0 }, []);
+		assert.deepStrictEqual([Q.gain(s, [{ s: 0, len: 1, k: 2, c: 0 }], 0.1).a, Q.gain(s, [{ s: 0, len: 1, k: 2, c: 0 }], 1.1).a, Q.gain(s, [{ s: 0, len: 1, k: 3, c: 0 }], 0.1).a, Q.gain(s, [], 0.1).a], [1, 0.2, 0, 1]);
+	});
+	it('does not show the end of a round that never played', () => {
+		const s = seq({ n: 2, de: 3 }, []), b = [{ s: 1, len: 1, k: 0, c: 0xFFFFFF }];
+		assert.strictEqual(Q.gain(s, b, 0.1).b[0], 0);
+		assert.ok(Q.gain(s, b, 2.1).b[0] > 0);
+	});
+	it('strobes inside a block, at most 15 times a second', () => {
+		const s = seq({ sr: 4, bpm: 300, ho: 1, de: 0 }, []), b = [{ s: 0, len: 2, k: 1, c: 0xFFFFFF }];
+		let rises = 0, was = 0;
+		for (let t = 0; t < 2; t += 0.001) { const v = Q.gain(s, b, t).b[0]; if (v && !was) rises++; was = v; }
+		assert.strictEqual(rises, 6); // 0.4 s
+	});
+	it('taps, joins and cuts blocks', () => {
+		let b = Q.tap([], 2, W);
+		b = Q.join(b, 0, 1, R);
+		assert.deepStrictEqual(b.map(q => [q.s, q.len, q.c]), [[0, 2, 0xFF0000], [2, 1, 0xFFFFFF]]);
+		assert.deepStrictEqual(Q.join(Q.join([], 0, 5, R), 3, 2, W).map(q => [q.s, q.len]), [[0, 2], [2, 2], [4, 2]]);
+		assert.strictEqual(Q.tap(b, 1, W)[0].c, 0xFFFFFF);
+		assert.strictEqual(Q.tap(b, 1, R).length, 1);
+	});
+	it('survives the way to the controller and refuses nonsense', () => {
+		const s = seq({ n: 5, sr: 6 }, [{ l: 'Outer "Ring"', b: Q.join([], 1, 3, R) }, { l: 'x', b: [] }]), q = Q.write(s);
+		assert.deepStrictEqual(Q.write(Q.read(JSON.parse(JSON.stringify(q)))), q);
+		assert.strictEqual(q.r.length, 1);
+		const bad = Q.read({ n: 99, bpm: 'x', at: NaN, r: [['a', 0, 40, 9, -1, 0, 1, 0, 0, 50, 1, 0, 0], 7] });
+		assert.deepStrictEqual([bad.n, bad.bpm, bad.at, bad.rows[0].b.length, bad.rows[0].b[0].len], [16, 100, 0, 1, 16]);
+		assert.ok(Q.same(null, Object.assign({}, q, { on: 0 })) && !Q.same(null, q) && Q.same(q, Object.assign({ p: 3 }, q)));
+	});
+	it('patterns fill every layer and stay in range', () => {
+		['down', 'up', 'back', 'random', 'all'].forEach(k => [1, 2, 3, 9, 16].forEach(n => {
+			const p = Q.pattern(k, Array.from({ length: n }, (_, i) => 'L' + i), W, 6);
+			assert.ok(p.n >= 2 && p.n <= 16, k + n);
+			p.rows.forEach(r => assert.deepStrictEqual(Q.fit(r.b, p.n), r.b));
+			assert.ok(p.rows.some(r => r.b.length));
+		}));
+		assert.strictEqual(Q.pattern('back', ['a', 'b', 'c'], W, 3).n, 4);
+	});
+});
+
 describe('Play board changes', () => {
 	const P = require('../wled00/data/lsmap/lsplay.js');
 	const clear = b => b.widgets.every((a, i) => a.x >= 0 && a.x + a.w <= P.COLS && b.widgets.every((c, j) => i === j || !(a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h)));
