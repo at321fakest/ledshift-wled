@@ -36,7 +36,7 @@ a button; either way round):
 - brightness and power of the controller, and (buttons) its looks.
 
 A button is a **Toggle** (tap on, tap off), a **Piano key** (on while held) or an **Action** (below).
-Toggle and Piano key can fade in and out, in seconds. A pad can spring back to the middle.
+Toggle and Piano key can fade in and out (**Attack** and **Decay**, 0 to 5 seconds). A pad can spring back to the middle.
 
 In the file a parameter is a *map* (`wled00/data/lsmap/lsplay.js`). A step is found by its kind and
 place, not by its slot, so a control works on with another look when the layer has such a step, and is
@@ -59,7 +59,7 @@ override the list; the override is kept in the browser.
 ### Actions
 
 Power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a
-chosen colour) or blackout while held, or set a value. Next effect and next palette use WLED's `"~"`
+chosen colour) or blackout while held (Attack and Decay, below), or set a value. Next effect and next palette use WLED's `"~"`
 increment, and next preset cycles `"ps":"<first>~<last>~"` over the saved presets.
 
 ### Acts on
@@ -82,8 +82,13 @@ other segments are added or removed. Once a controller has sections, they also s
 
 ### Flash and blackout
 
+In the picker of a button they are under each layer (**Play over this layer**) and, for everything at
+once, under **Actions**. The panel has the colour, **Attack** (how long it rises) and **Decay** (how long
+it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it
+falls rises from there. The page fades the opacity of the temporary segment, 25 steps a second.
+
 A held Flash or Blackout puts a temporary segment (named `ls-hold`) in solid colour over the LEDs it
-acts on, above every other segment, and deletes it on release (after at least 120 ms, so a tap
+acts on, above every other segment, and deletes it after the decay (it stays at least 120 ms, so a tap
 still shows). The look underneath keeps running and is unchanged afterwards. The command carries
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
 lists, and the deleted segment's slot is reused by the next hold.
