@@ -11,7 +11,7 @@ controller on the map.
 | File | Where | Purpose |
 |---|---|---|
 | `wled00/data/lsmap/map.htm` | built into firmware as `/map` and `/map.htm` | the editor |
-| `wled00/data/lsmap/lsmap.js` | inlined into the editor | map model and compiler; also loaded by `tools/lsmap-test.js` |
+| `wled00/data/lsmap/lsmap.js` | part of `ls.js`, which every LEDshift page loads | map model and compiler; also loaded by `tools/lsmap-test.js` |
 | `/lsmap.json` | filesystem of the controller serving the editor | the map source (fixtures, controllers) |
 | `/ledmap.json` | filesystem of every controller on the map | standard WLED ledmap generated from the source |
 
