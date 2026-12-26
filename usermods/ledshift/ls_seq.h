@@ -13,15 +13,18 @@ namespace lsseq {
 constexpr int MAX_STEPS = 16, MAX_ROWS = 16, MAX_BLOCKS = 128; // as in lsseq.js
 constexpr int NAME_LEN = 33;       // a segment name (WLED_MAX_SEGNAME_LEN) and its end
 constexpr float MAX_HZ = 15.0f;    // fastest strobe the frame rate shows cleanly
-enum Kind : uint8_t { Solid, Strobe, Own, Dark };
+constexpr float EMBER_HZ = 25.0f, SPARK_HZ = 6.0f, SPARK_PART = 0.25f; // see lsseq.js
+constexpr uint32_t LAYER = 0x1000000; // color of a block that shows the layer's own effect
+enum Kind : uint8_t { Solid, Strobe, Own, Dark, Wipe, Comet, Fireball, Sparkle }; // from Wipe on they move
+enum Way : uint8_t { Forward, Backward, FromMiddle, ToMiddle };
 
-struct Block { uint8_t start, len, kind; uint32_t color; }; // color 0xRRGGBB
+struct Block { uint8_t start, len, kind, way; uint32_t color; }; // color 0xRRGGBB or LAYER
 struct Row { char name[NAME_LEN]; uint8_t first, count; };   // its blocks: blocks[first .. first+count), in order
 
 struct Seq {
   bool on = false;
   uint8_t steps = 3, flashes = 4;
-  float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f;
+  float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f;
   uint8_t rows = 0;
   Row row[MAX_ROWS];
   Block blocks[MAX_BLOCKS];
@@ -33,29 +36,80 @@ struct Seq {
   }
 };
 
-// a pixel channel p becomes p × a + b[channel]
-struct Gain { float a, b[3]; };
+// a block at work: how strong, how far across (0..1), its age in seconds
+struct Stage { uint8_t kind, way; bool own; float c[3], e, x, t; };
+struct Stages { Stage s[MAX_STEPS]; int n; bool still; }; // still: no moving ones, every LED gets the same
 
-inline Gain gain(const Seq &s, const Row &r) {
-  Gain g{s.ambient, {0.0f, 0.0f, 0.0f}};
-  if (r.count == 0) { g.a = 1.0f; return g; }
+inline float hash(uint32_t i, uint32_t j) {
+  uint32_t h = i * 374761393u + j * 668265263u;
+  h = (h ^ (h >> 13)) * 1274126177u;
+  return (h ^ (h >> 16)) / 4294967296.0f;
+}
+
+// the blocks of a row that do something now, older ones first: a new one covers the tail of the last
+inline void stages(const Seq &s, const Row &r, Stages &out) {
+  out.n = 0; out.still = true;
+  if (r.count == 0) return;
   const Block *b = s.blocks + r.first;
   const float beat = 60.0f / s.bpm, at = fmodf(s.pos, s.steps), rate = fminf(s.flashes, MAX_HZ * beat);
   int cur = r.count - 1;
   while (cur > 0 && b[cur].start > at) cur--;
   if (b[cur].start > at) cur = r.count - 1; // the last one, from the round before
-  for (int j = 1; j <= r.count; j++) { // older blocks first: a new one covers the tail of the last
+  for (int j = 1; j <= r.count && out.n < MAX_STEPS; j++) {
     const Block &q = b[(cur + j) % r.count];
     const float age = at >= q.start ? at - q.start : at - q.start + s.steps;
     if (age > s.pos) continue; // has not played yet
-    const float t = age * beat, hold = fmaxf(s.attack, (q.len - 1 + s.hold) * beat);
+    const bool flies = q.kind == Comet || q.kind == Fireball;
+    if (flies && age >= q.len) continue; // out at the far end, tail and all
+    const float t = age * beat, hold = fmaxf(s.attack, q.kind >= Wipe ? q.len * beat : (q.len - 1 + s.hold) * beat);
     float e;
-    if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
-    else          e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay) : 0.0f;
+    if (flies)         e = 1.0f;
+    else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
+    else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay) : 0.0f;
     if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
-    g.a = g.a * (1.0f - e) + (q.kind == Own ? e : 0.0f);
-    const uint32_t c = q.kind > Strobe ? 0 : q.color;
-    for (int k = 0; k < 3; k++) g.b[k] = g.b[k] * (1.0f - e) + ((c >> (16 - 8 * k)) & 255) * e;
+    if (e <= 0.0f) continue;
+    Stage &g = out.s[out.n++];
+    g.kind = q.kind; g.way = q.way; g.own = q.kind == Own || q.color == LAYER;
+    const uint32_t c = q.kind == Dark || q.color == LAYER ? 0 : q.color;
+    for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
+    g.e = e; g.x = fminf(1.0f, age / q.len); g.t = t;
+    if (q.kind >= Wipe) out.still = false;
+  }
+}
+
+// a pixel channel p becomes p × a + b[channel]
+struct Gain { float a, b[3]; };
+
+// what the stages do to LED i of the n LEDs of a layer
+inline Gain led(const Seq &s, const Stages &st, int i, int n) {
+  Gain g{s.ambient, {0.0f, 0.0f, 0.0f}};
+  for (int j = 0; j < st.n; j++) {
+    const Stage &q = st.s[j];
+    float m = q.e, c[3] = {q.c[0], q.c[1], q.c[2]};
+    if (q.kind >= Wipe) {
+      const float u = (i + 0.5f) / n, mid = fabsf(2.0f * u - 1.0f), edge = (q.way >= FromMiddle ? 3.0f : 1.5f) / n;
+      const float v = q.way == Backward ? 1.0f - u : q.way == FromMiddle ? mid : q.way == ToMiddle ? 1.0f - mid : u;
+      if (q.kind == Wipe) m *= fmaxf(0.0f, fminf(1.0f, (q.x * (1.0f + edge) - v) / edge));
+      else if (q.kind == Sparkle) {
+        const float p = q.t * SPARK_HZ + hash(i, 7);
+        const int cell = (int)p;
+        const float f = 1.0f - (p - cell);
+        m *= hash(i, cell + 100) < SPARK_PART ? f * f : 0.0f;
+      } else {
+        const float d = q.x * (1.0f + s.tail) - v, near = 1.0f - d / s.tail; // behind the head
+        m = d < 0.0f ? fmaxf(0.0f, 1.0f + d / edge) : near > 0.0f ? near * near : 0.0f;
+        if (q.kind == Fireball) {
+          const int tick = (int)(q.t * EMBER_HZ);
+          if (d > edge) m *= 0.5f + 0.5f * hash(i, tick);
+          if (d > 0.0f && d < s.tail * 1.6f && hash(i, (tick >> 1) + 5000) > 0.96f) m = fmaxf(m, 0.5f); // embers left behind
+          // white hot at the head, then the color, then its strongest part alone (orange turns red)
+          for (float &w : c) w = m > 0.75f ? w + (255.0f - w) * (m - 0.75f) * 3.2f : w * (w / 255.0f + (1.0f - w / 255.0f) * m / 0.75f);
+        }
+      }
+    }
+    if (m <= 0.0f) continue;
+    g.a = g.a * (1.0f - m) + (q.own ? m : 0.0f);
+    for (int k = 0; k < 3; k++) g.b[k] = g.b[k] * (1.0f - m) + c[k] * m;
   }
   return g;
 }

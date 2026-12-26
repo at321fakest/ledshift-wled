@@ -610,6 +610,35 @@ describe('Sequence', () => {
 		for (let t = 0; t < 2; t += 0.001) { const v = Q.gain(s, b, t).b[0]; if (v && !was) rises++; was = v; }
 		assert.strictEqual(rises, 6); // 0.4 s
 	});
+	const N = 60, line = (s, b, pos) => { const st = Q.stages(s, b, pos); return Array.from({ length: N }, (_, i) => Q.led(s, st, i, N)); };
+	const one = (k, d, len = 1, c = 0xFFFFFF) => [{ s: 0, len, k, d, c }];
+	it('a wipe fills the layer over its block, either way or from the middle, then fades', () => {
+		const s = seq({ n: 4, de: 1 }, []), lit = (d, pos, len) => line(s, one(Q.WIPE, d, len), pos).map(g => g.b[0] > 127 ? 1 : 0), sum = a => a.reduce((x, y) => x + y, 0);
+		[0, 1, 2, 3].forEach(d => { assert.ok(Math.abs(sum(lit(d, 0.5)) - 30) <= 2, 'half ' + d); assert.ok(Math.abs(sum(lit(d, 0.5, 2)) - 15) <= 2, 'slower ' + d); assert.strictEqual(sum(lit(d, 0.999)), N); });
+		assert.deepStrictEqual([lit(0, 0.5)[0], lit(0, 0.5)[59], lit(1, 0.5)[0], lit(1, 0.5)[59], lit(2, 0.5)[30], lit(2, 0.5)[0], lit(3, 0.5)[30], lit(3, 0.5)[0]], [1, 0, 0, 1, 1, 0, 0, 1]);
+		assert.ok(line(s, one(Q.WIPE, 0), 1.5).every(g => Math.abs(g.b[0] - 127.5) < 1));
+	});
+	it('a comet and a fireball cross once with the head in front, and leave nothing', () => {
+		const s = seq({ n: 4, de: 1, tl: 0.3 }, []);
+		[Q.COMET, Q.FIRE].forEach(k => {
+			const head = pos => { const v = line(s, one(k, 0), pos).map(g => g.b[0] + g.b[1] + g.b[2]); return v.indexOf(Math.max(...v)); };
+			let last = -1;
+			for (let p = 0.02; p < 0.76; p += 0.02) { const h = head(p); assert.ok(h >= last, k + ' at ' + p); last = h; }
+			assert.ok(last >= 57);
+			assert.ok(line(s, one(k, 0), 1.01).every(g => g.a === 1 && !g.b[0]));
+			line(s, one(k, 0, 1, 0xFF6A00), 0.5).forEach(g => assert.ok(g.b.every(v => v >= 0 && v <= 255.01) && g.a >= 0 && g.a <= 1));
+		});
+		assert.ok(line(s, one(Q.FIRE, 0, 1, 0xFF6A00), 0.5).some(g => g.b[2] > 100), 'white hot head');
+	});
+	it('moving blocks can show the layer itself, and sparkle lights some LEDs', () => {
+		const s = seq({ n: 4, am: 0.1, de: 0 }, []), w = line(s, one(Q.WIPE, 0, 1, Q.LAYER), 0.5);
+		assert.deepStrictEqual([w[0].a, w[59].a, w[0].b[0]], [1, 0.1, 0]);
+		const lit = line(s, one(Q.SPARKLE, 0), 0.5).filter(g => g.b[0] > 20).length;
+		assert.ok(lit > 2 && lit < N / 2, String(lit));
+		const q = Q.write(seq({}, [{ l: 'a', b: one(Q.COMET, 3, 2, Q.LAYER) }]));
+		assert.deepStrictEqual(q.r, [['a', 0, 2, 29, 0x1000000]]);
+		assert.deepStrictEqual(Q.write(Q.read(q)), q);
+	});
 	it('taps, joins and cuts blocks', () => {
 		let b = Q.tap([], 2, W);
 		b = Q.join(b, 0, 1, R);
@@ -622,7 +651,7 @@ describe('Sequence', () => {
 		const s = seq({ n: 5, sr: 6 }, [{ l: 'Outer "Ring"', b: Q.join([], 1, 3, R) }, { l: 'x', b: [] }]), q = Q.write(s);
 		assert.deepStrictEqual(Q.write(Q.read(JSON.parse(JSON.stringify(q)))), q);
 		assert.strictEqual(q.r.length, 1);
-		const bad = Q.read({ n: 99, bpm: 'x', at: NaN, r: [['a', 0, 40, 9, -1, 0, 1, 0, 0, 50, 1, 0, 0], 7] });
+		const bad = Q.read({ n: 99, bpm: 'x', at: NaN, r: [['a', 0, 40, 99, -1, 0, 1, 0, 0, 50, 1, 0, 0], 7] });
 		assert.deepStrictEqual([bad.n, bad.bpm, bad.at, bad.rows[0].b.length, bad.rows[0].b[0].len], [16, 100, 0, 1, 16]);
 		assert.ok(Q.same(null, Object.assign({}, q, { on: 0 })) && !Q.same(null, q) && Q.same(q, Object.assign({ p: 3 }, q)));
 	});

@@ -13,8 +13,12 @@ over all layers of one controller, on top of whatever they play.
   are not drawn as rings).
 - **Steps**: 2 to 16 beats in the loop. Above 8 the grid has two pages.
 - Kinds: **Solid**, **Strobe**, **Own effect** (the layer at full brightness) and **Dark**.
+- Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail), **Fireball** (white
+  hot head, flickering tail, embers) and **Sparkle**. They take their whole block, so a longer block is
+  slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
+  paints with the layer's own effect, so a wipe can uncover it.
 - **BPM** (or Tap tempo), **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**,
-  **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
+  **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).
 
 A look saves the sequence with the layers, running or not. Playing a look without one stops it. In Play,
@@ -24,8 +28,8 @@ under **Everything**, once there is a sequence.
 ## How it works
 
 The controller runs it: `usermods/ledshift/ls_seq.h` has the sums, `LEDshiftUsermod::handleOverlayDraw()`
-applies them to the finished frame, before it goes to the LEDs. For each row it computes one gain per
-frame, and each LED of the segments with that name becomes `LED × a + b`. It uses no segments of its own.
+applies them to the finished frame, before it goes to the LEDs. For each row it computes the blocks at
+work (`stages()`) and what they do to each LED (`led()`, once per row without moving kinds), and each LED of the segments with that name becomes `LED × a + b`. It uses no segments of its own.
 `wled00/data/lsmap/lsseq.js` is the same in JavaScript, for the pages and the Test Ring; its header
 describes the JSON. Change both together: there is no test that compares them on a PC without a C++
 compiler, only tests of the JavaScript (`tools/lsgraph-test.js`).

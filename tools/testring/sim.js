@@ -229,11 +229,12 @@
 			seqPos += dt * q.bpm / 60;
 			if (seqPos >= 2 * q.n) seqPos = q.n + seqPos % q.n;
 			q.rows.forEach(r => {
-				const { a, b } = self.LSSeq.gain(q, r.b, seqPos), done = {};
+				if (!r.b.length) return;
+				const st = self.LSSeq.stages(q, r.b, seqPos), done = {};
 				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
 					if (done[g.start + '-' + g.stop]) return;
 					done[g.start + '-' + g.stop] = 1;
-					for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = leds[i].map((v, k) => Math.min(255, v * a + b[k]));
+					for (let i = g.start; i < Math.min(g.stop, n); i++) { const { a, b } = self.LSSeq.led(q, st, i - g.start, g.stop - g.start); leds[i] = leds[i].map((v, k) => Math.min(255, v * a + b[k])); }
 				});
 			});
 		}

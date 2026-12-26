@@ -598,6 +598,7 @@ class LEDshiftUsermod : public Usermod {
       part(F("ho"), seq.hold, 0.05f, 1);
       part(F("de"), seq.decay, 0, 3);
       part(F("am"), seq.ambient, 0, 1);
+      part(F("tl"), seq.tail, 0.05f, 1);
       seq.flashes = flashes;
       JsonArray rows = q["r"];
       if ((uint8_t)steps != seq.steps) { seq.pos = fmodf(seq.pos, seq.steps); seq.steps = steps; }
@@ -612,10 +613,11 @@ class LEDshiftUsermod : public Usermod {
           int end = 0; // blocks come in order and do not overlap
           for (size_t j = 1; j + 3 < r.size() && used < lsseq::MAX_BLOCKS; j += 4) {
             const int start = r[j] | -1, len = r[j + 1] | 1, kind = r[j + 2] | 0;
-            if (start < end || start >= seq.steps || kind < 0 || kind > lsseq::Dark) continue;
+            if (start < end || start >= seq.steps || kind < 0 || kind > 31) continue;
             lsseq::Block &b = seq.blocks[used++];
-            b.start = start; b.len = constrain(len, 1, seq.steps - start); b.kind = kind;
-            b.color = (r[j + 3] | 0) & 0xFFFFFF;
+            b.start = start; b.len = constrain(len, 1, seq.steps - start); b.kind = kind & 7; b.way = kind >> 3;
+            const uint32_t color = r[j + 3] | 0;
+            b.color = color == lsseq::LAYER ? color : color & 0xFFFFFF;
             end = start + b.len;
             row.count++;
           }
@@ -740,9 +742,10 @@ class LEDshiftUsermod : public Usermod {
       const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
       for (unsigned r = 0; r < seq.rows; r++) {
         const lsseq::Row &row = seq.row[r];
-        const lsseq::Gain g = lsseq::gain(seq, row);
-        const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
-        if (a == 256 && !(add[0] | add[1] | add[2])) continue;
+        lsseq::Stages st;
+        lsseq::stages(seq, row, st);
+        if (st.n == 0 && seq.ambient >= 1.0f) continue;
+        lsseq::Gain g = lsseq::led(seq, st, 0, 1);
         unsigned doneStart = 0, doneStop = 0; // a layer's mask covers the same LEDs: once is enough
         for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
           const Segment &s = strip.getSegment(i);
@@ -755,6 +758,8 @@ class LEDshiftUsermod : public Usermod {
           for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++) {
             const unsigned at = y * width + x;
             if (at >= total) break;
+            if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start); // on a matrix they move along the rows
+            const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
             const uint32_t c = strip.getPixelColor(at);
             strip.setPixelColor(at, RGBW32(min(255U, (R(c) * a >> 8) + add[0]), min(255U, (G(c) * a >> 8) + add[1]), min(255U, (B(c) * a >> 8) + add[2]), W(c) * a >> 8));
           }
@@ -773,6 +778,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("de")] = seq.decay;
       q[F("am")] = seq.ambient;
       q[F("sr")] = seq.flashes;
+      q[F("tl")] = seq.tail;
       q["p"] = seq.on ? seq.pos : 0.0f;
       JsonArray rows = q.createNestedArray("r");
       for (unsigned r = 0; r < seq.rows; r++) {
@@ -780,7 +786,7 @@ class LEDshiftUsermod : public Usermod {
         row.add((const char*)seq.row[r].name);
         for (unsigned j = 0; j < seq.row[r].count; j++) {
           const lsseq::Block &b = seq.blocks[seq.row[r].first + j];
-          row.add(b.start); row.add(b.len); row.add(b.kind); row.add(b.color);
+          row.add(b.start); row.add(b.len); row.add(b.kind + 8 * b.way); row.add(b.color);
         }
       }
     }
