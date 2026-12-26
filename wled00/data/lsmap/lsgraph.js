@@ -735,7 +735,7 @@
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
 		// a Palette node's fixed gradient (WLED palette id), null = the segment's palette
 		const pal = cn && cn.type === 'palette' ? Math.round(param(cn, 'pal', -1)) : -1;
-		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode, params };
+		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode, params, frameK }; // frameK: node id -> its frame value
 	}
 
 	function countOps(code) {

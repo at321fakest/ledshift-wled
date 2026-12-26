@@ -58,11 +58,12 @@
 	// starting points of a Strobe: what its sliders are set to
 	const STROBES = {
 		Strobe: { freq: 6, attack: 0, hold: 0.2, decay: 0, random: 0, noise: 0, low: 0 },
-		Pulse: { freq: 1, attack: 0.05, hold: 0.05, decay: 0.8, random: 0, noise: 0, low: 0 },
+		Pulse: { freq: 2, attack: 0.05, hold: 0.05, decay: 0.8, random: 0, noise: 0, low: 0 },
 		Breathe: { freq: 0.2, attack: 0.5, hold: 0, decay: 0.5, random: 0, noise: 0, low: 0.05 },
 		Flicker: { freq: 9, attack: 0.1, hold: 0.2, decay: 0.5, random: 0.8, noise: 0.4, low: 0.25 },
 		Noise: { freq: 1.5, attack: 0.5, hold: 0, decay: 0.5, random: 0, noise: 1, low: 0 }
 	};
+	const IN_BPM = ['Pulse'];      // those that show their Frequency in BPM
 	const FLASH_MIN = 0.03;        // seconds a flash stays on at least, so that no frame misses it
 	const CURVE_MAX = 8;           // points of a Ramp's curve
 	const CURVES = { Up: [[0, 0], [1, 1]], Down: [[0, 1], [1, 0]], Peak: [[0, 0], [0.5, 1], [1, 0]], Pulse: [[0, 0], [0.35, 0], [0.4, 1], [0.6, 1], [0.65, 0], [1, 0]], Fade: [[0, 0], [0.15, 1], [1, 0]] };
@@ -107,6 +108,7 @@
 		Object.keys(d.sel).forEach(k => { s[k] = 0; });
 		if ('rough' in s) s.rough = 1;
 		if (d.kind === 'src' || d.kind === 'grp') s.blend = 0;
+		if (t === 'strobe') s.bpm = 0; // 1: Frequency is shown in beats per minute (the value stays per second)
 		if (t === 'group') return { t, p, s, n: 'Group', steps: [] };
 		// pal: WLED palette id, -1 = the layer's gradient; pn: its name, as ids of own gradients differ per controller
 		if (t === 'colour') { s.blend = REPLACE; return { t, p, s, pal: -1, pn: '' }; }
@@ -171,16 +173,16 @@
 	function summary(step) {
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
-		if (step.t === 'strobe') return r(step.p.freq) + ' per second';
+		if (step.t === 'strobe') return step.s.bpm ? Math.round(step.p.freq * 60) + ' BPM' : r(step.p.freq) + ' per second';
 		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => q[0] !== 'amount' && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
 	/*
-		Returns {graph, controls}: controls[k] = {step, key}, the slider that live control k
+		Returns {graph, controls, beats}: beats = [{step, node}], the Clock node of each Strobe; controls[k] = {step, key}, the slider that live control k
 		(Control node k, in node order) belongs to.
 	*/
 	function build(st, name) {
-		const nodes = [], links = [], controls = [];
+		const nodes = [], links = [], controls = [], beats = [];
 		let seq = 0;
 		const N = (type, params) => { const id = 'n' + (++seq); nodes.push({ id, type, x: 40 + (seq % 3) * 150, y: 30 + seq * 70, params: params || {} }); return id; };
 		const L = (from, to, port) => links.push({ from, to: [to, port] });
@@ -230,7 +232,9 @@
 		*/
 		const strobe = () => {
 			const freq = ctl('freq'), attack = ctl('attack'), decay = ctl('decay'), random = ctl('random');
-			const t = node('clock', { rate: freq }), beat = node('floor', { x: t });
+			const t = node('clock', { rate: freq });
+			beats.push({ step: at, node: t[0] });
+			const beat = node('floor', { x: t });
 			const top = node('add', { a: attack, b: node('max', { a: ctl('hold'), b: node('mul', { a: freq, b: FLASH_MIN }) }) }); // where the hold ends
 			const total = node('add', { a: top, b: decay }), len = node('max', { a: 1, b: total });
 			const chance = row => node('noise', { x: beat, y: row, z: 0 }, { scale: 1 }); // at whole numbers noise is a random number
@@ -323,9 +327,9 @@
 		at = st.steps.find(x => TYPES[x.t].kind === 'fb');
 		if (at) colour = node('feedback', { color: colour, decay: ctl('decay'), offsetX: ctl('shift') }, { mode: at.s.mode }, 'color');
 		L(colour, N('out'), 'color');
-		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls };
+		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls, beats };
 	}
 
-	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, STROBES, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
+	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

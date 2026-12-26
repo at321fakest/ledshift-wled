@@ -82,7 +82,7 @@ from Home they play on the chosen group. Partial presets, layer colours and Perf
 
 ## Adjust splits
 
-**↔ Adjust splits** (Layers, when there are two or more pieces) shows the whole strip as one bar
+**Adjust splits** (Settings › LEDs, when there are two or more pieces) shows the whole strip as one bar
 with a line at every start and stop of the pieces. Pieces are the layers along the strip: not
 masks, not matrix layers, and not a layer over every LED (it stays under the others). Dragging a
 line, or − / + / typing its LED, moves every piece that starts or stops there, so neighbours stay
@@ -108,7 +108,7 @@ layouts.
 
 ## Strip length
 
-**⇥ Strip length** (Layers) sets the LED count of each output of the controller (`hw.led.ins[].len`
+**Strip length** (Settings › LEDs) sets the LED count of each output of the controller (`hw.led.ins[].len`
 in `/json/cfg`), with « ‹ › » steps of 10 and 1. Apply posts the whole `ins` array as read with
 only lengths and starts changed (WLED rebuilds every output from it); an output that followed on from
 the one before keeps doing so. WLED applies it without a restart and trims segments that no longer

@@ -45,7 +45,9 @@ values. A redraw of the page waits until the typing is done.
 **Strobe** flashes Frequency times a second. Attack, Hold and Decay are shares of one beat; when they
 add up to more than a beat they are squeezed to fit. A flash stays on for at least 0.03 s, so frames
 do not miss it. Random gives each flash its own brightness and start, Noise fades from flashes to
-smooth noise at the same pace, and Lowest is the brightness between flashes. Strobe, Pulse, Breathe,
+smooth noise at the same pace, and Lowest is the brightness between flashes. Frequency can be shown in
+BPM (`s.bpm`; Pulse does), and **Tap the beat** sets it by tapping: each tap also starts the beat at
+that moment (`{"ls":{"beat":[slot, frame value]}}`). Strobe, Pulse, Breathe,
 Flicker and Noise are buttons that only set these sliders (`STROBES`).
 
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or

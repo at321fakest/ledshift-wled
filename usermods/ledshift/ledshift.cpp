@@ -10,6 +10,7 @@
     /ledmap.json, so every controller of a map works in the same coordinates.
   - Time is strip.now, which WLED's UDP sync keeps aligned between controllers.
   - JSON state {"ls":{"reload":true}} re-reads the cached programs and the map info.
+  - JSON state {"ls":{"beat":[slot, k]}} starts clock k (frame value) of a graph at 0 now: tap tempo.
   - JSON state {"ls":{"gp":[slot, k, value, k, value, ...]}} sets live controls of the graph in a
     slot (Control nodes, OP_PARAM) in RAM: sliders move the running effect without a file write.
     The program file carries their saved values ("params").
@@ -75,6 +76,9 @@ constexpr uint16_t MAX_RES = 1024;          // largest canvas side, as in lsgrap
 
 CachedProgram cache[CACHE_SLOTS];
 uint8_t  nextVictim = 0;
+uint8_t  graphMode = 255;    // effect id of "LEDshift Graph"
+int16_t  beatSlot = -1;      // {"ls":{"beat":[slot, k]}}: clock to start over in loop(), -1 = none
+uint8_t  beatK = 0;
 int8_t   requestedSlot = -1;  // set by the effect, loaded in loop() (file access stays out of the render path)
 bool     reloadMap = true;
 MapInfo  mapInfo;
@@ -639,7 +643,7 @@ class LEDshiftUsermod : public Usermod {
 
   public:
     void setup() override {
-      strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
+      graphMode = strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
       strip.addEffect(255, &mode_lsramp, _data_FX_MODE_LSRAMP);
       strip.addEffect(255, &mode_lsnoise, _data_FX_MODE_LSNOISE);
       strip.addEffect(255, &mode_lssolid, _data_FX_MODE_LSSOLID);
@@ -659,6 +663,15 @@ class LEDshiftUsermod : public Usermod {
       }
       if (reloadMap) { reloadMap = false; loadMapInfo(); }
       if (groupsPending && !strip.isUpdating()) applyGroups();
+      if (beatSlot >= 0 && !strip.isUpdating()) {
+        for (unsigned i = 0; i < strip.getSegmentsNum(); i++) {
+          Segment &seg = strip.getSegment(i);
+          if (!seg.data || seg.dataSize() < sizeof(FrameHeader)) continue;
+          FrameHeader* fh = reinterpret_cast<FrameHeader*>(seg.data);
+          if (seg.mode == graphMode && fh->magic == FRAME_MAGIC + beatSlot) fh->fs.val[beatK] = 0.0f;
+        }
+        beatSlot = -1;
+      }
       if (requestedSlot >= 0) {
         const int slot = requestedSlot;
         requestedSlot = -1;
@@ -712,6 +725,11 @@ class LEDshiftUsermod : public Usermod {
             if (k >= 0 && k < lsvm::MAX_PARAMS && std::isfinite(v)) p.params[k] = v;
           }
         }
+      }
+      JsonArray beat = ls[F("beat")];
+      if (!beat.isNull() && beat.size() == 2) {
+        const int slot = beat[0] | -1, k = beat[1] | -1;
+        if (slot >= 0 && slot <= MAX_SLOT && k >= 0 && k < lsvm::MAX_FRAME) { beatK = k; beatSlot = slot; }
       }
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;
