@@ -580,4 +580,42 @@ describe('Drivers', () => {
 		assert.equal(S.clean({ steps: [S.newStep('colour')] }).out, undefined);
 	});
 });
+
+describe('Play maps', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js'), P = require('../wled00/data/lsmap/lsplay.js');
+	const recOf = steps => { const st = S.clean({ steps }); return { st, controls: S.build(st).controls }; };
+	it('find the same slider again after steps are added, and miss it when it is gone', () => {
+		const a = recOf([S.newStep('noise'), S.newStep('noise'), S.newStep('colour')]);
+		a.st.steps[1].p.scale = 7;
+		const p = P.params(a).find(q => q.g === 'Noise 2' && q.k === 'scale'), m = JSON.parse(JSON.stringify(P.mapStep('h', 'A', p)));
+		const b = recOf([a.st.steps[0], S.newStep('level'), a.st.steps[1], S.newStep('colour')]);
+		assert.equal(P.get(P.find(P.params(b), m)), 7);
+		assert.equal(P.find(P.params(recOf([S.newStep('noise')])), m), null);
+	});
+	it('reach the settings and the button of a driver', () => {
+		const step = S.newStep('solid'), d = S.newDriver('trigger', step, 'value');
+		d.s.on = S.ON_BUTTON;
+		S.setDriver(step, 'value', d);
+		const r = recOf([step]), list = P.params(r), gate = list.find(q => q.f === 'gate'), hi = list.find(q => q.f === 'hi');
+		assert.ok(gate.sw && r.controls[gate.at].f === 'gate');
+		P.set(hi, 0.3);
+		assert.equal(r.st.steps[0].d.value.hi, 0.3);
+		assert.equal(list.find(q => q.k === 'value' && !q.f), undefined);
+	});
+	it('go to an empty control first, then to new ones that do not overlap', () => {
+		const b = P.first([], [], 'h'), m = P.mapAim('h', 'A', 'opacity'), n = b.widgets.length;
+		['key', 'toggle', 'slider', 'pad', 'pad'].forEach(k => P.send(b, k, Object.assign({}, m)));
+		assert.equal(b.widgets.length, n);
+		for (let i = 0; i < 12; i++) ['key', 'slider', 'pad'].forEach(k => P.send(b, k, Object.assign({}, m)));
+		b.widgets.forEach((w, i) => { assert.ok(w.x >= 0 && w.x + w.w <= P.COLS); b.widgets.slice(i + 1).forEach(q => assert.ok(w.x >= q.x + q.w || q.x >= w.x + w.w || w.y >= q.y + q.h || q.y >= w.y + w.h)); });
+	});
+	it('take over older boards, except the one nobody made', () => {
+		const old = { v: 1, widgets: [{ id: 'a', type: 'slider', x: 0, y: 0, w: 4, h: 1, target: 'bri', part: { n: 'Outer' }, host: 'h', lo: '', hi: 128 }, { id: 'b', type: 'button', action: 'flash', x: 0, y: 1, w: 1, h: 1 }] };
+		const b = P.upgrade(old);
+		assert.equal(b.widgets[0].maps[0].a, 'opacity');
+		assert.ok(Math.abs(b.widgets[0].maps[0].hi - 0.5) < 0.01);
+		assert.equal(b.widgets[1].action, 'flash');
+		assert.equal(P.upgrade(null), null);
+	});
+});
 // AI: end

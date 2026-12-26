@@ -4,64 +4,56 @@
 
 Open `http://<controller>/perform` on a phone (add it to the home screen for full screen).
 
-## Controls
+## The screen
 
-| Control | Sent to every controller as |
-|---|---|
-| XY pad | while a LEDshift Graph plays: `seg.c1` (X) and `seg.c2` (Y), 0–255, Y up; on any other effect tempo (`seg.tm`, X) and `seg.ix` (intensity, Y) |
-| Macro A / Macro B | while a graph plays `seg.sx` / `seg.ix`; otherwise tempo (`seg.tm`) / `seg.ix` |
-| Bright | `bri` |
-| Off / On | `on` |
-| Graph scene | `{"on":true,"seg":{"fx":<LEDshift Graph id>,"c3":<slot>}}` |
-| Preset scene | `{"on":true,"ps":<id>}` (the preset must exist on each controller) |
+One screen of controls: XY pads, sliders, knobs, buttons and a live preview. The first time, it is
+made from the layers of the controller: brightness and each layer's opacity on sliders, layers on and
+off and the first looks on buttons, the first two sliders of the first layer on the pad. Empty
+controls say **Connect**: tap one to choose what it moves.
 
-Speed is sent as **tempo** (`seg.tm`, LEDshift firmware). Most WLED effects compute their position
+**Map** (top right) turns on editing: tap a control to connect it, drag to move it, drag its
+bottom-right corner to resize it. **+ Slider**, **+ XY** and **+ Button** add one, **Reset** makes the
+first layout again. In Layers, the wave button of a slider has **To Play**: it puts that slider on an
+empty control, or on a new one.
+
+A control moves one or more parameters, each between its own two values (From and To, or Off and On for
+a button; either way round):
+
+- every slider of a layer's steps, and the settings of its driver, with **Fire** for a Trigger that
+  fires on its button;
+- opacity, on/off, gradient and speed of a layer, or of all layers at once, and an effect's intensity;
+- brightness and power of the controller, and (buttons) its looks.
+
+A button is a **Toggle** (tap on, tap off), a **Piano key** (on while held) or an **Action** (below).
+Toggle and Piano key can fade in and out, in seconds. A pad can spring back to the middle.
+
+In the file a parameter is a *map* (`wled00/data/lsmap/lsplay.js`). A step is found by its kind and
+place, not by its slot, so a control works on with another look when the layer has such a step, and is
+dimmed while it does not. Values go to the running program as `{"ls":{"gp":[slot, k, value]}}`, and
+are written to the layer's files a second after the last move. A slot that a saved look plays is never
+changed: the layer moves to a free one first.
+
+Speed is **tempo** (`seg.tm`, LEDshift firmware). Most WLED effects compute their position
 as time × speed, so changing `sx` makes them jump. With a tempo the segment runs on its own
 clock that advances by elapsed time × (tm/128)² (`Segment::effectClock()` in FX.h, called
-from `WS2812FX::service()`): 128 is normal speed, 255 about four times, 1 nearly stopped, and
-changing it only changes how fast the effect moves on from where it is. 0 (the default) keeps
-the shared clock; the page never sends 0, because switching back to the shared clock is one jump.
-A segment on its own clock is no longer aligned with the clock sync below; controllers that
-get the same tempo moves stay close. On the board, "Speed (smooth)" is the tempo and "Effect
-speed setting" is the effect's own `sx`.
+from `WS2812FX::service()`): 128 is normal speed, 255 about four times, 1 nearly stopped. 0 (the
+default) keeps the shared clock and is never sent, because switching back is one jump. A segment on
+its own clock is no longer aligned with the clock sync below.
 
-When the controllers have groups (named segments), chips under the header choose what
-everything drives: All, or one group by name on every controller. Choosing selects those
-segments; power and brightness then set the group's own on and opacity (`seg.on`, `seg.bri`).
+The page opens one WebSocket per controller and sends at most 25 messages per second to each, merging
+whatever changed in between. Without a socket it falls back to HTTP with one request in flight.
+Controllers come from the map (`/lsmap.json`) on the controller serving the page. The ⋯ sheet can
+override the list; the override is kept in the browser.
 
-`seg` without an `id` applies to the selected segments. **Latch** keeps the pad where you
-let go; with Latch off the pad springs back to the centre.
+### Actions
 
-The page opens one WebSocket per controller and sends at most 25 messages per second to
-each, merging whatever changed in between. Without a socket it falls back to HTTP with one
-request in flight. The first controller in the list drives what the page shows.
-
-Controllers come from the map (`/lsmap.json`) on the controller serving the page. The
-⋯ sheet can override the list; the override is kept in the browser.
-
-Graph scene names come from `/lsgindex.json`, which the node editor writes when it saves.
-
-## Board
-
-**Board** (top left) swaps the pad for a grid of widgets: buttons, sliders, knobs, XY pads
-and live previews. ✎ turns on editing: drag a widget to move it, drag its bottom-right
-corner to resize it, tap it to set what it does. **+ Add** adds a widget, **Reset** brings
-back the default board.
-
-| Widget | Settings |
-|---|---|
-| Slider, knob | what it controls (brightness, speed, intensity, custom 1–3, colour hue, palette, effect, or "graph X/Y, else speed/intensity" like the pad) and the range it sends, which can be reversed (from 255 to 0) |
-| XY pad | one target for X and one for Y; the range applies to both |
-| Button | power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a chosen colour) or blackout while held, or set any target to a value (optionally only while held) |
-| Live preview | which controller it shows |
-
-A slider is vertical when it is taller than wide; knobs turn by dragging up or right. Next
-effect and next palette use WLED's `"~"` increment, and next preset cycles
-`"ps":"<first>~<last>~"` over the saved presets.
+Power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a
+chosen colour) or blackout while held, or set a value. Next effect and next palette use WLED's `"~"`
+increment, and next preset cycles `"ps":"<first>~<last>~"` over the saved presets.
 
 ### Acts on
 
-**Acts on** picks what a widget changes:
+**Acts on** picks what an action changes:
 
 - **Everything**: every controller, or the group chosen in the chips at the top.
 - **Whole controller**: one controller.
@@ -85,7 +77,7 @@ still shows). The look underneath keeps running and is unchanged afterwards. The
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
 lists, and the deleted segment's slot is reused by the next hold.
 
-The board is saved as `/lsboard.json` on the controller serving the page when editing ends,
+The controls are saved as `/lsboard.json` on the controller serving the page when editing ends,
 so every phone sees the same board; it is also kept in the browser, which is the only copy
 when the page is not served by a controller or the upload is refused (settings PIN).
 
