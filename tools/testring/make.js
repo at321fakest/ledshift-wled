@@ -17,6 +17,7 @@ const read = f => fs.readFileSync(f, 'utf8');
 
 // ---------- what WLED's code says about its effects ----------
 const captured = JSON.parse(read(path.join(__dirname, 'ring.json'))); // {effects, palNames, palettes, custom: [[name, [pos, hex, ...]], ...]}
+captured.effects.push('LEDshift Strobe'); // newer than the capture
 const meta = {};
 const sources = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? sources(path.join(dir, e.name)) : /\.(cpp|h)$/.test(e.name) ? [path.join(dir, e.name)] : []);
 [path.join(ROOT, 'wled00/FX.cpp')].concat(sources(path.join(ROOT, 'usermods/user_fx')), sources(path.join(ROOT, 'usermods/ledshift')))

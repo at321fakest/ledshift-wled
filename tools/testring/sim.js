@@ -169,6 +169,11 @@
 	function drawEffect(g, r, n, dt) {
 		const name = fxName(g.fx);
 		if (name === 'Solid') return new Array(n).fill(g.col[0]);
+		if (name === 'LEDshift Strobe') {
+			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; }
+			const hz = (g.sx * 256 + g.ix) / 1000;
+			return new Array(n).fill(fract((now() - r.t0) / 1000 * hz) < Math.max(g.c1 / 255, 0.024 * hz) ? g.col[0] : [0, 0, 0]);
+		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
 		const e = rec && rec.fx[name];

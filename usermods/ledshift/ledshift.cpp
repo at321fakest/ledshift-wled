@@ -537,6 +537,20 @@ static void mode_lssolid(void) {
   SEGMENT.fill(gradientAt(Level()(u - floorf(u)), true));
 }
 
+static const char _data_FX_MODE_LSSTROBE[] PROGMEM = "LEDshift Strobe@Rate,Fine rate,Lit;!;;1;sx=31,ix=64,c1=128";
+
+// Color 1 on and off, for the Strobe color key of Play. Rate is speed × 256 + intensity in thousandths
+// of a Hz, custom1 the lit part of each cycle (255 = all). It starts lit when the segment is made, and
+// every flash lasts at least one frame. The dark part is black, which the Stencil blend mode leaves out.
+static void mode_lsstrobe(void) {
+  constexpr uint32_t CYCLE = 1000000; // ms × mHz in one cycle
+  if (SEGENV.call == 0) SEGENV.step = strip.now;
+  const uint32_t rate = (SEGMENT.speed << 8) | SEGMENT.intensity;
+  const uint32_t at = ((uint64_t)(uint32_t)(strip.now - SEGENV.step) * rate) % CYCLE;
+  const uint32_t lit = max((uint32_t)(SEGMENT.custom1 * (CYCLE / 255)), (uint32_t)(FRAMETIME * rate));
+  SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK);
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -647,6 +661,7 @@ class LEDshiftUsermod : public Usermod {
       strip.addEffect(255, &mode_lsramp, _data_FX_MODE_LSRAMP);
       strip.addEffect(255, &mode_lsnoise, _data_FX_MODE_LSNOISE);
       strip.addEffect(255, &mode_lssolid, _data_FX_MODE_LSSOLID);
+      strip.addEffect(255, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // new ones go last: saved looks hold these numbers
     }
 
     void connected() override {

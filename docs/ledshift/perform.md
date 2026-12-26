@@ -58,8 +58,8 @@ override the list; the override is kept in the browser.
 
 ### Actions
 
-Power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a
-chosen color) or blackout while held (Attack and Decay, below), or set a value. Next effect and next palette use WLED's `"~"`
+Power, play preset, play graph, next preset, next/previous/random effect, next palette, solid color, strobe color or
+blackout while held (Attack and Decay, below), or set a value. Next effect and next palette use WLED's `"~"`
 increment, and next preset cycles `"ps":"<first>~<last>~"` over the saved presets.
 
 ### Acts on
@@ -80,14 +80,19 @@ increment, and next preset cycles `"ps":"<first>~<last>~"` over the saved preset
 A section is found again by its name (or, unnamed, by its LEDs), so the widget keeps working when
 other segments are added or removed. Once a controller has sections, they also show as group chips.
 
-### Flash and blackout
+### Solid color, strobe color and blackout
+
+**Solid color** is one steady color. **Strobe color** switches it on and off: **Speed** (0.1 to 15 Hz, or
+6 to 900 BPM: tap the unit), **Lit** (how much of each cycle is on) and, under More…, **Show the layer
+between flashes** instead of black. It runs on the controller (the LEDshift Strobe effect), so WiFi does
+not disturb the timing, and it starts lit when the key goes down.
 
 In the picker of a button they are under each layer (**Play over this layer**) and, for everything at
 once, under **Actions**. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it
 falls rises from there. The page fades the opacity of the temporary segment, 25 steps a second.
 
-A held Flash or Blackout puts a temporary segment (named `ls-hold`) in solid color over the LEDs it
+A held key puts a temporary segment (named `ls-hold`) over the LEDs it
 acts on, above every other segment, and deletes it after the decay (it stays at least 120 ms, so a tap
 still shows). The look underneath keeps running and is unchanged afterwards. The command carries
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
