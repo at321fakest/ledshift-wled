@@ -566,6 +566,7 @@ class LEDshiftUsermod : public Usermod {
     lsseq::Seq seq;
     CRGBPalette16 seqPal[lsseq::MAX_STAGES]; // the gradients of the stages of the row being drawn
     unsigned long seqMs = 0;   // when the sequence was last moved on
+    uint8_t* paint = nullptr;  // LEDs painted white by hand, a bit each; made when the first is painted
     bool seqPending = true;    // read /lsseq.json once the strip runs
     bool groupsPending = true; // apply /lsgroups.json once the strip runs
     bool phoneAudio = true;    // listen for the app's sound levels
@@ -646,6 +647,43 @@ class LEDshiftUsermod : public Usermod {
       const float at = q["p"] | -1.0f; // tap tempo puts a beat where the finger was
       if (at >= 0.0f && at < 1000.0f) seq.pos = at < 2 * seq.beats ? at : seq.beats + fmodf(at, seq.beats);
       stateChanged = true; // tell the other pages
+    }
+
+    // {"clr":1,"on":[first LED, count, ...],"off":[...]}: LEDs painted white, or no longer. They are
+    // numbered as in the live stream (before the ledmap) and stay until erased or a restart.
+    void setPaint(JsonObject p) {
+      constexpr size_t BYTES = (MAX_LEDS + 7) / 8;
+      if (paint && (p[F("clr")] | 0)) memset(paint, 0, BYTES);
+      const auto runs = [this](JsonArray r, bool on) {
+        if (r.isNull() || (!paint && !on)) return;
+        if (!paint) paint = static_cast<uint8_t*>(d_calloc(BYTES, 1));
+        if (!paint) { errorFlag = ERR_LOW_MEM; return; }
+        const int total = min((int)strip.getLengthTotal(), (int)MAX_LEDS);
+        for (size_t j = 0; j + 1 < r.size(); j += 2) {
+          const int first = r[j] | -1, count = r[j + 1] | 0;
+          if (first < 0 || first >= total || count <= 0) continue;
+          const int end = first + min(count, total - first);
+          for (int i = first; i < end; i++) {
+            if (on) paint[i >> 3] |= 1U << (i & 7); else paint[i >> 3] &= ~(1U << (i & 7));
+          }
+        }
+      };
+      runs(p[F("off")], false);
+      runs(p["on"], true);
+    }
+
+    // how many LEDs are painted; with draw it also makes them white in the finished frame
+    unsigned paintedLeds(bool draw) const {
+      if (!paint) return 0;
+      const unsigned total = min((unsigned)strip.getLengthTotal(), (unsigned)MAX_LEDS);
+      unsigned n = 0;
+      for (unsigned i = 0; i < total; i++) {
+        if (!paint[i >> 3]) { i |= 7; continue; } // none of these eight
+        if (!(paint[i >> 3] & (1U << (i & 7)))) continue;
+        n++;
+        if (draw) strip.setPixelColor(i, RGBW32(255, 255, 255, 0));
+      }
+      return n;
     }
 
     void loadSequence() {
@@ -747,11 +785,17 @@ class LEDshiftUsermod : public Usermod {
       phoneUdpOn = phoneAudio && phoneUdp.begin(PHONE_AUDIO_PORT);
     }
 
-    // the sequence over the finished picture: every segment with the name of a row, masks included
     void handleOverlayDraw() override {
       const unsigned long now = millis();
       const float dt = min(now - seqMs, 1000UL) * 0.001f;
       seqMs = now;
+      drawSequence(dt);
+      if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
+      paintedLeds(true); // over everything else
+    }
+
+    // the sequence over the finished picture: every segment with the name of a row, masks included
+    void drawSequence(float dt) {
       if (!seq.on || !seq.rows) return;
       seq.advance(dt);
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
@@ -792,8 +836,12 @@ class LEDshiftUsermod : public Usermod {
     }
 
     void addToJsonState(JsonObject& root) override {
+      const unsigned painted = paintedLeds(false);
+      if (!seq.rows && !painted) return;
+      JsonObject ls = root.createNestedObject(F("ls"));
+      if (painted) ls[F("pt")] = painted;
       if (!seq.rows) return;
-      JsonObject q = root.createNestedObject(F("ls")).createNestedObject(F("sq"));
+      JsonObject q = ls.createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
       q["n"] = seq.beats;
       q["u"] = lsseq::TICKS;
@@ -899,6 +947,8 @@ class LEDshiftUsermod : public Usermod {
       }
       JsonObject sq = ls[F("sq")];
       if (!sq.isNull()) setSequence(sq);
+      JsonObject pt = ls[F("pt")];
+      if (!pt.isNull()) setPaint(pt);
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
       if (!(ls[F("reload")] | false)) return;
       for (CachedProgram &p : cache) p.stale = true; // replaced in loop(), so the lights do not blink
@@ -920,6 +970,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
       ls[F("seq")] = 1;   // has a sequence ({"ls":{"sq":..}})
+      ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
       ls[F("slots")] = MAX_SLOT;
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }

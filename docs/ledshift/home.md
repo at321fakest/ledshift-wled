@@ -22,6 +22,21 @@ where the map puts them. On the other tabs the selected controller's preview sta
 the header, with its presets as chips: tap one to play it (`{"ps":<id>}`) and watch it on
 the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perform board.
 
+### Painting
+
+The brush next to the pinned preview opens painting: the preview grows (two to four pieces without a
+map are drawn as rings) and the LEDs under a finger turn white, on the preview and on the lights.
+**Erase** takes white away, **Clear all** removes all of it. On Play a finger on a Live preview paints
+at once; Erase and Clear show in its corner while there is paint, and a preview about three rows or
+taller draws the pieces as rings.
+
+White lies over the layers and the sequence. The controller holds it in memory only: it stays when
+painting is closed or a look plays, and goes with a restart. It is not part of a look.
+
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...]}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` is how many are painted; `info.ls.pt` is 1 when the
+firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()` and `paintedLeds()` in `ledshift.cpp`.
+
 ## Groups
 
 When the selected controller has more than one segment (map groups are named segments), chips
