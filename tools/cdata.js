@@ -171,7 +171,7 @@ async function writeHtmlGzipped(sourceFile, resultFile, page, inlineCss = true) 
       console.info("Minified and compressed " + sourceFile + " from " + originalLength + " to " + result.length + " bytes");
       const array = hexdump(result);
       let src = singleHeader;
-      src += `const uint16_t PAGE_${page}_length = ${result.length};\n`;
+      src += `const uint32_t PAGE_${page}_length = ${result.length};\n`;
       src += `const uint8_t PAGE_${page}[] PROGMEM = {\n${array}\n};\n\n`;
       console.info("Writing " + resultFile);
       fs.writeFileSync(resultFile, src);
@@ -191,7 +191,7 @@ async function specToChunk(srcDir, s) {
       const zip = await gzipBest(await minify(str, s.filter));
       console.info("Minified and compressed " + s.file + " from " + originalLength + " to " + zip.length + " bytes");
       const result = hexdump(zip);
-      chunk += `const uint16_t ${s.name}_length = ${zip.length};\n`;
+      chunk += `const uint32_t ${s.name}_length = ${zip.length};\n`;
       chunk += `const uint8_t ${s.name}[] PROGMEM = {\n${result}\n};\n\n`;
       return chunk;
     } else {
@@ -202,7 +202,7 @@ async function specToChunk(srcDir, s) {
     }
   } else if (s.method == "binary") {
     const result = hexdump(buf);
-    chunk += `const uint16_t ${s.name}_length = ${buf.length};\n`;
+    chunk += `const uint32_t ${s.name}_length = ${buf.length};\n`;
     chunk += `const uint8_t ${s.name}[] PROGMEM = {\n${result}\n};\n\n`;
     return chunk;
   }
