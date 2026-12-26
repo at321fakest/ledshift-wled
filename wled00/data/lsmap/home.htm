@@ -86,6 +86,10 @@ input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; backgroun
 input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--acc); }
 input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--tx); border: 0; }
 .slider { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; color: var(--mut); font-size: 12px; }
+.slider:has(> .num) { grid-template-columns: 70px minmax(0, 1fr) 62px; }
+.slider > .num { width: 100%; height: 36px; padding: 0 6px; text-align: right; font-size: 14px; color: var(--tx); font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+.num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.num:focus { outline: 2px solid var(--acc); outline-offset: -1px; }
 .pick { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; color: var(--mut); font-size: 12px; }
 .pick select { width: 100%; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -543,7 +547,7 @@ function updRuler() {
 	box.style.height = lanes.length * 20 + 'px';
 	box.hidden = false;
 }
-addEventListener('resize', () => updRuler());
+addEventListener('resize', () => { if (pinLive) updRuler(); });
 
 function pickGroup(name) {
 	const c = ctl[cur];
@@ -687,8 +691,16 @@ function fxOptions(all) {
 	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && o.n !== 'LEDshift Graph' && (o.i === 0 || !hid.has(o.n)))
 		.sort((a, b) => a.i === 0 ? -1 : b.i === 0 ? 1 : a.n.localeCompare(b.n));
 }
+let redrawLate = false; // a redraw waits while a value is being typed
 function updLayers() {
-	const box = gId('tLayers'), c = ctl[cur];
+	const box = gId('tLayers'), c = ctl[cur], typing = document.activeElement;
+	if (typing && typing.classList.contains('num') && box.contains(typing)) {
+		if (redrawLate) return;
+		redrawLate = true;
+		// a moment after it is done, so that a tap that ends the typing still reaches its button
+		typing.addEventListener('blur', () => setTimeout(() => { redrawLate = false; if (tab === 'tLayers') updLayers(); }, 300), { once: true });
+		return;
+	}
 	box.innerHTML = '';
 	layerLive.forEach(l => l.stop());
 	layerLive = [];
@@ -1633,6 +1645,34 @@ function stepSwatch(step, g) {
 		return 'linear-gradient(90deg,' + [0.5, 0.15, 0.7, 0.35, 0.95, 0.55, 0.05, 0.6].map(x => css(gradAt(p, x * 255))).join(',') + ')';
 	return palCssFor(pal, g) || 'var(--s1)';
 }
+/*
+	The value of a slider as a number that can be typed, after the slider in its row. from / to turn
+	a slider position into the value shown and back (none: they are the same); set(v), when given,
+	takes a typed value as it is, else the slider moves to it.
+*/
+const roundTo = (v, digits) => +(+v).toFixed(digits);
+function numBox(row, inp, o = {}) {
+	const from = o.from || (x => x), to = o.to || (x => x), lo = from(+inp.min), hi = from(+inp.max), name = row.querySelector('span').textContent;
+	const box = el('input', 'num');
+	box.type = 'number'; box.step = 'any'; box.min = lo; box.max = hi;
+	box.setAttribute('aria-label', name + ' value');
+	const show = () => { box.value = o.get ? o.get() : from(+inp.value); };
+	show();
+	inp.addEventListener('input', () => { if (document.activeElement !== box) show(); });
+	box.onfocus = () => box.select();
+	box.onkeydown = e => { if (e.key === 'Escape') show(); if (e.key === 'Enter' || e.key === 'Escape') box.blur(); };
+	box.onchange = () => {
+		const v = parseFloat(box.value);
+		if (isNaN(v)) { show(); return; }
+		const ok = Math.min(hi, Math.max(lo, v));
+		if (ok !== v) toast(`${name} goes from ${lo} to ${hi}`);
+		inp.value = Math.round(to(ok));
+		if (o.set) o.set(ok); else inp.dispatchEvent(new Event('input'));
+		show();
+	};
+	row.appendChild(box);
+}
+const PERCENT = { from: x => Math.round(x / 2.55), to: v => Math.max(1, v * 2.55) }; // for 0..255 values shown in percent
 // the effect's own controls, from its description (/json/fxdata): the sliders and switches it names
 function effectBody(g) {
 	const body = el('div', 'sbody'), own = /^LEDshift (Ramp|Noise|Solid)$/.test(fxNames[g.fx]), graph = stackSlot(g) > 0;
@@ -1653,6 +1693,7 @@ function effectBody(g) {
 		const r = el('div', 'slider', `<span>${esc(name)}</span><input type="range" min="${k === 'tm' ? 1 : 0}" max="${max}">`), inp = r.querySelector('input');
 		inp.value = k === 'tm' ? g.tm || 128 : g[k];
 		inp.oninput = () => { g[k] = +inp.value; send(cur, { seg: { id: g.id, [k]: g[k] } }); };
+		numBox(r, inp);
 		body.appendChild(r);
 	});
 	['o1', 'o2', 'o3'].forEach((k, i) => {
@@ -1701,12 +1742,15 @@ function stepRow(L, list, step, key) {
 	d.c.forEach(([k, label, lo, hi, , bend = 1]) => {
 		if ((k === 'amount' && !blends) || !LSStack.uses(step, k)) return;
 		const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
-		inp.value = Math.round(Math.pow((step.p[k] - lo) / (hi - lo), 1 / bend) * STACK_SLIDER_STEPS);
-		inp.addEventListener('input', () => {
-			stackLive(L, step, k, lo + (hi - lo) * Math.pow(inp.value / STACK_SLIDER_STEPS, bend));
+		const digits = hi - lo < 0.5 ? 3 : 2, from = x => roundTo(lo + (hi - lo) * Math.pow(x / STACK_SLIDER_STEPS, bend), digits), to = v => Math.pow((v - lo) / (hi - lo), 1 / bend) * STACK_SLIDER_STEPS;
+		inp.value = Math.round(to(step.p[k]));
+		const put = v => {
+			stackLive(L, step, k, v);
 			body.querySelectorAll('.chips .on').forEach(b => b.classList.remove('on'));
 			head.querySelector('.mut').textContent = sum();
-		});
+		};
+		inp.addEventListener('input', () => put(from(+inp.value)));
+		numBox(s, inp, { from, to, get: () => roundTo(step.p[k], 3), set: put });
 		body.appendChild(s);
 	});
 	if (step.t === 'group') {
@@ -1789,7 +1833,7 @@ function layerCard(L, open) {
 		}
 		card.appendChild(acts);
 	}
-	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity</span><input type="range" min="1" max="255"></div>
+	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity %</span><input type="range" min="1" max="255"></div>
 		<div class="pairbtns"><button data-a="ren">Rename</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
@@ -1797,6 +1841,7 @@ function layerCard(L, open) {
 	const op = foot.querySelector('input');
 	op.value = top.bri;
 	op.oninput = () => { top.bri = +op.value; send(cur, { seg: { id: top.id, bri: top.bri } }); };
+	numBox(op.parentNode, op, PERCENT);
 	foot.querySelector('[data-a=ren]').onclick = () => openRename(g, L.m);
 	foot.querySelector('[data-a=split]').onclick = () => openSplit(g, L.m);
 	card.appendChild(foot);
@@ -1855,6 +1900,7 @@ function pairCard(g, m) {
 			seg[k] = v;
 			send(cur, { seg: k === 'on' ? [{ id: g.id, on: v }, { id: m.id, on: v }] : { id: seg.id, [k]: v } });
 		});
+		if (inp.type === 'range') numBox(inp.parentNode, inp);
 	});
 	card.querySelector('[data-a=mfx]').onclick = () => openLayerPick('mask', g, m);
 	card.querySelector('[data-a=cpal]').onclick = () => openLayerPick('colour', g, m);

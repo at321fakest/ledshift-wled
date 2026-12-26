@@ -43,7 +43,7 @@
 			c: [['scale', 'Scale', 0.5, 20, 3], ['speed', 'Speed', 0, 3, 0.3]], sel: { rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		solid: { kind: 'src', label: 'Solid', help: 'One brightness everywhere', c: [['value', 'Value', 0, 1, 1]], sel: {} },
 		strobe: { kind: 'src', label: 'Strobe', help: 'The whole layer flashes, flickers or wanders in brightness',
-			c: [['freq', 'Frequency', 0.1, 15, 6, 2.5], ['attack', 'Attack', 0, 1, 0], ['hold', 'Hold', 0, 1, 0.2], ['decay', 'Decay', 0, 1, 0], ['random', 'Random', 0, 1, 0], ['noise', 'Noise', 0, 1, 0], ['low', 'Lowest', 0, 1, 0]], sel: {} },
+			c: [['freq', 'Freq Hz', 0.1, 15, 6, 2.5], ['attack', 'Attack', 0, 1, 0], ['hold', 'Hold', 0, 1, 0.2], ['decay', 'Decay', 0, 1, 0], ['random', 'Random', 0, 1, 0], ['noise', 'Noise', 0, 1, 0], ['low', 'Lowest', 0, 1, 0]], sel: {} },
 		sound: { kind: 'src', label: 'Sound', help: 'Follows the mic',
 			c: [['gain', 'Gain', 0.1, 8, 1.5], ['decay', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
 		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },

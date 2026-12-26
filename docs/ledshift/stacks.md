@@ -38,6 +38,10 @@ gradient at Speed. In all but From brightness the value so far still dims the co
 or Solid sets a Speed when it was 0, and Solid turns Ends to Mirror so it does not jump from the last
 colour to the first.
 
+Every slider shows its value in a number box that can be typed in (`numBox` in `home.htm`). A step
+keeps the typed number as it is, within the slider's range; dragging the slider gives rounded
+values. A redraw of the page waits until the typing is done.
+
 **Strobe** flashes Frequency times a second. Attack, Hold and Decay are shares of one beat; when they
 add up to more than a beat they are squeezed to fit. A flash stays on for at least 0.03 s, so frames
 do not miss it. Random gives each flash its own brightness and start, Noise fades from flashes to
