@@ -18,6 +18,10 @@
 	Control node, so it changes the running effect without saving the graph again, and every speed
 	drives a Clock, so it changes pace without a jump. Selects are built into the graph: changing
 	one rebuilds it.
+
+	Any slider can be driven instead of set: step.d = {control: {t: driver, lo, hi, p, s}} moves the
+	control between lo and hi by a Continuous sweep, an LFO, noise, the sound or a trigger (DRIVERS).
+	The driver is built into the graph too, so it runs on the controller without the phone.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -36,6 +40,7 @@
 	// kind: 'src' makes a value, 'mod' changes it, 'col' colours it, 'fb' is the trail
 	// c: sliders [key, label, min, max, default, bend]; bend > 1 gives low values more of the slider; sel: dropdowns {key: [label, options]}
 	const TYPES = {
+		out: { kind: 'out', label: 'Layer', help: '', c: [['opacity', 'Opacity', 0, 1, 1]], sel: {} }, // st.out: only there when the layer's opacity is driven
 		effect: { kind: 'fx', label: 'Effect', help: 'A WLED effect, to build on', c: [], sel: {} },
 		ramp: { kind: 'src', label: 'Ramp', help: 'Black to white along the LEDs',
 			c: [['repeat', 'Repeat', 1, 16, 1], ['speed', 'Speed', -2, 2, 0]], sel: { wrap: ['Ends', ['Repeat', 'Mirror']] } },
@@ -55,6 +60,65 @@
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
 			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay']] } }
 	};
+	/*
+		What can move a slider. Each makes a value 0..1 that lo..hi is laid over. c and sel as in TYPES;
+		when(s) limits a control to some choices. Rates are cycles per second.
+	*/
+	const WAVES = ['Sine', 'Triangle', 'Saw up', 'Saw down', 'Square', 'Bell', 'Random'];
+	const FIRES = ['Beat', 'Sound', 'Button'], ON_BEAT = 0, ON_SOUND = 1, ON_BUTTON = 2;
+	const RATE = dflt => ['rate', 'Rate Hz', 0.01, 10, dflt, 3];
+	const DRIVERS = {
+		continuous: { label: 'Continuous', help: 'Moves steadily from one end to the other', c: [RATE(0.1)], sel: { loop: ['At the end', ['Start over', 'Go back']] } },
+		lfo: { label: 'LFO', help: 'A wave that repeats', c: [RATE(0.25), ['phase', 'Phase', 0, 1, 0]], sel: { wave: ['Wave', WAVES] } },
+		noise: { label: 'Noise', help: 'Wanders, never the same twice', c: [RATE(0.3)], sel: { rough: ['Detail', ['Smooth', 'Rough']] } },
+		audio: { label: 'Audio', help: 'Follows the mic', c: [['gain', 'Gain', 0.1, 8, 1.5, 2], ['fall', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
+		trigger: { label: 'Trigger', help: 'Jumps to To and falls back each time it fires',
+			c: [RATE(1).concat(s => s.on === ON_BEAT), ['threshold', 'Threshold', 0, 1, 0.5, 1, s => s.on === ON_SOUND], ['gain', 'Gain', 0.1, 8, 1.5, 2, s => s.on === ON_SOUND],
+				['attack', 'Attack s', 0, 5, 0.05, 3], ['hold', 'Hold s', 0, 5, 0, 3], ['decay', 'Decay s', 0, 5, 0.4, 3]],
+			sel: { on: ['Fires on', FIRES], band: ['Band', BANDS, s => s.on === ON_SOUND] } }
+	};
+	const FIRE_GAP = 0.05;         // seconds a Beat trigger lets go at the start of each beat, so that it fires again
+	const SOUND_FALL = 0.8;        // how quickly the level a Sound trigger listens to falls back
+	const PEAKED = 4;              // power that makes a sine a Bell
+	const specOf = (step, key) => TYPES[step.t].c.find(q => q[0] === key);
+	// is control or dropdown q (from c, or [k, ...sel[k]]) used by driver d
+	const driverUses = (d, q) => { const w = q[q.length - 1]; return typeof w !== 'function' || w(d.s); };
+	/*
+		A driver of type t for a step's control. It starts from the slider's value and covers a
+		quarter of the slider; a gradient's Offset goes once round, which has no seam. from: the
+		driver it replaces, whose range and matching settings are kept.
+	*/
+	function newDriver(t, step, key, from) {
+		const d = { t, lo: 0, hi: 1, p: {}, s: {} }, D = DRIVERS[t], [, , lo, hi] = specOf(step, key), v = step.p[key];
+		D.c.forEach(q => { d.p[q[0]] = from && q[0] in from.p ? from.p[q[0]] : q[4]; });
+		Object.keys(D.sel).forEach(k => { d.s[k] = from && k in from.s ? from.s[k] : 0; });
+		d.s.bpm = from ? from.s.bpm : 0; // 1: the rate is shown in beats per minute
+		if (from) { d.lo = from.lo; d.hi = from.hi; }
+		else if (step.t !== 'colour' || key !== 'offset') {
+			const quarter = (hi - lo) / 4;
+			d.lo = v; d.hi = v + quarter > hi ? v - quarter : v + quarter;
+		}
+		if (step.t === 'out' && !from) { d.lo = 0; d.hi = 1; }
+		return d;
+	}
+	function cleanDriver(x, step, key) {
+		if (!x || !Object.prototype.hasOwnProperty.call(DRIVERS, x.t)) return null;
+		const d = newDriver(x.t, step, key), D = DRIVERS[x.t], [, , lo, hi] = specOf(step, key);
+		const num = (v, a, b, dflt) => typeof v === 'number' && isFinite(v) ? Math.min(b, Math.max(a, v)) : dflt;
+		d.lo = num(x.lo, lo, hi, d.lo); d.hi = num(x.hi, lo, hi, d.hi);
+		D.c.forEach(q => { d.p[q[0]] = num(x.p && x.p[q[0]], q[2], q[3], q[4]); });
+		Object.keys(D.sel).forEach(k => { const v = x.s && x.s[k]; if (Number.isInteger(v) && v >= 0 && v < D.sel[k][1].length) d.s[k] = v; });
+		d.s.bpm = x.s && x.s.bpm === 1 ? 1 : 0;
+		return d;
+	}
+	const driverOf = (step, key) => (step.d && step.d[key]) || null;
+	function setDriver(step, key, d) {
+		if (d) (step.d || (step.d = {}))[key] = d;
+		else if (step.d) { delete step.d[key]; if (!Object.keys(step.d).length) delete step.d; }
+	}
+	function cleanDrivers(n, x) {
+		TYPES[n.t].c.forEach(([k]) => { const d = x.d && cleanDriver(x.d[k], n, k); if (d) setDriver(n, k, d); });
+	}
 	// starting points of a Strobe: what its sliders are set to
 	const STROBES = {
 		Strobe: { freq: 6, attack: 0, hold: 0.2, decay: 0, random: 0, noise: 0, low: 0 },
@@ -121,10 +185,11 @@
 	const GROUP_DEPTH = 3; // groups inside groups
 	function clean(st, depth = 0) {
 		if (!st || !Array.isArray(st.steps)) return null;
-		const steps = st.steps.filter(x => x && TYPES[x.t]).map(x => {
+		const steps = st.steps.filter(x => x && TYPES[x.t] && x.t !== 'out').map(x => {
 			const n = newStep(x.t);
 			TYPES[x.t].c.forEach(([k, , lo, hi]) => { const v = x.p && x.p[k]; if (typeof v === 'number' && isFinite(v)) n.p[k] = Math.min(hi, Math.max(lo, v)); });
 			Object.keys(n.s).forEach(k => { const v = x.s && x.s[k]; if (Number.isInteger(v) && v >= 0) n.s[k] = v; });
+			cleanDrivers(n, x);
 			if (n.curve) n.curve = cleanCurve(x.curve);
 			if (x.t === 'colour' && Number.isInteger(x.pal) && x.pal >= 0 && x.pal <= 255) { n.pal = x.pal; n.pn = String(x.pn || '').slice(0, 32); }
 			if (x.t === 'group') {
@@ -134,7 +199,9 @@
 			}
 			return n;
 		}).filter(x => x.t !== 'group' || x.steps.length);
-		return { v: VERSION, steps: order(steps) };
+		const res = { v: VERSION, steps: order(steps) }, out = newStep('out');
+		if (st.out && !depth) { cleanDrivers(out, st.out); if (out.d) res.out = out; }
+		return res;
 	}
 	// the one Effect comes first, then value steps and groups, then Colours, each in their order, and the one Trail last
 	const isVal = x => ['src', 'mod', 'grp'].includes(TYPES[x.t].kind);
@@ -148,7 +215,7 @@
 		return steps.filter(x => kind(x) === 'fx').slice(0, 1).concat(vals, steps.filter(isCol), steps.filter(x => kind(x) === 'fb').slice(0, 1));
 	}
 	// can a step of type t be added
-	function canAdd(st, t) { const k = TYPES[t].kind; return (k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k); }
+	function canAdd(st, t) { const k = TYPES[t].kind; return k !== 'out' && (k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k); }
 	const label = step => step.t === 'group' ? step.n : TYPES[step.t].label;
 	/*
 		combine(steps, picked, name) puts neighbouring value and Colour steps into one Group in their
@@ -171,6 +238,8 @@
 		steps.splice(steps.indexOf(g), 1, ...g.steps);
 	}
 	function summary(step) {
+		const driven = Object.keys(step.d || {}).filter(k => uses(step, k)).map(k => specOf(step, k)[1] + ' ~ ' + DRIVERS[step.d[k].t].label);
+		if (driven.length) return driven.join(' · ');
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
 		if (step.t === 'strobe') return step.s.bpm ? Math.round(step.p.freq * 60) + ' BPM' : r(step.p.freq) + ' per second';
@@ -178,8 +247,10 @@
 	}
 
 	/*
-		Returns {graph, controls, beats}: beats = [{step, node}], the Clock node of each Strobe; controls[k] = {step, key}, the slider that live control k
-		(Control node k, in node order) belongs to.
+		Returns {graph, controls, beats}: beats = [{step, key, node}], the Clock node of each Strobe (no key) and of each
+		driver with a Rate; controls[k] = {step, key, f}, the slider that live control k (Control node k,
+		in node order) belongs to: f is missing for the step's own, else 'lo', 'hi' or a setting of the
+		driver of key ('gate' = the button of a Trigger, 1 while it is held).
 	*/
 	function build(st, name) {
 		const nodes = [], links = [], controls = [], beats = [];
@@ -194,8 +265,43 @@
 			return [id, outPort || 'out'];
 		};
 		let at = null; // the step being built
-		const ctl = (key) => { controls.push({ step: at, key }); return [N('param', { value: at.p[key] }), 'out']; };
+		const live = (key, value, f) => { controls.push(f ? { step: at, key, f } : { step: at, key }); return [N('param', { value }), 'out']; };
+		const ctl = key => driverOf(at, key) ? drive(key, at.d[key]) : live(key, at.p[key]);
 		const clock = key => node('clock', { rate: ctl(key) });
+		let row = 0; // drivers built so far: each takes its own row of the noise
+		// a driven control: lo + (hi - lo) * the driver's 0..1
+		const drive = (key, d) => {
+			const p = f => live(key, d.p[f], f), where = 101 + 13 * row++;
+			const cycles = () => { const c = node('clock', { rate: p('rate') }); beats.push({ step: at, key, node: c[0] }); return c; };
+			const chance = x => node('noise', { x, y: where, z: 0 }, { scale: 1 });
+			let m;
+			if (d.t === 'continuous') m = d.s.loop === 1 ? node('tri', { x: node('mul', { a: cycles(), b: 0.5 }) }) : node('fract', { x: cycles() });
+			else if (d.t === 'lfo') {
+				const x = node('add', { a: cycles(), b: p('phase') }), sine = () => node('wave', { x: node('sub', { a: x, b: 0.25 }) }); // starts at its lowest
+				m = [sine, () => node('tri', { x }), () => node('saw', { x }), () => node('sub', { a: 1, b: node('saw', { x }) }), () => node('square', { x }),
+					() => node('pow', { a: sine(), b: PEAKED }), () => chance(node('floor', { x }))][d.s.wave]();
+			} else if (d.t === 'noise') {
+				const x = cycles();
+				m = chance(x);
+				if (d.s.rough === 1) m = node('mix', { a: m, b: chance(node('mul', { a: x, b: 3 })), t: 0.35 });
+			} else if (d.t === 'audio') m = node('sound', { gain: p('gain'), decay: p('fall') }, { band: d.s.band });
+			else {
+				let input, threshold = 0.5;
+				if (d.s.on === ON_BEAT) {
+					const rate = p('rate'), c = node('clock', { rate });
+					beats.push({ step: at, key, node: c[0] });
+					input = node('step', { edge: node('mul', { a: rate, b: FIRE_GAP }), x: node('fract', { x: c }) });
+				} else if (d.s.on === ON_SOUND) {
+					input = node('sound', { gain: p('gain'), decay: SOUND_FALL }, { band: d.s.band });
+					threshold = p('threshold');
+				} else input = live(key, 0, 'gate');
+				// a button stays up while it is held; the others fall by themselves
+				const decay = p('decay');
+				m = node('trigger', { input, threshold, attackTime: p('attack'), holdTime: p('hold'), decayTime: decay, releaseTime: decay },
+					{ amplitude: 1, sustainLevel: d.s.on === ON_BUTTON ? 1 : 0, attackShape: 0, decayShape: 2, releaseShape: 2 });
+			}
+			return node('mix', { a: live(key, d.lo, 'lo'), b: live(key, d.hi, 'hi'), t: m });
+		};
 		const posId = N('position');
 		const X = [posId, 'x'], Y = [posId, 'y'];
 		/*
@@ -324,12 +430,16 @@
 		if (!colour && col) colour = node('rgb', { r: col[0], g: col[1], b: col[2] }, {}, 'color');
 		if (!colour && fx) colour = node('belowcolor', { v: val }, {}, 'color'); // no Colour step: the effect keeps its own colours
 		if (!colour) colour = node('rgb', { r: val || 1, g: val || 1, b: val || 1 }, {}, 'color'); // no Colour step: grey
+		if (st.out && driverOf(st.out, 'opacity')) { // dims the colour, whatever drew it
+			at = st.out;
+			colour = node('mul', { a: colour, b: ctl('opacity') });
+		}
 		at = st.steps.find(x => TYPES[x.t].kind === 'fb');
 		if (at) colour = node('feedback', { color: colour, decay: ctl('decay'), offsetX: ctl('shift') }, { mode: at.s.mode }, 'color');
 		L(colour, N('out'), 'color');
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls, beats };
 	}
 
-	return { VERSION, TYPES, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
+	return { VERSION, TYPES, DRIVERS, ON_BEAT, ON_SOUND, ON_BUTTON, driverUses, newDriver, driverOf, setDriver, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

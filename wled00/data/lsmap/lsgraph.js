@@ -487,8 +487,10 @@
 					code.push(OP.SOUND, k);
 				} else {
 					input(n, 'input', 0); input(n, 'threshold', 0.5); input(n, 'amplitude', 1);
-					code.push(OP.CONST, opt(n, 'attackTime'), OP.CONST, sel('attackShape'), OP.CONST, opt(n, 'holdTime'), OP.CONST, opt(n, 'decayTime'),
-						OP.CONST, sel('decayShape'), OP.CONST, opt(n, 'sustainLevel'), OP.CONST, opt(n, 'releaseTime'), OP.CONST, sel('releaseShape'), OP.TRIG, k);
+					const time = name => input(n, name, opt(n, name)); // a number, or linked (the drivers of lsstack.js do that)
+					time('attackTime'); code.push(OP.CONST, sel('attackShape')); time('holdTime'); time('decayTime');
+					code.push(OP.CONST, sel('decayShape')); time('sustainLevel'); time('releaseTime');
+					code.push(OP.CONST, sel('releaseShape'), OP.TRIG, k);
 				}
 			});
 			frameBusy.delete(n.id);

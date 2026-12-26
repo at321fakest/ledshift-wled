@@ -249,6 +249,7 @@ function connect(host) {
 			c.top = d.state.seg.reduce((m, g) => Math.max(m, g.id), 0);
 			c.segs = LSUI.noTemp(d.state).seg;
 			updGroups();
+			if (host === hosts[0]) updBack();
 			if (host !== hosts[0] && board && !editing) boardSync();
 		}
 		if (d.state) {
@@ -282,6 +283,12 @@ function updGroups() {
 	const c0 = conns[hosts[0]];
 	grp = c0 && c0.segs ? LSUI.activeGroup(c0.segs) : '';
 	LSUI.renderChips(gId('grpRow'), names, grp, pickGroup);
+}
+// the previz behind the page (Settings), of the first controller
+function updBack() {
+	const c = conns[hosts[0]], segs = (c && c.segs) || [], n = c && c.info && c.info.leds ? c.info.leds.count : 0;
+	const pieces = segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start);
+	LSLive.background(hosts[0] || '', pieces.map(g => [g.start, g.stop]), n);
 }
 function pickGroup(name) {
 	hosts.forEach(h => {
@@ -446,7 +453,7 @@ async function loadScenes() {
 	if (h) {
 		try {
 			const idx = await fetchJson(h, '/lsgindex.json');
-			Object.keys(idx.slots || {}).sort((a, b) => a - b)
+			Object.keys(idx.slots || {}).filter(s => !/ stack$/.test(idx.slots[s] || '')).sort((a, b) => a - b) // not the programs of layers made of steps
 				.forEach(s => scenes.push({ key: 'g' + s, name: idx.slots[s] || 'Graph ' + s, slot: +s }));
 		} catch (e) {}
 		try {
@@ -681,6 +688,7 @@ async function loadMap() {
 	if (homeHost) { try { dev = await fetchJson(homeHost, '/lsmap.json'); } catch (e) {} }
 	try { local = JSON.parse(localStorage.getItem('lsmap')); } catch (e) {}
 	lsmap = [dev, local].filter(m => m && Array.isArray(m.fixtures)).sort((a, b) => (b.saved || 0) - (a.saved || 0))[0] || null;
+	if (dev) LSLive.setMap(dev);
 }
 const fixName = f => { const s = String(f.name || 'Fixture').split(' · ').pop().trim(); return (s.charAt(0).toUpperCase() + s.slice(1)).slice(0, 32); };
 function mapFixtures() {

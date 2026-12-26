@@ -120,3 +120,29 @@ Limits: 640 numbers of program, 32 controls and 16 frame values (Clocks, Sounds,
 
 Movers (LFO, sound, trigger or pad on any slider), pinning sliders to Play, opening a layer in the
 node editor.
+
+## Drivers: what moves a slider
+
+The wave button at the end of a slider opens what can move it instead of the finger. The control
+then runs between From and To (`step.d = {control: {t, lo, hi, p, s}}`, `DRIVERS` in lsstack.js):
+
+| Driver | Settings |
+|---|---|
+| Continuous | Rate, at the end: Start over / Go back |
+| LFO | Wave (Sine, Triangle, Saw up, Saw down, Square, Bell, Random), Rate, Phase |
+| Noise | Rate, Detail |
+| Audio | Band, Gain, Fall |
+| Trigger | Fires on Beat (Rate), Sound (Band, Threshold, Gain) or Button; Attack, Hold, Decay |
+
+Names and choices follow the modifiers of Auragen. A Rate is per second or in BPM and can be tapped
+(`ls.beat` restarts the driver's clock). The driver is built into the layer's graph from ordinary
+nodes, so it runs on the controller without the phone and needs no newer firmware than the steps
+themselves. Its settings are live controls; its dropdowns rebuild the program. A program has 32 live
+controls and a driver takes 3 to 7 of them, so a layer has room for a handful. The Button of a Trigger
+is a live control too (`gate`: 1 while held).
+
+The Opacity of a layer can be driven when the layer is made of steps: `stack.out` holds that driver,
+and it dims the finished colour. The Opacity slider stays the top end.
+
+The line in an open driver is the driver's own program run on the phone. It shows shape and pace, not
+the exact moment on the lights.

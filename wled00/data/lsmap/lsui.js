@@ -20,7 +20,7 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
 	// corners of cards, buttons and fields: as each page draws them, small, or square
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
 	// card borders: auto = the gradient when the accent is one, else the theme's line; or always one of these
@@ -159,6 +159,27 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 `;
 		document.head.appendChild(css);
 	}
+
+	/*
+		With the previz behind the page (lslive.js, background()) cards let it through. A gradient
+		border is then drawn on its own, as it would show through the card.
+	*/
+	(function backStyle() {
+		const css = document.createElement('style');
+		css.textContent = `
+canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
+.ls-bg { --glass: color-mix(in srgb, var(--s1) 50%, transparent); }
+.ls-bg body { background: transparent; }
+.ls-bg main .card, .ls-bg #pin .bar, .ls-bg #pad, .ls-bg .w { background: var(--glass); }
+.ls-bg main .step { background: color-mix(in srgb, var(--s2) 55%, transparent); }
+.ls-bg nav { background: color-mix(in srgb, var(--bar) 70%, transparent); }
+.ls-bg.ls-gb main .card, .ls-bg.ls-gb #pad, .ls-bg.ls-gb .w { background: var(--glass) !important; }
+.ls-bg.ls-gb main .card { position: relative; }
+.ls-bg.ls-gb main .card::after, .ls-bg.ls-gb #pad::after, .ls-bg.ls-gb .w::after { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--acc-grad) fixed; pointer-events: none;
+	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+`;
+		document.head.appendChild(css);
+	})();
 
 	// changes some settings, applies them and keeps them (and on the home controller when given)
 	function set(patch, homeUrl) {

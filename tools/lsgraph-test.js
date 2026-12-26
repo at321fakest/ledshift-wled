@@ -501,4 +501,83 @@ describe('Group step', () => {
 		assert.deepStrictEqual(back.steps, steps);
 	});
 });
+describe('Drivers', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	// a driven Solid run for secs at 40 frames a second; returns the driver's 0..1 per frame
+	function play(d, secs, env = {}, param = {}) {
+		const st = S.clean({ steps: [{ t: 'solid', d: { value: Object.assign({ lo: 0, hi: 1 }, d) } }] });
+		const b = S.build(st), c = G.compile(b.graph), fs = G.newFrameState(), out = [];
+		assert.deepEqual(c.errors, []);
+		assert.equal(G.verify(c.code), null);
+		assert.equal(G.verify(c.frame, true), null);
+		for (let i = 0; i < secs * 40; i++) {
+			const par = c.params.slice();
+			b.controls.forEach((x, k) => { if (x.f in param) par[k] = param[x.f](i / 40); });
+			const e = Object.assign({ u: 0, v: 0, i: 0, t: i / 40, par, band: [0, 0, 0, 0, 0, 0] }, typeof env === 'function' ? env(i / 40) : env);
+			G.runFrame(c.frame, e, fs, 0.025);
+			out.push(G.run(c.code, e)[0] / 255);
+		}
+		return out;
+	}
+	const span = a => [Math.min(...a), Math.max(...a)];
+
+	it('continuous climbs and starts over, or goes back', () => {
+		const a = play({ t: 'continuous', p: { rate: 0.5 } }, 1.9);
+		assert.ok(a.every((v, i) => !i || v >= a[i - 1]) && a[a.length - 1] > 0.9);
+		const b = play({ t: 'continuous', p: { rate: 1 }, s: { loop: 1 } }, 2);
+		assert.ok(b.every((v, i) => !i || Math.abs(v - b[i - 1]) < 0.05) && span(b)[1] > 0.95);
+	});
+	it('every LFO wave covers its range at its rate', () => {
+		S.DRIVERS.lfo.sel.wave[1].forEach((n, wave) => {
+			const a = play({ t: 'lfo', p: { rate: 1 }, s: { wave } }, n === 'Random' ? 40 : 4), [lo, hi] = span(a);
+			assert.ok(lo < 0.06 && hi > 0.94, n + ' ' + lo + ' ' + hi);
+			if (n !== 'Random') assert.ok(a.slice(0, 40).filter((v, i) => Math.abs(v - a[i + 80]) > 0.06).length <= 1, n + ' repeats'); // the frame of a jump may differ
+		});
+	});
+	it('noise wanders without jumps', () => {
+		const a = play({ t: 'noise', p: { rate: 1 } }, 40), [lo, hi] = span(a);
+		assert.ok(lo < 0.15 && hi > 0.85);
+		assert.ok(a.every((v, i) => !i || Math.abs(v - a[i - 1]) < 0.06));
+	});
+	it('audio follows its band', () => {
+		const a = play({ t: 'audio', s: { band: 2 } }, 2, t => ({ band: [1, 1, t > 1 ? 0.9 : 0, 1, 1, 1] }));
+		assert.ok(a[30] < 0.01 && a[70] > 0.8);
+	});
+	it('a trigger fires on the beat, on sound and while its button is held', () => {
+		const rises = a => a.filter((v, i) => i && a[i - 1] < 0.5 && v >= 0.5).length;
+		assert.equal(rises(play({ t: 'trigger', p: { rate: 2, attack: 0.02, decay: 0.2 } }, 4)), 8);
+		assert.equal(rises(play({ t: 'trigger', p: { rate: 10, attack: 0, decay: 0.03 } }, 2)), 20, 'fast beats are not missed');
+		assert.equal(rises(play({ t: 'trigger', p: { attack: 0.02, decay: 0.2 }, s: { on: 1 } }, 4, t => ({ band: [t % 1 < 0.1 ? 1 : 0, 0, 0, 0, 0, 0] }))), 4);
+		const b = play({ t: 'trigger', p: { attack: 0.1, decay: 0.2 }, s: { on: 2 } }, 3, {}, { gate: t => t > 1 && t < 2 ? 1 : 0 });
+		assert.ok(b[30] === 0 && b[60] === 1 && b[79] === 1 && b[100] === 0);
+	});
+	it('moves every slider of every step within From and To, and is kept when saved', () => {
+		Object.keys(S.TYPES).filter(t => !['out', 'group'].includes(t)).forEach(t => S.TYPES[t].c.forEach(([key, , lo, hi]) => Object.keys(S.DRIVERS).forEach(k => {
+			const step = S.newStep(t);
+			if (t === 'colour') step.s.from = key === 'scale' ? 2 : 0;
+			S.setDriver(step, key, S.newDriver(k, step, key));
+			const st = { v: 1, steps: S.order([S.newStep('noise'), S.newStep('colour'), step]) }, again = S.clean(JSON.parse(JSON.stringify(st)));
+			assert.deepEqual(again, JSON.parse(JSON.stringify(st)), t + '.' + key + ' ' + k);
+			const d = step.d[key];
+			assert.ok(d.lo >= lo && d.lo <= hi && d.hi >= lo && d.hi <= hi);
+			const b = S.build(again), c = G.compile(b.graph);
+			assert.deepEqual(c.errors, [], t + '.' + key + ' ' + k);
+			assert.equal(G.verify(c.code), null);
+			assert.equal(G.verify(c.frame, true), null);
+			assert.ok(b.controls.some(x => x.key === key && x.f === 'lo'), t + '.' + key + ' is live');
+		})));
+	});
+	it('drives the opacity of a layer, also under a Trail', () => {
+		[[], [S.newStep('trail')]].forEach(more => {
+			const st = S.clean({ steps: [S.newStep('colour')].concat(more), out: { t: 'out', d: { opacity: { t: 'lfo', lo: 0, hi: 1 } } } });
+			assert.ok(st.out);
+			const c = G.compile(S.build(st).graph);
+			assert.deepEqual(c.errors, []);
+			const e = { u: 0.5, v: 0, i: 0.5, t: 0, par: c.params, fr: [0, 0, 0], band: [] };
+			G.runFrame(c.frame, e, G.newFrameState(), 0);
+			assert.equal(Math.max(...G.run(c.code, e)), 0);
+		});
+		assert.equal(S.clean({ steps: [S.newStep('colour')] }).out, undefined);
+	});
+});
 // AI: end

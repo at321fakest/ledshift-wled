@@ -85,6 +85,16 @@ input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; backgr
 input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: var(--tx); border: 0; }
 .slider { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; color: var(--mut); font-size: 12px; }
 .slider:has(> .num) { grid-template-columns: 70px minmax(0, 1fr) 62px; }
+.slider:has(> .drv) { grid-template-columns: 62px minmax(0, 1fr) 58px 36px; }
+.slider.driven { grid-template-columns: 62px minmax(0, 1fr) 36px; }
+.drv { width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center; color: var(--mut); }
+.drv.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+.drv svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.drvsum { min-height: 36px; min-width: 0; padding: 0 10px; font-size: 13px; text-align: left; color: var(--tx); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drvbox { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); }
+.drvbox canvas { width: 100%; height: 44px; display: block; }
+.drvbox .slider > .num { height: 34px; }
+.drvbox .fire { touch-action: none; user-select: none; -webkit-user-select: none; }
 .slider > .num { width: 100%; height: 36px; padding: 0 6px; text-align: right; font-size: 14px; color: var(--tx); font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
 .num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .num:focus { outline: 2px solid var(--acc); outline-offset: -1px; }
@@ -356,6 +366,7 @@ const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8FF', '#5A3CFF', '#FF2D9A'];
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, pickCb = null, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
+let lsMap = null; // the map kept on the home controller, if any
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
@@ -513,6 +524,7 @@ function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
 function updPin() {
 	const pin = gId('pin'), c = ctl[cur];
 	const show = !!c && !!c.ok && tab !== 'tLights' && tab !== 'tSet';
+	if (!show) updBack();
 	pin.classList.toggle('off', !show);
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	if (!pinLive || pinLive.host !== cur) {
@@ -523,12 +535,19 @@ function updPin() {
 	updGroups();
 	updLook();
 }
+// the previz behind the page, of the selected controller
+function updBack() {
+	const c = ctl[cur];
+	if (!c || !c.ok || !c.state) { LSLive.background('', [], 0); return; }
+	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c));
+}
 
 // ---------- groups ----------
 // Group chips select segments by name; the controls of the other tabs then work on those (lsui.js).
 function curGroup() { const c = ctl[cur]; return c && c.state ? LSUI.activeGroup(c.state.seg) : ''; }
 function updGroups() {
 	const c = ctl[cur], segs = c && c.state ? c.state.seg : [];
+	updBack();
 	LSUI.renderChips(gId('grpRow'), LSUI.groupsOf(segs), LSUI.activeGroup(segs), pickGroup);
 	updRuler();
 }
@@ -1388,7 +1407,7 @@ function stackSlot(g) { const gf = graphFx(); return !g || gf < 0 || g.fx !== gf
 // what can be changed while a program runs: its live controls, and the clock (frame value k) of each Strobe
 function liveParts(b, c) {
 	if (!c && b.beats.length) c = LSGraph.compile(b.graph);
-	return { controls: b.controls, beats: b.beats.map(x => ({ step: x.step, k: (c.frameK || {})[x.node] })) };
+	return { controls: b.controls, beats: b.beats.map(x => ({ step: x.step, key: x.key || '', k: (c.frameK || {})[x.node] })) };
 }
 // the steps in a slot of the current controller: a record, 'wait' while they are read, or null
 function stackRec(slot) {
@@ -1433,12 +1452,13 @@ async function newSlot() {
 	a time, in the order they were made. When it cannot, the steps are read back from the controller.
 */
 let stepsQueue = Promise.resolve();
-function setSteps(id, steps) {
+// out: what drives the layer's opacity (LSStack st.out), null for nothing; left out = as it is
+function setSteps(id, steps, out) {
 	const host = cur;
-	stepsQueue = stepsQueue.then(() => host === cur ? doSetSteps(id, steps) : null).catch(() => toast('Could not change the layer', true));
+	stepsQueue = stepsQueue.then(() => host === cur ? doSetSteps(id, steps, out) : null).catch(() => toast('Could not change the layer', true));
 	return stepsQueue;
 }
-async function doSetSteps(id, steps) {
+async function doSetSteps(id, steps, out) {
 	const host = cur, c = ctl[host], g = c.state.seg.find(x => x.id === id);
 	if (!g) return;
 	const L = layerOf(g), m = L.m, gf = graphFx();
@@ -1458,6 +1478,8 @@ async function doSetSteps(id, steps) {
 	if (!slot) { toast('No room for more layers: delete a look', true); return; }
 	const rec = L.rec || { st: { v: LSStack.VERSION, steps: [] }, name: segName(g) + ' stack', controls: [] };
 	rec.st.steps = steps;
+	if (rec.st.out) rec.out0 = rec.st.out; // the row that is open keeps its step
+	if (out) rec.st.out = out; else if (out === null) delete rec.st.out;
 	clearTimeout(stackTimers[key]); delete stackTimers[key];
 	if (!(await saveStack(host, slot, rec, true))) { if (L.slot) delete stacks[key]; updLayers(); return; }
 	slot = rec.slot; key = host + ':' + slot;
@@ -1540,7 +1562,7 @@ async function flushStacks(host) {
 }
 async function putStack(host, slot, rec, reload) {
 	const b = LSStack.build(rec.st, rec.name), c = LSGraph.compile(b.graph);
-	if (c.errors.length) { toast('Too much for one layer: ' + c.errors[0], true); return false; }
+	if (c.errors.length) { toast('Too much for one layer: ' + (/Control nodes/.test(c.errors[0]) ? 'remove a step or a driver' : c.errors[0]), true); return false; }
 	Object.assign(rec, liveParts(b, c));
 	try {
 		await uploadText(host, `lsg${slot}.json`, LSGraph.programJson(b.graph, c.code, c.pal, c.frame, c.params));
@@ -1556,11 +1578,13 @@ async function saveGraphIndex(host) {
 	try { await uploadText(host, 'lsgindex.json', JSON.stringify(index)); } catch (e) {}
 }
 // a slider moved: the running program's control now, the files a moment later
-function stackLive(L, step, key, v) {
-	const { rec } = L, host = cur, slot = rec.slot || L.slot, tk = host + ':' + slot;
-	step.p[key] = v;
-	const k = rec.controls.findIndex(x => x.step === step && x.key === key);
+// f: what is set of the control's driver instead ('lo', 'hi', one of its sliders, or 'gate': its button, which is not kept)
+function stackLive(L, step, key, v, f) {
+	const { rec } = L, host = cur, slot = rec.slot || L.slot, tk = host + ':' + slot, d = f && LSStack.driverOf(step, key);
+	if (!f) step.p[key] = v; else if (f === 'lo' || f === 'hi') d[f] = v; else if (f !== 'gate') d.p[f] = v;
+	const k = rec.controls.findIndex(x => x.step === step && x.key === key && (x.f || '') === (f || ''));
 	if (k >= 0) send(host, { ls: { gp: [slot, k, v] } });
+	if (f === 'gate') return;
 	clearTimeout(stackTimers[tk]);
 	stackTimers[tk] = setTimeout(() => { delete stackTimers[tk]; saveStack(host, slot, rec, false).then(lookSoon); }, STACK_SAVE_MS);
 	lookSoon();
@@ -1851,24 +1875,163 @@ function effectBody(g) {
 const BPM_RANGE = [20, 300], TAP_GAP_MS = 2500, TAP_KEEP = 8;
 let taps = []; // times of the last taps on "Tap the beat", for one step
 /*
-	Tap tempo: every tap starts the beat of a Strobe on the lights at that moment, and from the
-	second one the time between them sets the tempo. A pause starts a new count.
+	Tap tempo: every tap starts the beat on the lights at that moment, and from the second one the
+	time between them gives the tempo (returned, else 0). A pause starts a new count. The beat is a
+	Strobe's, or with key that of the driver of this control.
 */
-function tapBeat(L, step, body, head, sum) {
-	const now = performance.now(), { rec } = L, b = (rec.beats || []).find(x => x.step === step);
-	if (taps.step !== step || now - taps[taps.length - 1] > TAP_GAP_MS) { taps = []; taps.step = step; }
+function tapTempo(L, step, key) {
+	const now = performance.now(), { rec } = L, b = (rec.beats || []).find(x => x.step === step && x.key === key);
+	if (taps.step !== step || taps.key !== key || now - taps[taps.length - 1] > TAP_GAP_MS) { taps = []; taps.step = step; taps.key = key; }
 	taps.push(now);
 	if (taps.length > TAP_KEEP) taps.shift();
 	if (b && b.k != null) send(cur, { ls: { beat: [rec.slot || L.slot, b.k] } });
-	if (taps.length < 2) return;
-	const bpm = Math.min(BPM_RANGE[1], Math.max(BPM_RANGE[0], Math.round(60000 * (taps.length - 1) / (now - taps[0])))), was = step.s.bpm;
+	return taps.length < 2 ? 0 : Math.min(BPM_RANGE[1], Math.max(BPM_RANGE[0], Math.round(60000 * (taps.length - 1) / (now - taps[0]))));
+}
+function tapBeat(L, step, body, head, sum) {
+	const bpm = tapTempo(L, step, ''), was = step.s.bpm;
+	if (!bpm) return;
 	step.s.bpm = 1;
 	stackLive(L, step, 'freq', bpm / 60);
 	if (!was) { updLayers(); return; }
 	head.querySelector('.mut').textContent = sum();
-	const inp = body.querySelector('[data-k=freq]'); // the button stays under the finger: only the slider and number change
+	const inp = body.querySelector('[data-k=freq]');
+	if (!inp) return; // driven
+	// the button stays under the finger: only the slider and number change
 	inp.value = Math.round((bpm - BPM_RANGE[0]) / (BPM_RANGE[1] - BPM_RANGE[0]) * STACK_SLIDER_STEPS);
 	inp.parentNode.querySelector('.num').value = bpm;
+}
+/*
+	A slider for q = {label, lo, hi, bend, digits, unit}, with its number: the value it sets is
+	(what it shows) / unit, and bend > 1 gives low values more of the slider.
+*/
+function valueRow(q, get, set) {
+	const { lo, hi, bend = 1, digits = 2, unit = 1 } = q;
+	const s = el('div', 'slider', `<span>${esc(q.label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
+	const from = x => roundTo(lo + (hi - lo) * Math.pow(x / STACK_SLIDER_STEPS, bend), digits), to = v => Math.pow(Math.max(0, (v - lo) / (hi - lo)), 1 / bend) * STACK_SLIDER_STEPS;
+	inp.value = Math.round(to(get() * unit));
+	inp.addEventListener('input', () => set(from(+inp.value) / unit));
+	numBox(s, inp, { from, to, get: () => roundTo(get() * unit, unit === 1 ? 3 : 1), set: v => set(v / unit) });
+	return s;
+}
+/*
+	Drivers: the wave button at the end of a slider opens what can move it instead of the finger
+	(LSStack.DRIVERS). Only one is open at a time. A driven slider becomes a line that says so.
+*/
+const WAVE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2.5-9 5.5-9 10 0s7.500 9 10 0"/></svg>';
+let openDrv = null; // {step, key} of the open one
+const RATE_BPM = [1, 600];
+function addDriver(body, L, step, key, q) {
+	const d = LSStack.driverOf(step, key), open = !!openDrv && openDrv.step === step && openDrv.key === key;
+	const btn = el('button', 'drv' + (d ? ' on' : ''), WAVE_ICON), flip = () => { openDrv = open ? null : { step, key }; updLayers(); };
+	btn.setAttribute('aria-label', 'What moves ' + q.label); btn.setAttribute('aria-expanded', open);
+	btn.onclick = flip;
+	const shown = v => roundTo(v * q.unit, q.digits), about = () => `${LSStack.DRIVERS[d.t].label} · ${shown(d.lo)} to ${shown(d.hi)}`;
+	let line = null;
+	if (d) {
+		const s = el('div', 'slider driven', `<span>${esc(q.label)}</span>`);
+		line = el('button', 'drvsum', esc(about()));
+		line.onclick = flip;
+		s.append(line, btn);
+		body.appendChild(s);
+	} else body.lastChild.appendChild(btn);
+	if (!open) return;
+
+	const box = el('div', 'drvbox'), rebuild = () => setSteps(L.g.id, L.steps, step.t === 'out' ? (step.d ? step : null) : undefined);
+	const kinds = el('div', 'chips');
+	[''].concat(Object.keys(LSStack.DRIVERS)).forEach(t => {
+		const b = el('button', (d ? d.t : '') === t ? 'on' : '', t ? LSStack.DRIVERS[t].label : 'Slider');
+		b.onclick = () => {
+			if ((d ? d.t : '') === t) return;
+			LSStack.setDriver(step, key, t ? LSStack.newDriver(t, step, key, d) : null);
+			rebuild();
+		};
+		kinds.appendChild(b);
+	});
+	box.appendChild(kinds);
+	if (d) {
+		const D = LSStack.DRIVERS[d.t], set = f => v => { stackLive(L, step, key, v, f); line.textContent = about(); };
+		const hears = d.t === 'audio' || (d.t === 'trigger' && d.s.on === LSStack.ON_SOUND), ls = (ctl[cur].info || {}).ls || {};
+		box.appendChild(el('div', 'mut', D.help + (hears && !ls.snd && !(window.LSApp && micState().on) ? '. No sound yet: turn on the phone mic in Settings.' : '')));
+		const cv = el('canvas');
+		box.appendChild(cv);
+		const gate = { v: 0 };
+		requestAnimationFrame(() => drawDriver(cv, d, gate));
+		box.append(valueRow(Object.assign({}, q, { label: 'From' }), () => d.lo, set('lo')), valueRow(Object.assign({}, q, { label: 'To' }), () => d.hi, set('hi')));
+		Object.keys(D.sel).forEach(k => {
+			const [label, opts, when] = D.sel[k];
+			if (!LSStack.driverUses(d, [k, label, opts, when])) return;
+			const p = el('div', 'pick', `<span>${esc(label)}</span><select>${opts.map((o, j) => `<option value="${j}"${j === d.s[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`);
+			p.querySelector('select').onchange = e => { d.s[k] = +e.target.value; rebuild(); };
+			box.appendChild(p);
+		});
+		D.c.forEach(c => {
+			if (!LSStack.driverUses(d, c)) return;
+			const [k, label, lo, hi, , bend] = c, bpm = k === 'rate' && d.s.bpm;
+			box.appendChild(valueRow(bpm ? { label: 'BPM', lo: RATE_BPM[0], hi: RATE_BPM[1], bend: 2, digits: 0, unit: 60 } : { label, lo, hi, bend }, () => d.p[k], set(k)));
+			if (k !== 'rate') return;
+			const row = el('div', 'line'), unit = el('div', 'modes grow'), tap = el('button', '', 'Tap the beat');
+			['Per second', 'BPM'].forEach((n, i) => {
+				const b = el('button', i === d.s.bpm ? 'on' : '', n);
+				b.onclick = () => { d.s.bpm = i; stackLive(L, step, key, d.p.rate, 'rate'); updLayers(); };
+				unit.appendChild(b);
+			});
+			tap.onpointerdown = () => {
+				const bpmNow = tapTempo(L, step, key), was = d.s.bpm;
+				if (!bpmNow) return;
+				d.s.bpm = 1;
+				set('rate')(bpmNow / 60);
+				if (!was) { updLayers(); return; }
+				const r = row.previousElementSibling;
+				r.querySelector('.num').value = bpmNow;
+				r.querySelector('input').value = Math.round(Math.sqrt((bpmNow - RATE_BPM[0]) / (RATE_BPM[1] - RATE_BPM[0])) * STACK_SLIDER_STEPS);
+			};
+			row.append(unit, tap);
+			box.appendChild(row);
+		});
+		if (d.t === 'trigger' && d.s.on === LSStack.ON_BUTTON) {
+			const b = el('button', 'fire', 'Hold to fire'), to = v => () => { if (gate.v === v) return; gate.v = v; b.classList.toggle('on', !!v); stackLive(L, step, key, v, 'gate'); };
+			b.onpointerdown = e => { try { b.setPointerCapture(e.pointerId); } catch (err) {} to(1)(); };
+			b.onpointerup = b.onpointercancel = to(0);
+			box.appendChild(b);
+		}
+	}
+	body.appendChild(box);
+}
+/*
+	The driver as a moving line, 0 at the bottom and 1 at the top: its own program run here with the
+	same code as on the controller, so its shape and pace are right, though not the exact moment.
+*/
+const SCOPE_S = 5;
+function drawDriver(cv, d, gate) {
+	const step = LSStack.newStep('solid'), copy = Object.assign({}, d, { lo: 0, hi: 1 });
+	LSStack.setDriver(step, 'value', copy);
+	const b = LSStack.build({ steps: [step] }), c = LSGraph.compile(b.graph), fs = LSGraph.newFrameState(), pts = [];
+	let last = performance.now();
+	const tick = now => {
+		if (!cv.isConnected) return;
+		const dt = Math.min(0.1, (now - last) / 1000), W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio || 1;
+		last = now;
+		const mic = window.LSSim ? LSSim.bands() : window.LSApp ? micState().lv : [];
+		const env = { u: 0, v: 0, i: 0, t: now / 1000, padX: 0, padY: 0, speed: 0, intensity: 0, band: mic || [] };
+		env.par = b.controls.map(x => x.f === 'lo' ? 0 : x.f === 'hi' ? 1 : x.f === 'gate' ? gate.v : d.p[x.f]); // p is shared, so its sliders show at once
+		LSGraph.runFrame(c.frame, env, fs, dt);
+		pts.push([now, LSGraph.run(c.code, env)[0] / 255]);
+		while (pts.length && now - pts[0][0] > SCOPE_S * 1000) pts.shift();
+		if (W) {
+			if (cv.width !== Math.round(W * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); }
+			const g = cv.getContext('2d'), st = getComputedStyle(document.documentElement), y = v => 5 + (1 - v) * (H - 10);
+			g.setTransform(r, 0, 0, r, 0, 0);
+			g.clearRect(0, 0, W, H);
+			g.strokeStyle = g.fillStyle = st.getPropertyValue('--acc').trim() || '#fff';
+			g.lineWidth = 2;
+			g.beginPath();
+			pts.forEach(([t, v], i) => { const x = W - 6 - (now - t) / (SCOPE_S * 1000) * W; if (i) g.lineTo(x, y(v)); else g.moveTo(x, y(v)); });
+			g.stroke();
+			g.beginPath(); g.arc(W - 6, y(pts[pts.length - 1][1]), 4, 0, 7); g.fill();
+		}
+		requestAnimationFrame(tick);
+	};
+	requestAnimationFrame(tick);
 }
 // one step as a row that unfolds; list = the steps it is in (the layer's or a group's), key = their owner in openSteps
 function stepRow(L, list, step, key) {
@@ -1891,7 +2054,7 @@ function stepRow(L, list, step, key) {
 	};
 	if (isCol) dropdown('from', ...d.sel.from); // the mode decides which controls follow
 	if (step.t === 'strobe') { // starting points: they only set the sliders
-		const chips = el('div', 'chips');
+		const chips = el('div', 'chips starts');
 		Object.keys(LSStack.STROBES).forEach(n => {
 			const to = LSStack.STROBES[n], b = el('button', Object.keys(to).every(k => Math.abs(to[k] - step.p[k]) < 0.01) ? 'on' : '', n);
 			b.onclick = () => { step.s.bpm = LSStack.IN_BPM.includes(n) ? 1 : 0; Object.keys(to).forEach(k => stackLive(L, step, k, to[k])); updLayers(); };
@@ -1912,18 +2075,17 @@ function stepRow(L, list, step, key) {
 		const bpm = step.t === 'strobe' && k === 'freq' && step.s.bpm, unit = bpm ? 60 : 1; // shown = value * unit
 		if (bpm) { label = 'BPM'; lo = BPM_RANGE[0]; hi = BPM_RANGE[1]; bend = 1; }
 		if ((k === 'amount' && !blends) || !LSStack.uses(step, k)) return;
-		const s = el('div', 'slider', `<span>${esc(label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
-		const digits = bpm ? 0 : hi - lo < 0.5 ? 3 : 2, from = x => roundTo(lo + (hi - lo) * Math.pow(x / STACK_SLIDER_STEPS, bend), digits), to = v => Math.pow((v - lo) / (hi - lo), 1 / bend) * STACK_SLIDER_STEPS;
-		inp.value = Math.round(to(step.p[k] * unit));
-		inp.dataset.k = k;
-		const put = v => {
-			stackLive(L, step, k, v / unit);
-			body.querySelectorAll('.chips .on').forEach(b => b.classList.remove('on'));
-			head.querySelector('.mut').textContent = sum();
-		};
-		inp.addEventListener('input', () => put(from(+inp.value)));
-		numBox(s, inp, { from, to, get: () => roundTo(step.p[k] * unit, bpm ? 1 : 3), set: put });
-		body.appendChild(s);
+		const q = { label, lo, hi, bend, digits: bpm ? 0 : hi - lo < 0.5 ? 3 : 2, unit };
+		if (!LSStack.driverOf(step, k)) {
+			const s = valueRow(q, () => step.p[k], v => {
+				stackLive(L, step, k, v);
+				body.querySelectorAll('.chips.starts .on').forEach(b => b.classList.remove('on'));
+				head.querySelector('.mut').textContent = sum();
+			});
+			s.querySelector('input').dataset.k = k;
+			body.appendChild(s);
+		}
+		addDriver(body, L, step, k, q);
 	});
 	if (step.t === 'group') {
 		const box = el('div', 'steps');
@@ -1989,7 +2151,8 @@ function openCopy(L) {
 		const src = ctl[cur].state.seg.find(x => x.id === L.g.id), top = L.m || src, bri = top.bri, fx = L.steps.some(x => x.t === 'effect'), look = {};
 		['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
 		for (const id of ids) {
-			await setSteps(id, LSStack.clean({ steps: L.steps }).steps);
+			const was = LSStack.clean({ steps: L.steps, out: L.rec && L.rec.st.out });
+			await setSteps(id, was.steps, was.out || null);
 			const g = ctl[cur].state.seg.find(x => x.id === id), m = g && LSUI.maskOf(g, ctl[cur].state.seg);
 			if (g) await segChange([Object.assign({ id, pal: src.pal, col: src.col }, fx ? look : {}, m ? {} : { bri })].concat(m ? { id: m.id, pal: top.pal, bri } : []));
 		}
@@ -2036,6 +2199,12 @@ function layerCard(L, open) {
 	op.value = top.bri;
 	op.oninput = () => { top.bri = +op.value; send(cur, { seg: { id: top.id, bri: top.bri } }); };
 	numBox(op.parentNode, op, PERCENT);
+	if (L.rec) { // steps play this layer: its opacity can be driven too, up to the slider above
+		const out = L.rec.st.out || L.rec.out0 || (L.rec.out0 = LSStack.newStep('out')), at = el('div', 'sbody');
+		at.style.padding = '0';
+		if (LSStack.driverOf(out, 'opacity')) op.parentNode.after(at); else { at.appendChild(op.parentNode); foot.insertBefore(at, foot.querySelector('.pairbtns')); }
+		addDriver(at, L, out, 'opacity', { label: LSStack.driverOf(out, 'opacity') ? 'Moves' : 'Opacity', lo: 0, hi: 100, bend: 1, digits: 0, unit: 100 });
+	}
 	const cp = foot.querySelector('[data-a=copy]');
 	cp.disabled = looks(ctl[cur], '').length < 2;
 	cp.onclick = () => openCopy(L);
@@ -2906,7 +3075,7 @@ function updSettings() {
 	if (rec) return; // keep the recording progress on screen
 	box.innerHTML = '';
 	// kept on every controller, so the app's start screen finds the newest look whichever it asks
-	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); };
+	const keep = patch => { const s = LSUI.set(patch); hosts.forEach(hh => { if (ctl[hh].ok) LSUI.upload(url(hh, ''), s); }); updSettings(); updLights(); updBack(); };
 
 	// the LEDs of the current controller
 	const cl = ctl[cur];
@@ -3016,6 +3185,18 @@ function updSettings() {
 	pc.appendChild(chipRow([['dot', 'Dots'], ['line', 'Line'], ['square', 'Squares']], ui.pix, v => keep({ pix: v })));
 	pc.appendChild(el('div', 'mut', 'Glow'));
 	pc.appendChild(chipRow([[0, 'Off'], [0.5, 'Soft'], [1, 'Normal'], [1.6, 'Strong']], +ui.glow, v => keep({ glow: v })));
+	const bg = el('div', 'line', `<div class="grow">Previz behind the page<div class="mut">Your lights, large and faint, behind Layers and Play.</div></div><label class="sw"><input type="checkbox"${ui.bg > 0 ? ' checked' : ''}><span></span></label>`);
+	bg.querySelector('input').onchange = e => keep({ bg: e.target.checked ? 0.5 : 0 });
+	pc.appendChild(bg);
+	if (ui.bg > 0) {
+		// while the slider moves only this page changes; it is kept when it is let go
+		const row = el('div', 'slider', '<span>Strength %</span><input type="range" min="5" max="100">'), inp = row.querySelector('input');
+		inp.value = Math.round(ui.bg * 100);
+		inp.oninput = () => { const q = document.querySelector('canvas.ls-back'); if (q) q.style.opacity = inp.value / 100; };
+		inp.onchange = () => keep({ bg: inp.value / 100 });
+		pc.appendChild(row);
+		if (cl && cl.state && !lsMap && stripPieces(cl).length === 3) pc.appendChild(chipRow(['flat', 'depth', 'gyro', 'orbit', 'side', 'top'].map(k => [k, LSMap.RING_VIEWS[k]]), ui.bgView, v => keep({ bgView: v })));
+	}
 	const lv = el('div', 'line', `<div class="grow">Live previews<div class="mut">Off saves the controllers' live stream for other apps.</div></div><label class="sw"><input type="checkbox"${ui.live ? ' checked' : ''}><span></span></label>`);
 	lv.querySelector('input').onchange = e => { keep({ live: e.target.checked }); setTimeout(() => location.reload(), 800); }; // let the uploads finish
 	pc.appendChild(lv);
@@ -3100,6 +3281,7 @@ async function init() {
 	let list = map && map.controllers ? map.controllers.map(c => c.host).filter(Boolean) : [];
 	try { const saved = JSON.parse(localStorage.getItem('lsperform-hosts')); if (Array.isArray(saved) && saved.length) list = saved; } catch (e) {}
 	if (homeHost && !list.includes(homeHost)) list.unshift(homeHost);
+	lsMap = map;
 	LSLive.setMap(map);
 	if (homeHost) LSUI.load('').then(changed => { if (changed && tab === 'tSet') updSettings(); });
 	hosts = list;

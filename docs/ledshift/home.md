@@ -242,3 +242,10 @@ them still play.
 **+** makes a gradient, **Edit** changes one of yours. It is saved as `/palette<j>.json` (id 200 - j)
 with its name in `/lspalnames.json`, on every controller that is online; a controller matches an
 edited gradient by its old name. **Color** on a One effect layer opens the three colour slots.
+
+## Previz behind the page
+
+Settings > Light previews > **Previz behind the page** draws the lights as they are now behind Layers
+and Play, at a Strength of choice (`bg` in the look settings, `LSLive.background()`). With a map the
+fixtures sit where the map puts them. Without one the pieces of the strip become rings, one inside
+the other; with exactly three pieces the views of the ring lamp can be chosen (`bgView`).

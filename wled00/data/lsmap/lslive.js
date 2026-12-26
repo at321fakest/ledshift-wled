@@ -112,6 +112,15 @@
 				if (pts.length) return { pts, len: L.controllerLength(ctl), kind: 'map' };
 			}
 		}
+		if (sub.rings && L) { // the pieces as rings, one inside the other
+			const pts = [], n = sub.rings.length, all = n === 3 && L.RING_VIEWS[sub.view];
+			sub.rings.forEach(([a, b], k) => {
+				const cnt = b - a, r = 1 - 0.6 * k / Math.max(3, n);
+				const line = all ? L.ringLampPoints({ view: sub.view, r: 1 }, k, cnt) : L.ringLampPoints({ view: 'flat', r }, 0, cnt);
+				L.samplePolyline(line, cnt).forEach((q, i) => pts.push({ x: q[0], y: q[1], ph: a + i, pitch: 2 * Math.PI * r / cnt, f: 'r' + k }));
+			});
+			return { pts, len: sub.len, kind: 'map' };
+		}
 		// a strip shows separate dots: neighbouring LEDs share a dot when they would sit closer than DOT_PX
 		const len = sub.len || 0, a = Math.min(sub.from, len), b = sub.to ? Math.min(sub.to, len) : len, pts = [], W = sub.canvas.clientWidth || 360;
 		const per = Math.max(1, Math.ceil((b - a) * DOT_PX / W));
@@ -204,7 +213,7 @@
 		forces 'dot', 'line' or 'square' instead of the map editor's choice.
 	*/
 	function attach(canvas, host, opts = {}) {
-		const sub = { canvas, host, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0 };
+		const sub = { canvas, host, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
 		sub.lay = layout(sub);
 		subs.add(sub);
 		openWs(connect(host));
@@ -219,6 +228,29 @@
 		return sub;
 	}
 
+	/*
+		The previz behind the page: the lights as they are now, large and faint, on every screen that
+		calls this with its controller. Settings bg = how strong (0 = off) and bgView = how three pieces
+		are drawn without a map (LSMap.RING_VIEWS). pieces = [[first LED, end], ...], len = LED count.
+	*/
+	let back = null;
+	function background(host, pieces, len) {
+		const s = ui(), on = +s.bg > 0 && liveOn() && len > 0, de = document.documentElement;
+		de.classList.toggle('ls-bg', on);
+		const key = on ? JSON.stringify([host, pieces, len, s.bgView]) : '';
+		if (back && back.key !== key) { back.stop(); back.canvas.remove(); back = null; }
+		if (!on) return;
+		if (!back) {
+			const cv = document.createElement('canvas');
+			cv.className = 'ls-back';
+			cv.setAttribute('aria-hidden', 'true');
+			document.body.appendChild(cv);
+			back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), style: 'dot', rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
+			back.key = key;
+		}
+		back.canvas.style.opacity = s.bg;
+	}
+
 	function setMap(m) { map = m; subs.forEach(s => { s.lay = layout(s); }); schedule(); }
 
 	// free the controllers' live slot while the page is in the background
@@ -227,6 +259,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, setMap, redraw: schedule };
+	root.LSLive = { attach, background, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
