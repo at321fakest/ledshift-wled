@@ -233,7 +233,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
   float reg[MAX_REGS] = {0};
   int sp = 0, pc = 0;
   float a, b, c, d, x;
-  int gradOf = -1; float gradAt = 0.0f, gradRgb[3] = {0, 0, 0}; // the last gradient colour read: its three channels are asked for in turn
+  int gradOf = -1; float gradAt = 0.0f, gradRgb[3] = {0, 0, 0}; // the last gradient color read: its three channels are asked for in turn
   #define LS_POP() st[--sp]
   #define LS_PUSH(v) do { const float _v = (v); st[sp++] = std::isfinite(_v) ? _v : 0.0f; } while (0)
   while (pc < len) {
@@ -325,7 +325,7 @@ static inline Result run(const float* code, int len, const Env& e, Feedback* fb 
       } break;
       case OP_OUT_HSV: c = LS_POP(); b = LS_POP(); a = LS_POP(); return { R_HSV, a, b, c };
       case OP_OUT_RGB: c = LS_POP(); b = LS_POP(); a = LS_POP(); return { R_RGB, clamp01f(a), clamp01f(b), clamp01f(c) };
-      case OP_OUT_SRC: return { R_SRC, clamp01f(LS_POP()), 0, 0 }; // the colour of the layer below at this brightness
+      case OP_OUT_SRC: return { R_SRC, clamp01f(LS_POP()), 0, 0 }; // the color of the layer below at this brightness
       case OP_OUT_PAL: b = LS_POP(); a = LS_POP(); return { R_PAL, fractf_(a), clamp01f(b), 0 };
       default: return { R_NONE, 0, 0, 0 };
     }
@@ -341,7 +341,7 @@ static inline void runFrame(const float* code, int len, Env& e, FrameState& fs, 
   for (int k = 0; k < MAX_FRAME; k++) e.fr[k] = fs.val[k];
 }
 
-// Where pixel (x, y) of a w×h grid reads the previous frame: around the grid centre, rotated
+// Where pixel (x, y) of a w×h grid reads the previous frame: around the grid center, rotated
 // by rot degrees, divided by zoom, then moved by (ox, oy) in units of the grid's longer side.
 // Applied every frame, so small values give drifting, spiralling or tunnelling trails.
 static inline void fbSource(const Feedback& f, int x, int y, int w, int h, float& sx, float& sy) {
@@ -362,7 +362,7 @@ static inline uint8_t fbMix(uint8_t c, float p, const Feedback& f) {
     case FB_SCREEN: o = 255.0f - (255.0f - c) * (255.0f - q) * (1.0f / 255.0f); break;
     case FB_MIX:    o = c + (p - c) * f.decay; break;
     case FB_DIFF:   o = fabsf(c - q); break;
-    case FB_OVERLAY: { // the previous frame overlaid on the colour, faded in by decay
+    case FB_OVERLAY: { // the previous frame overlaid on the color, faded in by decay
       const float v = c < 127.5f ? 2.0f * c * p * (1.0f / 255.0f) : 255.0f - 2.0f * (255.0f - c) * (255.0f - p) * (1.0f / 255.0f);
       o = c + (v - c) * f.decay;
     } break;

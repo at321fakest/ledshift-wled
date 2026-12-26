@@ -10,33 +10,33 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Step | Kind | Sliders (live) | Dropdowns (rebuild) |
 |---|---|---|---|
 | Effect | a WLED effect, one per layer, first | the effect's own settings | |
-| Group | value and Colour steps combined into one | those of its steps | |
+| Group | value and Color steps combined into one | those of its steps | |
 | Ramp | value | Repeat, Speed | Ends: Repeat / Mirror |
 | Noise | value | Scale, Speed | Detail |
 | Solid | value | Value | |
 | Strobe | value, the same for every LED | Frequency, Attack, Hold, Decay, Random, Noise, Lowest | |
 | Sound | value | Gain, Fall | Band |
 | Level | changes the value | Contrast, Offset | Invert |
-| Colour | value → colour; a second one mixes in | Repeat, Offset, Speed, Scale (Noise), Amount (when it mixes) | Mode, Ends: Repeat / Mirror, Detail (Noise) |
+| Color | value → color; a second one mixes in | Repeat, Offset, Speed, Scale (Noise), Amount (when it mixes) | Mode, Ends: Repeat / Mirror, Detail (Noise) |
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
 
 A second value step joins the value so far by its "Blend with above" dropdown (Multiply, Add, Lighten,
-Replace, Overlay). Without a Colour step the stack is grey.
+Replace, Overlay). Without a Color step the stack is gray.
 
-**Colour** draws the layer's gradient (the segment palette, `pal` -1) or one of its own (`pal` = WLED
-palette id, `pn` = its name, used to find it on other controllers). A second Colour blends its
-gradient into the colours above it: Mix, Multiply, Add, Lighten or Overlay, by Amount. The brightness
+**Color** draws the layer's gradient (the segment palette, `pal` -1) or one of its own (`pal` = WLED
+palette id, `pn` = its name, used to find it on other controllers). A second Color blends its
+gradient into the colors above it: Mix, Multiply, Add, Lighten or Overlay, by Amount. The brightness
 of the value steps is kept. A program can blend four fixed gradients besides the layer's. A single
-Colour is drawn by the controller's own palette code (`OP_OUT_PAL`); blended ones are read as red,
+Color is drawn by the controller's own palette code (`OP_OUT_PAL`); blended ones are read as red,
 green and blue (`OP_GRAD`, the **Gradient channels** node). `/json/info` has `ls.mix` on firmware
 that can do this.
 
-The Mode of a Colour step says where on the gradient each LED reads its colour: **Ramp** lays the
+The Mode of a Color step says where on the gradient each LED reads its color: **Ramp** lays the
 gradient along the LEDs, **From brightness** uses the value so far, **Noise** uses drifting noise
-(patches of the gradient's colours), **Solid** gives every LED the same colour, moving through the
-gradient at Speed. In all but From brightness the value so far still dims the colour. Choosing Noise
+(patches of the gradient's colors), **Solid** gives every LED the same color, moving through the
+gradient at Speed. In all but From brightness the value so far still dims the color. Choosing Noise
 or Solid sets a Speed when it was 0, and Solid turns Ends to Mirror so it does not jump from the last
-colour to the first.
+color to the first.
 
 Every slider shows its value in a number box that can be typed in (`numBox` in `home.htm`). A step
 keeps the typed number as it is, within the slider's range; dragging the slider gives rounded
@@ -58,9 +58,9 @@ Overlay darkens where the picture below is dark and brightens where it is bright
 above" the steps above are the picture; in Trail it is the new frame, with the previous one laid
 over it by Length.
 
-**Group**: Combine… puts neighbouring value and Colour steps into one named step. With a Colour inside,
-the group brings its own colours (its gradient is fixed when it is made), so two groups with different
-gradients can be blended; over other colours it starts as Lighten. They are worked out on their
+**Group**: Combine… puts neighboring value and Color steps into one named step. With a Color inside,
+the group brings its own colors (its gradient is fixed when it is made), so two groups with different
+gradients can be blended; over other colors it starts as Lighten. They are worked out on their
 own first and the result blends in as one, so the picture can change when the first of them is not
 the first step of the layer. Groups can hold groups (3 deep). "Save" keeps a copy
 in `/lsblocks.json` (`{blocks: [{n, step}]}`) on every controller that is online; layers get their
@@ -70,9 +70,9 @@ own copy, so later changes to one do not reach the others.
 effect with brightness 1. The upper one plays the graph and covers it; it is marked
 `LSUI.STEPS` (`bm` 0, `o3` true, `si` 3) and counts as part of the layer everywhere
 (`LSUI.isMask`); its brightness is the layer's opacity. The graph reads the effect's frame through
-`Segment::drawnPixel()`: `OP_SRC` is the brightness of the LED below, `OP_OUT_SRC` its colour at
+`Segment::drawnPixel()`: `OP_SRC` is the brightness of the LED below, `OP_OUT_SRC` its color at
 another brightness. Segments are drawn in order, so it is this frame's picture. As nodes these are
-**Layer below** and **Colour below**. Without a Colour step the effect keeps its own colours.
+**Layer below** and **Color below**. Without a Color step the effect keeps its own colors.
 `/json/info` has `ls.below` on firmware that can do this.
 
 ## Looks: saving the whole controller
@@ -142,7 +142,7 @@ controls and a driver takes 3 to 7 of them, so a layer has room for a handful. T
 is a live control too (`gate`: 1 while held).
 
 The Opacity of a layer can be driven when the layer is made of steps: `stack.out` holds that driver,
-and it dims the finished colour. The Opacity slider stays the top end.
+and it dims the finished color. The Opacity slider stays the top end.
 
 The line in an open driver is the driver's own program run on the phone. It shows shape and pace, not
 the exact moment on the lights.

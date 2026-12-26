@@ -258,7 +258,7 @@ bool usePal = false;
 // gradients the program blends, loaded once per frame
 CRGBPalette16 gradPal[MAX_GRADS];
 
-// colour of gradient g (0 = the segment palette, else gradPal[g - 1]) at i, 0..1 per channel
+// color of gradient g (0 = the segment palette, else gradPal[g - 1]) at i, 0..1 per channel
 void readGradient(int g, float i, float* rgb) {
   const uint8_t at = (uint8_t)(i * 255.0f);
   const uint32_t c = g > 0 && g <= MAX_GRADS ? (uint32_t)CRGBW(ColorFromPalette(gradPal[g - 1], at, 255, LINEARBLEND))
@@ -269,7 +269,7 @@ void readGradient(int g, float i, float* rgb) {
   rgb[2] = min(B(c) + w, 255) / 255.0f;
 }
 
-uint32_t srcColor = BLACK; // colour of the current LED in the layer below, white folded in
+uint32_t srcColor = BLACK; // color of the current LED in the layer below, white folded in
 
 /*
   The layer below: the nearest lower segment on the same LEDs. Segments keep their own pixels and
@@ -294,7 +294,7 @@ void readBelow(const Segment* s, int i, int n, int have, lsvm::Env &e) {
   e.src = max(R(srcColor), max(G(srcColor), B(srcColor))) / 255.0f;
 }
 
-// i = place along the layer (0..1), for LEDs that are black below and so have no colour to keep
+// i = place along the layer (0..1), for LEDs that are black below and so have no color to keep
 uint32_t toColor(const lsvm::Result &r, float i) {
   uint8_t cr = 0, cg = 0, cb = 0;
   switch (r.kind) {
@@ -331,7 +331,7 @@ void samplePrev(const uint32_t* prev, int w, int h, float sx, float sy, float ou
   }
 }
 
-// Colour of grid cell (x, y): the program's colour, blended with the previous frame when it has a Feedback node.
+// Color of grid cell (x, y): the program's color, blended with the previous frame when it has a Feedback node.
 uint32_t shade(const CachedProgram* prog, const lsvm::Env &e, const uint32_t* prev, int x, int y, int w, int h) {
   lsvm::Feedback fb;
   const uint32_t c = toColor(lsvm::run(prog->code, prog->len, e, &fb), e.i);
@@ -402,7 +402,7 @@ static void mode_lsgraph(void) {
   if (usePal) SEGMENT.loadPalette(fixedPal, (uint8_t)prog->pal);
   for (int k = 0; k < prog->gradCount; k++) SEGMENT.loadPalette(gradPal[k], prog->grads[k]);
 
-  // canvas resolution: an LED takes the centre of its cell on an rx×ry canvas (longer side 0..1)
+  // canvas resolution: an LED takes the center of its cell on an rx×ry canvas (longer side 0..1)
   const int rx = prog->rx, ry = prog->ry;
   const float invM = rx ? 1.0f / max(rx, ry) : 0.0f;
   auto toCell = [&](float fx, float fy) {
@@ -447,8 +447,8 @@ static void mode_lsgraph(void) {
 }
 
 /*
-  Colour effects for the Colour half of a layer: Ramp (the gradient along the LEDs, repeated or
-  mirrored), Noise (the gradient through Perlin noise) and Solid (the whole layer one colour that
+  Color effects for the Color half of a layer: Ramp (the gradient along the LEDs, repeated or
+  mirrored), Noise (the gradient through Perlin noise) and Solid (the whole layer one color that
   travels through the gradient). Their motion is a phase that grows by speed × frame time, so moving
   the Speed slider changes the rate from where the pattern is instead of jumping to a new place.
 */
@@ -468,7 +468,7 @@ float colourPhase(float rate) {
   return p->phase;
 }
 
-// palette colour at t (0..1); wrap blends the last entry back into the first
+// palette color at t (0..1); wrap blends the last entry back into the first
 inline uint32_t gradientAt(float t, bool wrap) {
   return SEGMENT.color_from_palette((uint16_t)constrain((int)(t * 255.0f + 0.5f), 0, 255), false, wrap, 0);
 }
@@ -531,7 +531,7 @@ static void mode_lsnoise(void) {
 
 static const char _data_FX_MODE_LSSOLID[] PROGMEM = "LEDshift Solid@Speed,Position,,Offset,Contrast,,Invert;;!;1;sx=32,ix=0,c2=128,c3=16,o2=0";
 
-// one colour for the whole layer, travelling through the gradient; Position offsets where it is
+// one color for the whole layer, travelling through the gradient; Position offsets where it is
 static void mode_lssolid(void) {
   const float u = colourPhase(1.0f) + SEGMENT.intensity / 256.0f;
   SEGMENT.fill(gradientAt(Level()(u - floorf(u)), true));

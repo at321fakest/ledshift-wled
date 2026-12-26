@@ -26,7 +26,7 @@ graph keeps running with the phone or laptop off.
   aligned between controllers, so the same graph looks continuous across them.
 - **Audio** reads the audio-reactive usermod (16 GEQ bands summed into bass 0–3, mid 4–9,
   high 10–15) and is 0 when no microphone is configured.
-- **Palette** colours come from the segment's palette on the controller; the editor preview
+- **Palette** colors come from the segment's palette on the controller; the editor preview
   uses a rainbow stand-in.
 
 ## On a phone
@@ -45,12 +45,12 @@ node feeding it.
 ## Palette gradients
 
 The **Palette** node's **gradient** setting lists the first controller's gradients (custom ones
-first, with their colour bars). **Segment palette**, the default, uses whatever palette the
+first, with their color bars). **Segment palette**, the default, uses whatever palette the
 segment plays, so the gradient list and presets change it. A chosen gradient is fixed: it travels
 with the program as `"pal"` (the WLED palette id) and the controller loads that palette for the
 graph. Custom gradients are numbered per controller (200, 199, ...), so a fixed custom gradient
-shows the same colours on every controller only when they hold the same gradients in the same order.
-Palettes 1-5 are made from the segment's colours and are reached through Segment palette.
+shows the same colors on every controller only when they hold the same gradients in the same order.
+Palettes 1-5 are made from the segment's colors and are reached through Segment palette.
 
 Where on the gradient each LED sits is `i * repeat + offset + time * speed`, wrapped to 0..1. With
 `i` unconnected it is the LED's position across (x), so the whole gradient spans the canvas once.
@@ -63,20 +63,20 @@ controller.
 or blended channel by channel (Mix, Multiply, **Overlay**, ...) and put together again with RGB. A graph
 can use four fixed gradients this way, besides the segment palette.
 
-## Dimming a colour
+## Dimming a color
 
-Wires carry numbers. HSV, RGB, Palette and Feedback make a colour, and that colour can go to
+Wires carry numbers. HSV, RGB, Palette and Feedback make a color, and that color can go to
 Pixel out, to Feedback, or into a **Multiply** with a number on its other input. That Multiply
-dims the colour like a mask: 0 is black and 1 leaves it unchanged. On the controller the number
-joins the colour node's brightness (v for HSV and Palette, each channel for RGB). A Multiply can
-dim a colour that is already dimmed, but cannot multiply two colours. A colour cannot feed a
-number input such as HSV's h. Dim a colour before it reaches Feedback, not after.
+dims the color like a mask: 0 is black and 1 leaves it unchanged. On the controller the number
+joins the color node's brightness (v for HSV and Palette, each channel for RGB). A Multiply can
+dim a color that is already dimmed, but cannot multiply two colors. A color cannot feed a
+number input such as HSV's h. Dim a color before it reaches Feedback, not after.
 
 ## Resolution
 
 **Graph → Resolution** (in Settings) sets a canvas of X × Y cells for the graph, like a
 TouchDesigner TOP. Empty is Auto: each LED is shaded at its own position. With a size set, each
-LED takes the colour of the centre of the cell it falls in, so small sizes give a pixelated look.
+LED takes the color of the center of the cell it falls in, so small sizes give a pixelated look.
 The canvas frame keeps the map's convention: its longer side runs 0..1.
 
 - With a map, the canvas covers the map's box. Maps saved from this version record the box's width
@@ -125,8 +125,8 @@ so it looks faster on a controller running more frames per second, and controlle
 group can drift apart slightly because each keeps its own history.
 
 Every node shows a live thumbnail of its output over the map (the **V** button hides it):
-numbers as grey, x/y pairs as red/green, colours as colours. Feedback's thumbnail shows the
-colour going into it.
+numbers as gray, x/y pairs as red/green, colors as colors. Feedback's thumbnail shows the
+color going into it.
 
 ## Control and Clock
 
@@ -176,14 +176,14 @@ programs and the map.
 
 A flat list of numbers for a stack machine. `CONST`, `STORE` and `LOAD` take one
 immediate; everything else pops its inputs and pushes one value; the final `OUT_HSV`,
-`OUT_RGB` or `OUT_PAL` pops the colour. The op table lives in two places that must stay
+`OUT_RGB` or `OUT_PAL` pops the color. The op table lives in two places that must stay
 identical:
 
 - `wled00/data/lsmap/lsgraph.js` (editor, preview, `tools/lsgraph-test.js`)
 - `usermods/ledshift/ls_vm.h` (controller)
 
 `tools/lsvm-parity-test.js` compiles `ls_vm.h` on the PC and checks both give the same
-colours. It needs a C++ compiler, so it only runs with `LSVM_NATIVE=1`
+colors. It needs a C++ compiler, so it only runs with `LSVM_NATIVE=1`
 (default compiler: zig through `uv`; set `LSVM_CXX` to use another).
 
 The frame program uses `TRIG` (120, pops 11) and `SOUND` (121, pops 3), each with the frame value

@@ -59,14 +59,14 @@ The photo stays in the browser (localStorage) and is never uploaded.
 - `"map"` comes after every other key except `"dup"`: WLED's reader jumps to the first
   `"map"` and reads numbers up to its `]`.
 - `"dup"` (LEDshift firmware only) lists `physical, logical` pairs: LEDs that have no cell of
-  their own and copy the colour of the cell they sit in. Stock WLED ignores it.
+  their own and copy the color of the cell they sit in. Stock WLED ignores it.
 
 ## Limits
 
 - One grid per controller, at most 4096 cells (WLED's LED limit on ESP32) and 255 per side.
 - Each cell drives one LED through `"map"`. Where LEDs are denser than the grid, the editor
   first moves a colliding LED up to 2 cells, then lists the rest in `"dup"` so they share
-  their neighbour's colour. On stock WLED those shared LEDs stay dark.
+  their neighbor's color. On stock WLED those shared LEDs stay dark.
 
 ## Previz
 
@@ -83,13 +83,13 @@ The editor doubles as a previz of the installation:
   physical index (`LSMap.splitStrip`). **Add bend / Straighten**, double-click to add or remove a
   corner, and **rotate / flip** (`LSMap.transformFixture`; grids turn in 90° steps, their start
   corner and wiring direction turn with them).
-- **Live** colours every LED with what the controller shows right now. It sends `{"lv":true}` on
+- **Live** colors every LED with what the controller shows right now. It sends `{"lv":true}` on
   the controller's WebSocket (`ws.cpp`, `sendLiveLedsWs`), which streams `"L", 1, RGB…` per LED, or
   `"L", 2, w, h, RGB…` per cell of the 2D grid when a ledmap with width/height is loaded, thinned to
   every n-th LED above 1024. The stream is in logical order, so the editor reads the controller's
-  current `/ledmap.json` (`map` and `dup`) and inverts it to find each physical LED's colour.
+  current `/ledmap.json` (`map` and `dup`) and inverts it to find each physical LED's color.
   A controller serves one live viewer at a time; WLED's own peek view takes it over.
-- **Pixels** draws LEDs as dots, as a continuous line (each LED colours its own slice), or as
+- **Pixels** draws LEDs as dots, as a continuous line (each LED colors its own slice), or as
   squares one LED pitch wide with a black gap. It is a browser setting (`lsmap-pix`).
 - Undo keeps the last 50 changes in memory.
 
@@ -156,11 +156,11 @@ Finds where every LED is from a video. Select a controller and tap **Map with ca
 2. Film it with the phone held still for at least two rounds, then **Pick the video**.
 3. The page reads the video itself (nothing is uploaded): the overall brightness finds the start
    of a round, frames from the middle of each slot (averaged over up to three rounds) give every
-   pixel the index it blinks, and each LED is the centre of its pixels. Pixels where two blurred
+   pixel the index it blinks, and each LED is the center of its pixels. Pixels where two blurred
    LEDs mix are dropped.
 4. The LEDs are split into pieces where the next LED jumps away, a long stretch was not seen, or a
    ring comes back to its start. **Use these shapes on the map** replaces the controller's fixtures
    with one strip per piece, every LED where the camera saw it, optionally with a group per piece.
    For a ring lamp with three pieces, **Only set the ring lamp's LED counts** keeps the lamp.
 
-LEDs hidden from the camera are filled in from their neighbours when the gap is short.
+LEDs hidden from the camera are filled in from their neighbors when the gap is short.

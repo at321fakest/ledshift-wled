@@ -59,7 +59,7 @@ override the list; the override is kept in the browser.
 ### Actions
 
 Power, play preset, play graph, next preset, next/previous/random effect, next palette, flash (in a
-chosen colour) or blackout while held (Attack and Decay, below), or set a value. Next effect and next palette use WLED's `"~"`
+chosen color) or blackout while held (Attack and Decay, below), or set a value. Next effect and next palette use WLED's `"~"`
 increment, and next preset cycles `"ps":"<first>~<last>~"` over the saved presets.
 
 ### Acts on
@@ -83,11 +83,11 @@ other segments are added or removed. Once a controller has sections, they also s
 ### Flash and blackout
 
 In the picker of a button they are under each layer (**Play over this layer**) and, for everything at
-once, under **Actions**. The panel has the colour, **Attack** (how long it rises) and **Decay** (how long
+once, under **Actions**. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it
 falls rises from there. The page fades the opacity of the temporary segment, 25 steps a second.
 
-A held Flash or Blackout puts a temporary segment (named `ls-hold`) in solid colour over the LEDs it
+A held Flash or Blackout puts a temporary segment (named `ls-hold`) in solid color over the LEDs it
 acts on, above every other segment, and deletes it after the decay (it stays at least 120 ms, so a tap
 still shows). The look underneath keeps running and is unchanged afterwards. The command carries
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
@@ -110,7 +110,7 @@ UDP sync already carries the clock (`strip.timebase`), but only inside a notific
 - **Leader:** sync send on (`if.sync.send.en`, `dir`) and `um.LEDshift.clockLeader = true`.
   The LEDshift usermod then re-sends the state every `beatSec` seconds (default 10, minimum
   2), so a follower that drifts or reboots catches up on its own.
-- **Followers:** send off; receive brightness, colour, effects and palette, not segment
+- **Followers:** send off; receive brightness, color, effects and palette, not segment
   options (`seg: false`), so their own segment layout is kept.
 
 **Turn off** sets send off and effect receive off on all controllers.

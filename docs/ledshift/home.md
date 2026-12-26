@@ -15,8 +15,8 @@ Open `http://<controller>/ls` on a phone. WLED's own UI stays at `/`.
 Controllers are the ones in the map, or the list set in the perform screen. Tap a
 controller's name to edit its layers.
 
-Each controller card shows a live dot strip of what its LEDs show now. Neighbouring LEDs
-share a dot when they would sit closer than 8 px; a dot shows their average colour at the
+Each controller card shows a live dot strip of what its LEDs show now. Neighboring LEDs
+share a dot when they would sit closer than 8 px; a dot shows their average color at the
 brightness of the brightest, and glows more the brighter it is. With a map the dots sit
 where the map puts them. On the other tabs the selected controller's preview stays under
 the header, with its presets as chips: tap one to play it (`{"ps":<id>}`) and watch it on
@@ -29,30 +29,30 @@ under the preview choose what the controls drive: All, or one group. Choosing a 
 its segments (`{"seg":[{"id":0,"sel":false},{"id":1,"sel":true}]}`); WLED sends JSON
 commands without a segment id to the selected segments only (`deserializeState` in json.cpp),
 so the perform screen and the board follow the same choice. With a group chosen, Layers shows
-only its segments and a preset chip copies the preset's look (effect, palette, colours, effect
+only its segments and a preset chip copies the preset's look (effect, palette, colors, effect
 settings of its first segment) onto the group instead of loading the whole preset.
 
 ## Effect gallery
 
 The effect of a layer opens a full-screen gallery instead of a list. Each effect plays as a
-small dot strip; search and the 1D / 2D / Audio / favourites filters narrow the list (categories
+small dot strip; search and the 1D / 2D / Audio / favorites filters narrow the list (categories
 come from `/json/fxdata`). A tap puts an effect on the lights at once:
 `{"seg":{"id":n,"fx":i,"fxdef":true,"pal":p}}`, the effect's own speed and settings with the
-layer's palette and colours kept (WLED reads `pal` after `fx`). A mask gets its white colours
+layer's palette and colors kept (WLED reads `pal` after `fx`). A mask gets its white colors
 instead. The big strip shows the real lights.
 
 The thumbnails are recordings: Settings › Effect previews plays every effect on a controller for
 about two seconds, samples the live LED stream into 32 dots × 20 frames (80 ms apart), brightens
 each recording to full scale and uploads `/lsfx.bin` to every online controller. The controller's
 state from before is put back afterwards. Effects are found by name. Recordings use an orange
-first colour and palette 0; the thumbnails are recoloured with the layer's palette, or with its
-first colour on palette 0 (Default), where WLED draws most effects in the segment colours. They
+first color and palette 0; the thumbnails are recoloured with the layer's palette, or with its
+first color on palette 0 (Default), where WLED draws most effects in the segment colors. They
 can still differ from the real effect, and 2D effects
 only show on a 2D layout. Code: `wled00/data/lsmap/lsfx.js`.
 
 ## Settings
 
-Theme (Graphite, Black, Slate, Ember), accent colour, pixel style, glow and live previews on/off
+Theme (Graphite, Black, Slate, Ember), accent color, pixel style, glow and live previews on/off
 apply to every LEDshift page (`wled00/data/lsmap/lsui.js`). They are kept in the browser and in
 `/lsui.json` on the home controller, so a reinstalled app gets them back. Renaming a controller
 writes `{"id":{"name":...}}` to `/json/cfg` (WLED's server description).
@@ -60,7 +60,7 @@ writes `{"id":{"name":...}}` to `/json/cfg` (WLED's server description).
 ## Presets that set only part of the look
 
 **+ Save** at the end of the preset chips saves a preset with only the parts picked: gradient
-(palette), colours, brightness, effect (effect with its speed, intensity and settings), in any
+(palette), colors, brightness, effect (effect with its speed, intensity and settings), in any
 combination. It is a WLED API preset (`{"psave":id,"o":true,"lsp":["grad","bri"],"bri":200,"seg":{"pal":204}}`):
 playing it changes those parts and leaves the rest. Its segment part has no id, so WLED applies it
 to the selected segments; in Home a chosen group gets it, and its brightness becomes the group's
@@ -70,24 +70,24 @@ opacity. A gradient preset shows its gradient as a bar under its chip. Long-pres
 
 **+ Add a mask** on a layer in Layers puts a second segment over the same LEDs, above it, with
 the same name (so choosing the group chooses both). The mask plays an effect in black and white:
-palette "* Color Gradient" with the colours white, black, white. Its blend mode (Multiply by
+palette "* Color Gradient" with the colors white, black, white. Its blend mode (Multiply by
 default; also Screen, Overlay, Lighten, Darken, Stencil) mixes it with the layer below, so with
-Multiply the layer's colours show where the mask is bright. The mask's opacity is **Amount**. A
-plain colour layer becomes the Palette effect when a mask is added.
+Multiply the layer's colors show where the mask is bright. The mask's opacity is **Amount**. A
+plain color layer becomes the Palette effect when a mask is added.
 
-**Save mask** and **Save colour** save presets (`"lsp":["mask"]` / `["colour"]`) that set only
-the masks or only the layers under masks, so any mask goes with any colours. They list every mask
-(or colour layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
-from Home they play on the chosen group. Partial presets, layer colours and Perform leave masks alone.
+**Save mask** and **Save color** save presets (`"lsp":["mask"]` / `["colour"]`) that set only
+the masks or only the layers under masks, so any mask goes with any colors. They list every mask
+(or color layer) of the controller by id, so `{"ps":id}` from Perform or a schedule works too;
+from Home they play on the chosen group. Partial presets, layer colors and Perform leave masks alone.
 
 ## Adjust splits
 
 **Adjust splits** (Settings › LEDs, when there are two or more pieces) shows the whole strip as one bar
 with a line at every start and stop of the pieces. Pieces are the layers along the strip: not
 masks, not matrix layers, and not a layer over every LED (it stays under the others). Dragging a
-line, or − / + / typing its LED, moves every piece that starts or stops there, so neighbours stay
+line, or − / + / typing its LED, moves every piece that starts or stops there, so neighbors stay
 joined; a line stays between the lines next to it. While the sheet is open the lights show each
-piece in its bar colour and the chosen line as a white LED (temporary `ls-hold` segments, one per
+piece in its bar color and the chosen line as a white LED (temporary `ls-hold` segments, one per
 piece plus one). **Apply** sends the changed pieces with their names (and masks).
 
 ## Layers kept across restarts
@@ -96,7 +96,7 @@ WLED forgets segments when a controller restarts (firmware update, power cut). H
 layers as a preset named "LEDshift layers" (the highest free id, 250 first) with segment bounds and
 brightness (`{"psave":id,"n":"LEDshift layers","ib":true,"sb":true,"bootps":id}`) and makes it the
 boot preset. It is saved 2 s after a split, adjust, rename or mask change, and when the app is
-hidden after other changes (effects, colours, brightness), so the controller starts with the last
+hidden after other changes (effects, colors, brightness), so the controller starts with the last
 look. This replaces any boot preset set before. The preset is left out of the preset chips and of
 Perform. Constant: `LSUI.LAYOUT_PS`.
 
@@ -119,15 +119,15 @@ The Split and Adjust splits sheets use the same « ‹ › » steps.
 
 ## Effect types
 
-Each layer card has a switch: **One effect** (one effect drives brightness and colour) or
-**Brightness + Colour** (a mask over the layer: Brightness is the mask's effect, shown in white; Colour
+Each layer card has a switch: **One effect** (one effect drives brightness and color) or
+**Brightness + Color** (a mask over the layer: Brightness is the mask's effect, shown in white; Color
 is the layer's effect and palette). Switching to two adds a mask (Noise 1); back to one removes it.
 On a layer without a mask, the Brightness picker opens from None and the first pick adds the mask.
 
-Every effect has a type: Brightness, Colour or Both. It is guessed from its preview (one hue: a
-pattern, Brightness; many hues: Colour) or, without a preview, from whether it draws with a palette.
+Every effect has a type: Brightness, Color or Both. It is guessed from its preview (one hue: a
+pattern, Brightness; many hues: Color) or, without a preview, from whether it draws with a palette.
 Node graphs (`/lsgindex.json` slots, played as the LEDshift Graph effect with `c3` = slot) are Both.
-Pickers show their type plus Both: Brightness → Brightness + Both, Colour and One effect → Colour +
+Pickers show their type plus Both: Brightness → Brightness + Both, Color and One effect → Color +
 Both; **All types** shows everything. Settings › Effects sets each type (or Hide); choices that differ
 from the guess are kept by name in `fxType` in the app settings.
 
@@ -156,7 +156,7 @@ sent. The card only shows in the app. See docs/ledshift/nodes.md, Sound and Trig
 
 ## Hidden effects and palettes
 
-Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colours)
+Settings › Effects & palettes lists every effect (with its preview, in the selected layer's colors)
 or palette (as its gradient) with a switch. Hidden ones leave the effect gallery, the palette
 lists and Perform's next / previous / random effect and next palette buttons and
 palette knob. They are kept by name in the app settings (`hideFx`, `hidePal` in `lsui.json` on every
@@ -210,13 +210,13 @@ Settings also has:
   knobs stay round.
 - **Card borders**: automatic (the gradient when a gradient accent is chosen, otherwise a subtle
   line), accent, subtle, white or none.
-- **Text colour**: the theme's, white, warm white, cool white or the accent.
+- **Text color**: the theme's, white, warm white, cool white or the accent.
 - **Font**: system, light, condensed, mono, serif or wide. These are fonts the phone already has,
   so nothing is downloaded.
 
 The start screen follows all four. The gradient list has its own fixed layout, and effect
-previews in the gallery are coloured with the gradient or colours that are playing: a palette
-effect maps its recorded hue range onto the palette, a colour effect takes the first colour.
+previews in the gallery are colored with the gradient or colors that are playing: a palette
+effect maps its recorded hue range onto the palette, a color effect takes the first color.
 
 Changes are merged and sent one request at a time per controller, at most every 60 ms.
 Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
@@ -228,20 +228,20 @@ Saving schedules writes `/json/cfg`, so a settings PIN must be unlocked first.
 The app opens on Layers. The controller name under the title opens the Controllers page (the
 former Lights tab): pick a controller, switch it on or off, set its brightness. A layer is a list of
 steps ([stacks.md](stacks.md)); a WLED effect is one of them. Layers made earlier as Brightness +
-Colour keep their card, with a button that changes them to steps.
+Color keep their card, with a button that changes them to steps.
 
-## Gradients and colours
+## Gradients and colors
 
 There is no Colors tab. A layer's **Gradient** (or Palette) button opens the gradient list: Recent
-(the last four picked on this phone), Yours (custom palettes), WLED, the last two in colour order.
-`LSUI.tidyPals()` leaves out the palettes made from a layer's colours (0-5) and near copies, and
+(the last four picked on this phone), Yours (custom palettes), WLED, the last two in color order.
+`LSUI.tidyPals()` leaves out the palettes made from a layer's colors (0-5) and near copies, and
 renames built-ins that share a name with a custom one; `LSUI.sortPals()` orders by the main hue.
 Nodes and Perform use the same rules. Left-out palettes stay on the controller, so looks that use
 them still play.
 
 **+** makes a gradient, **Edit** changes one of yours. It is saved as `/palette<j>.json` (id 200 - j)
 with its name in `/lspalnames.json`, on every controller that is online; a controller matches an
-edited gradient by its old name. **Color** on a One effect layer opens the three colour slots.
+edited gradient by its old name. **Color** on a One effect layer opens the three color slots.
 
 ## Previz behind the page
 

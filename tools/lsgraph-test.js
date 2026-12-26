@@ -14,7 +14,7 @@ const l = (a, ap, b, bp) => ({ from: [a, ap], to: [b, bp] });
 
 describe('run', () => {
 	it('does arithmetic in stack order', () => {
-		// (3 - 1) * 4 -> v of hsv with s=0 gives grey 8? use rgb: r = (3-1)/4
+		// (3 - 1) * 4 -> v of hsv with s=0 gives gray 8? use rgb: r = (3-1)/4
 		const code = [OP.CONST, 3, OP.CONST, 1, OP.SUB, OP.CONST, 4, OP.DIV, OP.CONST, 0, OP.CONST, 1, OP.OUT_RGB, OP.END];
 		assert.deepStrictEqual(G.run(code, env()), [128, 0, 255]);
 	});
@@ -22,7 +22,7 @@ describe('run', () => {
 		const code = [OP.PADX, OP.PADY, OP.U, OP.OUT_RGB];
 		assert.deepStrictEqual(G.run(code, env({ padX: 1, padY: 0.5, u: 0 })), [255, 128, 0]);
 	});
-	it('makes hsv colours', () => {
+	it('makes hsv colors', () => {
 		assert.deepStrictEqual(G.hsv(0, 1, 1), [255, 0, 0]);
 		assert.deepStrictEqual(G.hsv(1 / 3, 1, 1), [0, 255, 0]);
 		assert.deepStrictEqual(G.hsv(1.5, 0, 0.5), [128, 128, 128]);
@@ -116,7 +116,7 @@ describe('compile', () => {
 		assert.deepStrictEqual(a, b);
 	});
 
-	it('feedback compiles to one FB op before the colour and reports its settings', () => {
+	it('feedback compiles to one FB op before the color and reports its settings', () => {
 		const g = graph([n('c', 'hsv'), n('f', 'feedback', { decay: 0.8, zoom: 1.02, rotate: 2, mode: 2 }), n('o', 'out')],
 			[l('c', 'color', 'f', 'color'), l('f', 'color', 'o', 'color')]);
 		const r = G.compile(g);
@@ -157,7 +157,7 @@ describe('compile', () => {
 });
 
 describe('generators', () => {
-	// grey output of a generator node: its value at (u, v, t), 0..255
+	// gray output of a generator node: its value at (u, v, t), 0..255
 	const grey = (type, params) => {
 		const r = G.compile(graph([n('a', type, params), n('c', 'rgb'), n('o', 'out')], [l('a', 'out', 'c', 'r'), l('c', 'color', 'o', 'color')]));
 		assert.deepStrictEqual(r.errors, []);
@@ -183,7 +183,7 @@ describe('generators', () => {
 		const mv = grey('ramp', { speed: 0.5 });
 		assert.strictEqual(mv(0, 0, 1), 128); // half a cycle after one second
 	});
-	it('radial ramp is 0 at the centre', () => {
+	it('radial ramp is 0 at the center', () => {
 		assert.strictEqual(grey('ramp', { direction: 3 })(0.5, 0.5), 0);
 	});
 	it('noise generator stays in 0..1, is deterministic and moves with time', () => {
@@ -213,7 +213,7 @@ describe('canvas resolution', () => {
 		assert.strictEqual(G.resOf({ res: { x: 0, y: 4 } }), null);
 		assert.deepStrictEqual(G.resOf({ res: { x: 9.6, y: 5000 } }), { x: 10, y: G.MAX_RES });
 	});
-	it('puts an LED at the centre of its cell, longer side 0..1', () => {
+	it('puts an LED at the center of its cell, longer side 0..1', () => {
 		const r = { x: 4, y: 2 };
 		assert.deepStrictEqual(G.canvasUV(r, 0, 0), [0.125, 0.125]);
 		assert.deepStrictEqual(G.canvasUV(r, 1, 1), [0.875, 0.375]); // far edge stays in the last cell
@@ -250,7 +250,7 @@ describe('palette gradient', () => {
 	});
 });
 
-describe('colour times number', () => {
+describe('color times number', () => {
 	const env = u => ({ u, v: 0, t: 0, i: 0 });
 	it('dims a palette by a ramp (the mask case)', () => {
 		const g = graph([n('pos', 'position'), n('p', 'palette'), n('r', 'ramp'), n('m', 'mul'), n('o', 'out')],
@@ -268,11 +268,11 @@ describe('colour times number', () => {
 			[l('c', 'color', 'm', 'a'), l('k', 'out', 'm', 'b'), l('m', 'out', 'o', 'color')]));
 		assert.deepStrictEqual(G.run(rgb.code, env(0)), [128, 128, 128]);
 	});
-	it('refuses two colours, and a colour used as a number', () => {
+	it('refuses two colors, and a color used as a number', () => {
 		const two = G.compile(graph([n('a', 'hsv'), n('b', 'rgb'), n('m', 'mul'), n('o', 'out')], [l('a', 'color', 'm', 'a'), l('b', 'color', 'm', 'b'), l('m', 'out', 'o', 'color')]));
-		assert.ok(two.errors.some(e => /not mix two colours/.test(e)));
+		assert.ok(two.errors.some(e => /not mix two colors/.test(e)));
 		const num = G.compile(graph([n('p', 'palette'), n('m', 'mul'), n('c', 'hsv'), n('o', 'out')], [l('p', 'color', 'm', 'a'), l('m', 'out', 'c', 'h'), l('c', 'color', 'o', 'color')]));
-		assert.ok(num.errors.some(e => /gives a colour/.test(e)));
+		assert.ok(num.errors.some(e => /gives a color/.test(e)));
 	});
 });
 
@@ -378,13 +378,13 @@ describe('Effect step (layer below)', () => {
 	const S = require('../wled00/data/lsmap/lsstack.js');
 	const prog = (types, set) => { const st = { v: 1, steps: types.map(S.newStep) }; if (set) set(st.steps); const c = G.compile(S.build(S.clean(st)).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return c; };
 	const env = (c, rgb) => ({ u: 0.5, v: 0, t: 0, i: 0.5, par: c.params, fr: new Array(G.MAX_FRAME).fill(0), src: Math.max(...rgb) / 255, srcColor: rgb });
-	it('keeps the colour of the effect and follows the steps over it', () => {
+	it('keeps the color of the effect and follows the steps over it', () => {
 		const c = prog(['effect', 'solid'], s => { s[1].p.value = 0.5; });
 		assert.deepStrictEqual(G.run(c.code, env(c, [200, 100, 0])), [100, 50, 0]);
 		const l = prog(['effect', 'level'], s => { s[1].s.invert = 1; });
 		assert.deepStrictEqual(G.run(l.code, env(l, [255, 0, 0])), [0, 0, 0]);
 	});
-	it('a Colour step recolours it, a Trail reaches it', () => {
+	it('a Color step recolours it, a Trail reaches it', () => {
 		const c = prog(['effect', 'colour', 'trail']);
 		assert.ok(c.feedback);
 		assert.deepStrictEqual(G.run(c.code, env(c, [0, 0, 128]), (i, v) => [Math.round(i * 100), Math.round(v * 100), 7]), [50, 50, 7]);
@@ -404,7 +404,7 @@ describe('Blending gradients', () => {
 	const colour = (id, blend, amount) => { const x = S.newStep('colour'); x.pal = id; if (blend) x.s.blend = S.COLOUR_BLENDS.indexOf(blend); if (amount != null) x.p.amount = amount; return x; };
 	const play = steps => { const c = G.compile(S.build(S.clean({ steps })).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return G.run(c.code, { u: 0.3, v: 0, t: 0, i: 0.3, par: c.params, fr: new Array(G.MAX_FRAME).fill(0) }, pal); };
 	const near = (a, b) => a.forEach((x, i) => assert.ok(Math.abs(x - b[i]) <= 1, a + ', not ' + b));
-	it('a second Colour mixes in by its amount and keeps the brightness', () => {
+	it('a second Color mixes in by its amount and keeps the brightness', () => {
 		near(play([solid(1), colour(-1), colour(50)]), [100, 100, 100]);
 		near(play([solid(0.5), colour(-1), colour(50, 'Mix', 0.25)]), [75, 50, 25]);
 		near(play([solid(0.5), colour(-1), colour(50, 'Mix', 0)]), play([solid(0.5), colour(-1)]));
@@ -412,7 +412,7 @@ describe('Blending gradients', () => {
 		near(play([solid(0), colour(-1), colour(50, 'Add', 1)]), [0, 0, 0]);
 		near(play([colour(-1), colour(50, 'Lighten', 1)]), [200, 100, 200]);
 	});
-	it('a group keeps its Colour, and two of them blend', () => {
+	it('a group keeps its Color, and two of them blend', () => {
 		const steps = [solid(1), colour(-1)];
 		const a = S.combine(steps, steps.slice(), 'A');
 		assert.deepStrictEqual(steps, [a]);
@@ -424,7 +424,7 @@ describe('Blending gradients', () => {
 		near(play([a, solid(0.5)]), [100, 50, 0]);      // a brightness step after it dims it
 		near(play([S.newStep('effect'), a]).slice(2), [0]); // over an effect: its brightness
 	});
-	it('two groups of Noise, Level and Colour with a Trail fit', () => {
+	it('two groups of Noise, Level and Color with a Trail fit', () => {
 		const steps = [];
 		[-1, 50, 51].forEach((id, k) => { steps.push(S.newStep('noise'), S.newStep('level'), colour(id)); S.combine(steps, steps.slice(k), 'G' + k).s.blend = 4; });
 		const c = G.compile(S.build({ steps: steps.slice(0, 2).concat(S.newStep('trail')) }).graph);
@@ -433,7 +433,7 @@ describe('Blending gradients', () => {
 		const three = G.compile(S.build({ steps }).graph);
 		assert.deepStrictEqual(three.errors, [], 'three: ' + three.code.length);
 	});
-	it('Colour modes: Noise varies along the LEDs, Solid moves as one colour', () => {
+	it('Color modes: Noise varies along the LEDs, Solid moves as one color', () => {
 		const c1 = mode => { const x = colour(-1); S.setMode(x, mode); return x; };
 		// position on the gradient read back as red
 		const at = (steps, u, clock) => { const c = G.compile(S.build(S.clean({ steps })).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return G.run(c.code, { u, v: 0, t: 0, i: u, par: c.params, fr: new Array(G.MAX_FRAME).fill(clock) }, (i, v) => [i * 255 * v, 0, 0])[0]; };
@@ -445,7 +445,7 @@ describe('Blending gradients', () => {
 		assert.ok(new Set(us.map(u => at([c1(2)], u, 0))).size > 3);
 		assert.notStrictEqual(at([c1(2)], 0.4, 0), at([c1(2)], 0.4, 2)); // it drifts
 		assert.ok(!S.uses(c1(3), 'repeat') && !S.uses(c1(3), 'scale') && S.uses(c1(2), 'scale'));
-		play([solid(1), c1(2), Object.assign(c1(3), { pal: 50 })]); // both blend like any other Colour
+		play([solid(1), c1(2), Object.assign(c1(3), { pal: 50 })]); // both blend like any other Color
 	});
 	it('takes at most four gradients of its own', () => {
 		const c = G.compile(S.build({ steps: [colour(-1), colour(50), colour(51), colour(52), colour(53), colour(54)] }).graph);
@@ -493,7 +493,7 @@ describe('Group step', () => {
 		S.ungroup(steps, g);
 		assert.strictEqual(play(steps)[0], 153);
 	});
-	it('takes only neighbours, and survives saving', () => {
+	it('takes only neighbors, and survives saving', () => {
 		const steps = [solid(0.1), solid(0.2), solid(0.3)];
 		assert.strictEqual(S.combine(steps, [steps[0], steps[2]], 'x'), null);
 		S.combine(steps, steps.slice(0, 2), 'Pair');

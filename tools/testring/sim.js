@@ -54,7 +54,7 @@
 		}
 		return out;
 	}
-	// 256 colours of palette id with the segment's own colours filled in
+	// 256 colors of palette id with the segment's own colors filled in
 	function lutOf(id, col) {
 		const key = id + (id < 6 ? '|' + JSON.stringify(col) : '');
 		if (lutCache[key]) return lutCache[key];
