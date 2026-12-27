@@ -75,8 +75,9 @@ firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePa
 
 ## Groups
 
-When the selected controller has more than one segment (map groups are named segments), chips
-under the preview choose what the controls drive: All, or one group. Choosing a group selects
+When the selected controller has more than one segment (map groups are named segments), the layers
+icon in the top bar opens a list with a box for each: all of them, one, or several. A number on the icon says how
+many are picked. The names under the preview light up with it; a tap on one picks only that, again all. It chooses what the controls drive: choosing selects
 its segments (`{"seg":[{"id":0,"sel":false},{"id":1,"sel":true}]}`); WLED sends JSON
 commands without a segment id to the selected segments only (`deserializeState` in json.cpp),
 so the perform screen and the board follow the same choice. With a group chosen, Layers shows
