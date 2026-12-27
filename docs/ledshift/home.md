@@ -36,9 +36,22 @@ A circle shows the brush under each finger (dashed when it erases): it paints th
 **Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
 also on Play.
 
-Paint is **White**, a **Gradient** or **White + gradient**. With a gradient, fresh paint has its right end and runs to the left end while it fades
+A **double tap** makes an explosion: a front runs outward from the finger and paints the LEDs it passes,
+fewer of them the farther it gets, like sparks. It goes by where the LEDs are on the preview, so on rings
+it jumps from one to the next, and on a strip it runs both ways. With Erase it erases. **Blast** is how
+far it reaches, up to all across the preview (0: no explosions), kept by the phone (`ls-blast`).
+
+**Mode** chooses what paint looks like: **White**, a **Gradient** or **White + gradient**, or what a touch does: **Ripple**. With a gradient, fresh paint has its right end and runs to the left end while it fades
 (**Flip**: the other way round). Paint thinned by spreading counts as older, so the edges of a stroke are
 further along. With Fade 0 it does not age.
+
+**Ripple**: a tap sends out **Rings** (1 to 8), a moving or holding finger one after another. They run
+at **Speed** (previews crossed per second) up to **Reach**, weaker the farther they get, and like an explosion go by where the
+LEDs are on the preview. Only the crest is painted, the paint's fade makes the trail, so choosing Ripple
+sets Fade to 0.6 s and leaving it brings the old one back. Without a gradient ripples are white; with one,
+White sets how long they are white first. The page computes them and sends `"to":[first LED,count,percent,...]`,
+which paints LEDs at least that strongly; `rp` (on), `rn` (rings), `rs` (speed) and `rr` (reach) are only kept by
+the controller.
 
 **Cycle** moves the gradient through the paint, end to end so many times a second (0 to 2) and back
 again, so its two ends never meet. It goes on without paint, so the next touch starts with another color.
@@ -47,15 +60,17 @@ runs in the rest. **Falloff** is how softly the white ends: at 0% at once, at 10
 twice that time.
 
 Paint lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
-erased; 10 at most). **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
+erased; 10 at most). **Decay** is the shape of that fade: 0% even, 100% a quick drop and a long faint
+glow. **Variance** lets every LED fade at its own speed, at 100% from 4 times slower to 4 times faster than
+Fade, drawn anew each time it is painted. **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
-keeps its LEDs white. Fade, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
+keeps its LEDs white. Fade, Decay, Variance, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
 controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
-`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"de":0.5,"va":0,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `de` (decay), `va` (variance), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
 firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups

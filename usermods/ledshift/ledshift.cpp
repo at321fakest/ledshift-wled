@@ -569,12 +569,20 @@ class LEDshiftUsermod : public Usermod {
     static constexpr uint16_t PAINT_FULL = 65535;
     static constexpr float PAINT_FADE_MAX = 10.0f;   // seconds
     static constexpr float PAINT_SPREAD_MAX = 60.0f; // LEDs² per second at full spread
-    static constexpr float PAINT_DECAY = 3.0f;       // how sharply the fade starts
+    static constexpr float PAINT_DECAY = 3.0f;       // how sharply the fade starts with paintDecay 0.5
+    static constexpr unsigned PAINT_RATES = 16;      // different speeds of fading
     uint16_t* paint = nullptr; // how white each LED is painted by hand; made when the first is painted
     unsigned paintSize = 0, paintCount = 0; // its LEDs, and how many had paint in the last frame
     volatile bool paintLit = false; // there may be paint
+    uint8_t* paintRate = nullptr;   // which of them each LED has, drawn anew whenever it is painted
     float paintFade = 2.0f, paintSpread = 0.3f;
+    float paintDecay = 0.5f;        // 0 an even fade, 1 a quick drop with a long glow
+    float paintVary = 0.0f;         // how different the LEDs fade: at 1 from 4 times slower to 4 times faster
     int16_t paintPal = -1;        // gradient (palette id) the paint runs through as it fades, -1 white
+    // the ripple mode; the pages draw the ripples (LSLive.paint), these are only kept here for them
+    bool paintRipple = false;
+    float paintRings = 3.0f, paintRipSpeed = 0.8f, paintRipReach = 1.0f;
+    static constexpr float PAINT_RINGS_MAX = 8.0f, PAINT_RIP_SPEED_MAX = 3.0f;
     bool paintFlip = false;       // that gradient the other way round
     static constexpr float PAINT_CYCLE_MAX = 2.0f; // runs per second
     float paintWhite = 0.0f;      // share of its life that paint is white before the gradient, 0 to 1
@@ -667,7 +675,8 @@ class LEDshiftUsermod : public Usermod {
     }
 
     // {"clr":1,"on":[first LED, count, ...],"off":[...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}: LEDs
-    // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp and lp see
+    // "to":[first LED, count, percent, ...] paints LEDs at least that strongly; rp, rn, rs and rr are for the pages.
+    // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp, lp, de (decay) and va (its variance) see
     // movePaint(), pa (gradient, -1 white), rv (flipped), wh (white), wf (its falloff) and cy (cycle) drawPaint().
     void setPaint(JsonObject p) {
       const auto part = [&p, this](const __FlashStringHelper* key, float &v, float hi) {
@@ -679,47 +688,64 @@ class LEDshiftUsermod : public Usermod {
       };
       part(F("fa"), paintFade, PAINT_FADE_MAX);
       part(F("sp"), paintSpread, 1.0f);
+      part(F("de"), paintDecay, 1.0f);
+      part(F("va"), paintVary, 1.0f);
       part(F("wh"), paintWhite, 1.0f);
+      part(F("rn"), paintRings, PAINT_RINGS_MAX);
+      part(F("rs"), paintRipSpeed, PAINT_RIP_SPEED_MAX);
+      part(F("rr"), paintRipReach, 1.0f);
       part(F("wf"), paintFalloff, 1.0f);
       part(F("cy"), paintCycle, PAINT_CYCLE_MAX);
-      const bool loop = (p[F("lp")] | (paintLoop ? 1 : 0)) != 0, flip = (p[F("rv")] | (paintFlip ? 1 : 0)) != 0;
+      const bool loop = (p[F("lp")] | (paintLoop ? 1 : 0)) != 0, flip = (p[F("rv")] | (paintFlip ? 1 : 0)) != 0, ripple = (p[F("rp")] | (paintRipple ? 1 : 0)) != 0;
       const int pal = constrain(p[F("pa")] | (int)paintPal, -1, 255);
-      if (loop != paintLoop || flip != paintFlip || pal != paintPal) {
-        paintLoop = loop; paintFlip = flip; paintPal = pal;
+      if (loop != paintLoop || flip != paintFlip || ripple != paintRipple || pal != paintPal) {
+        paintLoop = loop; paintFlip = flip; paintRipple = ripple; paintPal = pal;
         paintSetMs = millis();
         paintSave = true;
       }
       if (paint && (p[F("clr")] | 0)) memset(paint, 0, paintSize * sizeof(uint16_t));
-      const auto runs = [this](JsonArray r, uint16_t level) {
+      const auto runs = [this](JsonArray r, uint16_t level, bool levels = false) { // levels: each run brings its own
         if (r.isNull() || (!paint && !level)) return;
         const unsigned total = strip.getLengthTotal();
         if (total > paintSize && level) { // the first paint, or the strip has grown
           uint16_t* wider = static_cast<uint16_t*>(d_calloc(total, sizeof(uint16_t)));
-          if (!wider) { errorFlag = ERR_LOW_MEM; return; }
+          uint8_t* rates = static_cast<uint8_t*>(d_calloc(total, 1));
+          if (!wider || !rates) { d_free(wider); d_free(rates); errorFlag = ERR_LOW_MEM; return; }
+          for (unsigned i = 0; i < total; i++) rates[i] = hw_random8(PAINT_RATES); // paint also spreads to LEDs no finger touched
           strip.suspend();
           strip.waitForIt(); // the frame being drawn reads the old one
           if (paint) memcpy(wider, paint, paintSize * sizeof(uint16_t));
           d_free(paint);
-          paint = wider; paintSize = total;
+          d_free(paintRate);
+          paint = wider; paintRate = rates; paintSize = total;
           strip.resume();
         }
         const int size = min(total, paintSize);
-        for (size_t j = 0; j + 1 < r.size(); j += 2) {
+        const unsigned step = levels ? 3 : 2;
+        for (size_t j = 0; j + step <= r.size(); j += step) {
           const int first = r[j] | -1, count = r[j + 1] | 0;
           if (first < 0 || first >= size || count <= 0) continue;
-          std::fill_n(paint + first, min(count, size - first), level);
+          const int n = min(count, size - first);
+          if (levels) {
+            const uint16_t least = constrain(r[j + 2] | 0, 0, 100) * PAINT_FULL / 100;
+            for (int i = first; i < first + n; i++) if (paint[i] < least) { paint[i] = least; paintRate[i] = hw_random8(PAINT_RATES); }
+            continue;
+          }
+          std::fill_n(paint + first, n, level);
+          if (level) for (int i = 0; i < n; i++) paintRate[first + i] = hw_random8(PAINT_RATES);
         }
         if (level) paintLit = true;
       };
       runs(p[F("off")], 0);
       runs(p["on"], PAINT_FULL);
+      runs(p["to"], PAINT_FULL, true);
     }
 
     /*
       Paint fades to nothing in paintFade seconds (0: it stays) and meanwhile spreads to its neighbors
       like smoke: diffusion along the wiring, in passes small enough to stay stable. Paint does not
       cross the ends of a layer, so it cannot run from one ring into the next; with paintLoop it goes on
-      at the layer's other end.
+      at the layer's other end. paintDecay bends the fade, paintVary gives each LED its own time for it.
     */
     void movePaint(float dt, unsigned size) {
       if (paintFade <= 0.0f) return;
@@ -754,12 +780,18 @@ class LEDshiftUsermod : public Usermod {
         }
       }
       // mostly in proportion, so paint thinned by spreading lingers; the small constant part makes full paint end at paintFade
-      const float part = min(dt / paintFade, 1.0f);
-      const uint32_t keep = expf(-PAINT_DECAY * part) * 65536.0f;
-      const uint32_t less = 1 + PAINT_FULL * part * PAINT_DECAY / (expf(PAINT_DECAY) - 1.0f);
+      const float bend = paintDecay * 2.0f * PAINT_DECAY, even = bend > 0.05f ? bend / (expf(bend) - 1.0f) : 1.0f;
+      uint32_t keep[PAINT_RATES], less[PAINT_RATES];
+      for (unsigned r = 0; r < PAINT_RATES; r++) {
+        const float speed = exp2f(paintVary * (4.0f * r / (PAINT_RATES - 1) - 2.0f));
+        const float part = min(dt / paintFade * speed, 1.0f);
+        keep[r] = expf(-bend * part) * 65536.0f;
+        less[r] = 1 + PAINT_FULL * part * even;
+      }
       for (unsigned i = 0; i < size; i++) {
-        const uint32_t level = (paint[i] * keep) >> 16;
-        paint[i] = level > less ? level - less : 0;
+        const unsigned r = paintRate[i];
+        const uint32_t level = (paint[i] * keep[r]) >> 16;
+        paint[i] = level > less[r] ? level - less[r] : 0;
       }
     }
 
@@ -785,7 +817,7 @@ class LEDshiftUsermod : public Usermod {
       const unsigned phase = paintPhase * 256.0f;
       if (grad) {
         if (!age[0]) {
-          const float rest = 1.0f / (expf(PAINT_DECAY) - 1.0f); // movePaint() runs from 1 towards -rest
+          const float rest = 1.0f / (expf(PAINT_DECAY) - 1.0f); // as movePaint() does with paintDecay 0.5; other decays hurry or linger along the gradient
           for (unsigned l = 0; l < 256; l++) age[l] = constrain(-logf((l / 255.0f + rest) / (1.0f + rest)) / PAINT_DECAY, 0.0f, 1.0f) * 255.0f;
         }
         if (tabWhite != paintWhite || tabFalloff != paintFalloff) {
@@ -977,7 +1009,13 @@ class LEDshiftUsermod : public Usermod {
       pt[F("lp")] = paintLoop ? 1 : 0;
       pt[F("pa")] = paintPal;
       pt[F("rv")] = paintFlip ? 1 : 0;
+      pt[F("de")] = paintDecay;
+      pt[F("va")] = paintVary;
       pt[F("wh")] = paintWhite;
+      pt[F("rp")] = paintRipple ? 1 : 0;
+      pt[F("rn")] = paintRings;
+      pt[F("rs")] = paintRipSpeed;
+      pt[F("rr")] = paintRipReach;
       pt[F("wf")] = paintFalloff;
       pt[F("cy")] = paintCycle;
       if (!seq.rows) return;
@@ -1052,7 +1090,13 @@ class LEDshiftUsermod : public Usermod {
       top[F("paintLoop")] = paintLoop;
       top[F("paintGradient")] = paintPal;
       top[F("paintFlip")] = paintFlip;
+      top[F("paintDecay")] = paintDecay;
+      top[F("paintVariance")] = paintVary;
       top[F("paintWhite")] = paintWhite;
+      top[F("paintRipple")] = paintRipple;
+      top[F("paintRippleRings")] = paintRings;
+      top[F("paintRippleSpeed")] = paintRipSpeed;
+      top[F("paintRippleReach")] = paintRipReach;
       top[F("paintFalloff")] = paintFalloff;
       top[F("paintCycle")] = paintCycle;
     }
@@ -1073,6 +1117,17 @@ class LEDshiftUsermod : public Usermod {
       configComplete &= getJsonValue(top[F("paintWhite")], paintWhite, 0.0f);
       configComplete &= getJsonValue(top[F("paintFalloff")], paintFalloff, 0.5f);
       configComplete &= getJsonValue(top[F("paintCycle")], paintCycle, 0.25f);
+      configComplete &= getJsonValue(top[F("paintDecay")], paintDecay, 0.5f);
+      configComplete &= getJsonValue(top[F("paintVariance")], paintVary, 0.0f);
+      paintDecay = constrain(paintDecay, 0.0f, 1.0f);
+      paintVary = constrain(paintVary, 0.0f, 1.0f);
+      configComplete &= getJsonValue(top[F("paintRipple")], paintRipple, false);
+      configComplete &= getJsonValue(top[F("paintRippleRings")], paintRings, 3.0f);
+      configComplete &= getJsonValue(top[F("paintRippleSpeed")], paintRipSpeed, 0.8f);
+      configComplete &= getJsonValue(top[F("paintRippleReach")], paintRipReach, 1.0f);
+      paintRings = constrain(paintRings, 0.0f, PAINT_RINGS_MAX);
+      paintRipSpeed = constrain(paintRipSpeed, 0.0f, PAINT_RIP_SPEED_MAX);
+      paintRipReach = constrain(paintRipReach, 0.0f, 1.0f);
       paintWhite = constrain(paintWhite, 0.0f, 1.0f);
       paintFalloff = constrain(paintFalloff, 0.0f, 1.0f);
       paintCycle = constrain(paintCycle, 0.0f, PAINT_CYCLE_MAX);
