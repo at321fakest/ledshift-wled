@@ -11,7 +11,7 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 |---|---|---|---|
 | Effect | a WLED effect, one per layer, first | the effect's own settings | |
 | Group | value and Color steps combined into one | those of its steps | |
-| Ramp | value | Repeat, Speed | Ends: Repeat / Mirror |
+| Ramp | value | Repeat, Speed; with Noise displace: Displace, Noise scale, Noise speed | Ends: Repeat / Mirror, Noise displace |
 | Noise | value | Scale, Speed | Detail |
 | Solid | value | Value | |
 | Strobe | value, the same for every LED | Frequency, Attack, Hold, Decay, Random, Noise, Lowest | |
@@ -53,6 +53,11 @@ Flicker and Noise are buttons that only set these sliders (`STROBES`).
 A Ramp has a curve (`curve`: up to 8 points `[position, brightness]`, `s.join`: straight, smooth or
 steps between them), drawn in the ramp editor. It is built into the program, so the lights follow
 when the finger lifts, not during the drag.
+
+**Noise displace** (`s.disp`), a switch of the Ramp step and of a Color step in Ramp mode, lets drifting noise
+push each LED's place on the ramp by up to Displace (`dAmt`, a share of the layer's length). The noise is read
+around a circle, so both ends of a layer move alike and a closed ring has no seam. While it is off the program
+is the same as without it. In the node editor the **Noise displace** node does this for any x and y.
 
 Overlay darkens where the picture below is dark and brightens where it is bright. In "Blend with
 above" the steps above are the picture; in Trail it is the new frame, with the previous one laid

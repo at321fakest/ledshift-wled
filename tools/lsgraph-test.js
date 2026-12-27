@@ -354,6 +354,33 @@ describe('Stack ramp curve', () => {
 			}
 		}));
 	});
+	it('Noise displace bends a ramp without a seam, and off leaves the program as it was', () => {
+		const row = (t, set, time = 0) => {
+			const st = { v: 1, steps: [S.newStep(t)] };
+			if (t === 'colour') st.steps.unshift(S.newStep('solid'), S.newStep('colour')); // blended: read as red, green, blue
+			set(st.steps[st.steps.length - 1]);
+			const b = S.build(S.clean(st)), c = G.compile(b.graph);
+			assert.deepStrictEqual(c.errors, []);
+			assert.strictEqual(G.verify(c.code), null);
+			const env = { v: 0, t: 0, i: 0, par: c.params, fr: new Array(G.MAX_FRAME).fill(time) }, out = [];
+			for (let i = 0; i <= 200; i++) { env.u = i / 200; out.push(G.run(c.code, env, x => [x * 255, 0, 0])[0]); }
+			return { out, code: c.code, keys: b.controls.map(x => x.key) };
+		};
+		const on = o => x => { x.s.disp = 1; Object.assign(x.p, { dAmt: 0.2 }, o); };
+		const flat = row('ramp', () => {}), bent = row('ramp', on()), later = row('ramp', on(), 0.8);
+		assert.deepStrictEqual(flat.keys, ['repeat', 'speed']);
+		assert.deepStrictEqual(row('ramp', x => { x.p.dAmt = 0.9; }).code, flat.code);
+		assert.deepStrictEqual(row('ramp', on({ dAmt: 0 })).out, flat.out);
+		const off = bent.out.map((v, i) => { const d = Math.abs(v - flat.out[i]); return Math.min(d, 255 - d); });
+		assert.ok(Math.max(...off) > 8 && Math.max(...off) <= 0.2 * 1.6 * 255 + 1, 'moves by some, never more than Displace allows');
+		const seam = Math.abs(bent.out[0] - bent.out[200]);
+		assert.ok(Math.min(seam, 255 - seam) <= 2, 'both ends move alike');
+		assert.notDeepStrictEqual(bent.out, later.out);
+		assert.ok(S.uses(Object.assign(S.newStep('colour'), {}), 'disp'));
+		const solid = S.newStep('colour'); S.setMode(solid, 3); solid.s.disp = 1;
+		assert.ok(!S.uses(solid, 'dAmt'));
+		assert.ok(row('colour', on()).keys.includes('dAmt') && !row('colour', () => {}).keys.includes('dAmt'));
+	});
 	it('Overlay blends a step over the one above', () => {
 		const st = { v: 1, steps: ['solid', 'solid'].map(S.newStep) };
 		st.steps[1].s.blend = S.BLENDS.indexOf('Overlay');
@@ -555,6 +582,7 @@ describe('Drivers', () => {
 		Object.keys(S.TYPES).filter(t => !['out', 'group'].includes(t)).forEach(t => S.TYPES[t].c.forEach(([key, , lo, hi]) => Object.keys(S.DRIVERS).forEach(k => {
 			const step = S.newStep(t);
 			if (t === 'colour') step.s.from = key === 'scale' ? 2 : 0;
+			if (/^d[A-Z]/.test(key)) step.s.disp = 1;
 			S.setDriver(step, key, S.newDriver(k, step, key));
 			const st = { v: 1, steps: S.order([S.newStep('noise'), S.newStep('colour'), step]) }, again = S.clean(JSON.parse(JSON.stringify(st)));
 			assert.deepEqual(again, JSON.parse(JSON.stringify(st)), t + '.' + key + ' ' + k);
