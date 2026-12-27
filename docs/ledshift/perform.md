@@ -58,8 +58,10 @@ override the list; the override is kept in the browser.
 
 ### Pages
 
-**Edit > + Page** adds a page; a selected control goes to another one with the **Page** row of its panel. A
-sideways swipe on the row of page names, or on the board where no control is played, turns the page. The
+A sideways swipe turns the page: on the top bar, the row of pages, a tall slider or an empty part of the
+board. Buttons, pads, knobs, wide sliders and the live preview play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
+a new one; it goes away again when it is left with nothing on it. While editing, a selected control goes to another
+page with the **Page** row of its panel. The
 pages are `more: [{n, widgets}]` in `/lsboard.json`, after the first one.
 
 ### Saved sequences and effects on a button
