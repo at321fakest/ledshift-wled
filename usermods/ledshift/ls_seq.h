@@ -28,7 +28,7 @@ struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blo
 struct Seq {
   bool on = false, random = false, noRepeat = true;
   uint8_t beats = 3, flashes = 4;
-  uint8_t blend = 0;     // BLENDS in lsseq.js: 0 Replace, 1 Overlay, 2 Add, 3 Lighten, 4 Multiply
+  uint8_t blend = 0;     // BLENDS in lsseq.js: 0 Replace, 1 Over, 2 Add, 3 Lighten, 4 Multiply
   float strength = 0.5f; // of the color in 1 to 4
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
