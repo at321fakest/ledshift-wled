@@ -28,9 +28,13 @@ over all layers of one controller, on top of whatever they play.
 - **Gradients**: the swatch with ▾ picks one, for every kind with a color. Solid, Strobe and Wipe lay it
   along the layer, a Comet runs it from tail to head, a Fireball by heat (its end is the hot head), and
   each LED of a Sparkle takes its own place in it. In the JSON it is 0x2000000 + the WLED palette id.
-- **Tap to the beat** at the top sets the BPM from your taps, from the second one on, and moves the loop so
-  that a beat falls on them. A pause of 2.5 seconds starts over. In Play it is the action **Tap sequence
-  tempo** for a button.
+- **Tap to the beat** at the top sets the BPM from your taps, from the fourth one on, and moves the loop so
+  that a beat falls on them. Every tap counts (up to 32), so the tempo gets steadier the longer you tap. It
+  is a whole number unless the taps are steady enough to show otherwise. A beat left out, a bounce or one
+  late tap does not matter; a few taps at another tempo, or a pause of 2.5 seconds, start over. In Play it is
+  the action **Tap sequence tempo** for a button. The sum is `tapper()` in `lsseq.js`, also used for Strobes and drivers.
+- The row under the title names the sequence: **Save** keeps it under a name, the list plays or deletes saved
+  ones. A Play button or a schedule can start them. Each is a preset, `{"lsp": ["seq"], "ls": {"sq": {...}}}`.
 - **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**,
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).

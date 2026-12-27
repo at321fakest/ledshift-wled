@@ -683,12 +683,33 @@ describe('Sequence', () => {
 	});
 	it('takes the tempo from taps and puts a beat on them', () => {
 		const tap = Q.tapper();
-		assert.strictEqual(tap(0, 0.4), null);
-		assert.deepStrictEqual(tap(500, 3.2), { bpm: 120, p: 3 });
-		assert.deepStrictEqual(tap(1000, 3.8), { bpm: 120, p: 4 });
-		assert.strictEqual(tap(9000, 5), null);
-		assert.strictEqual(tap(9500, 5).bpm, 120);
-		assert.strictEqual(Q.tapper()(0, 0), null);
+		assert.deepStrictEqual([0, 500, 1000].map(t => tap(t, 0.4)), [null, null, null]);
+		assert.deepStrictEqual(tap(1500, 3.2), { bpm: 120, p: 3 });
+		assert.deepStrictEqual(tap(2000, 3.8), { bpm: 120, p: 4 });
+		assert.strictEqual(tap(9000, 5), null); // a pause starts over
+		assert.strictEqual(tap.n, 1);
+	});
+	it('finds the tempo in uneven taps', () => {
+		const run = (list, tap = Q.tapper()) => list.map((t, i) => tap(t, i)).filter(Boolean).pop();
+		const off = [0, 21, -18, 9, -25, 30, -7, 14, -22, 5, 26, -12, -3, 17, -28, 8], hand = off.map((d, i) => i * 60000 / 128 + d);
+		assert.strictEqual(run(hand).bpm, 128);
+		assert.strictEqual(run(hand.filter((t, i) => i !== 5 && i !== 9)).bpm, 128); // two beats left out
+		assert.strictEqual(run(hand.slice(0, 7).concat(hand[6] + 60, hand.slice(7))).bpm, 128); // a bounce
+		assert.strictEqual(run(hand.map((t, i) => i === 8 ? t + 130 : t)).bpm, 128); // one far too late
+		const next = hand[15] + 625, slow = hand.concat([0, 9, -14, 11, -6, 12, -10, 5].map((d, i) => next + i * 625 + d)); // another song at 96
+		assert.ok(Math.abs(run(slow).bpm - 96) < 1);
+		const late = run(hand.concat(16 * 60000 / 128 + 40)); // the beat stays where the taps put it, not on this late one
+		assert.ok(late.p > 16.04 && late.p < 16.12);
+	});
+	it('puts a saved effect on a layer and takes it off', () => {
+		const P = require('../wled00/data/lsmap/lsplay.js'), at = { start: 5, stop: 9, n: 'A', on: true }, steps = { bm: 0, o3: true, si: 3 };
+		const g = Object.assign({ id: 1, bri: 200, fx: 7, c3: 1, pal: 3 }, at), m = Object.assign({ id: 4, bri: 90, fx: 7, c3: 2, pal: 3 }, at, steps);
+		const one = P.fxOf(g), two = P.fxOf(g, m);
+		assert.deepStrictEqual(P.putFx(g, null, [Object.assign({ id: 9 }, one[0])], 6), [{ id: 1, bri: 200, fx: 7, c3: 1, pal: 3 }]); // not the id it was saved with
+		const put = P.putFx(g, null, two, 6);
+		assert.deepStrictEqual([put.length, put[0].bri, put[1].id, put[1].bri, put[1].start, put[1].stop, put[1].n], [2, 1, 6, 200, 5, 9, 'A']);
+		assert.deepStrictEqual(P.putFx(g, m, one, 6), [{ id: 1, bri: 90, fx: 7, c3: 1, pal: 3 }, { id: 4, stop: 0 }]);
+		assert.ok(P.fxSig(one, 7) !== P.fxSig(two, 7) && P.savedKind({ lsp: ['lfx'] }) === 'lfx' && P.savedKind({ lsp: ['look'] }) === '');
 	});
 	it('merges what is in a square into one block', () => {
 		const b = [{ s: 0, len: 2, k: 0, c: 7 }, { s: 4, len: 2, k: 1, c: 1 }, { s: 14, len: 6, k: 0, c: 1 }, { s: 32, len: 4, k: 0, c: 1 }];
