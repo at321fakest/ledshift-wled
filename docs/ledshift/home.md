@@ -61,11 +61,11 @@ twice that time.
 
 Paint lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
 erased; 10 at most). **Decay** is the shape of that fade: 0% even, 100% a quick drop and a long faint
-glow. **Variance** lets every LED fade at its own speed, at 100% from 4 times slower to 4 times faster than
+glow. **Var. decay** lets every LED fade at its own speed, at 100% from 4 times slower to 4 times faster than
 Fade, drawn anew each time it is painted. **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
-keeps its LEDs white. Fade, Decay, Variance, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
+keeps its LEDs white. Fade, Decay, Var. decay, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
 controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
