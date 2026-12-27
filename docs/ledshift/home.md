@@ -315,10 +315,10 @@ the other; with exactly three pieces the views of the ring lamp can be chosen (`
 
 ## Several controllers
 
-**Controllers** (tap the name under the title) links others to play together with this one: the ones the
-app found, or an address. Every linked controller holds the same list as `/lshosts.json`
+**Link another controller**, under the layers, or the name under the title opens a list with a switch for
+each controller to play together with this one: the ones the app found, or an address. Every linked controller holds the same list as `/lshosts.json`
 `{at, hosts}` (`LSUI.loadHosts`, `saveHosts`), and so does the browser; the newest wins, so it does not
-matter which of them the pages are opened from. **Unlink** takes one out.
+matter which of them the pages are opened from. Switching one off takes it out. The page Controllers has the power and brightness of each.
 
 - **Layers** lists the layers of all of them under their controller's name. Looks, the sequence and the
   preview at the top are the current controller's; the layers of the others are folded, and a tap on
