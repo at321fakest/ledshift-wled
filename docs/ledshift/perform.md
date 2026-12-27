@@ -66,6 +66,9 @@ override the list; the override is kept in the browser.
 
 ### Pages
 
+A page does not scroll while playing: when it has more rows than fit, they get lower until all are on the screen, and
+the row of **+** below the last control only shows where there is room. While editing it scrolls at full size.
+
 A sideways swipe turns the page: on the top bar, the row of pages, a button, a tall slider or an empty part of the
 board. A button that is swiped does not play: keys start 80 ms after the finger came, or when it leaves sooner, and
 other buttons when it leaves (**Tap BPM** counts at once). Sliding 40 px or more off a held key ends it and turns the
