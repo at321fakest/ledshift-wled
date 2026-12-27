@@ -321,11 +321,16 @@ app found, or an address. Every linked controller holds the same list as `/lshos
 matter which of them the pages are opened from. **Unlink** takes one out.
 
 - **Layers** lists the layers of all of them under their controller's name. Looks, the sequence and the
-  preview at the top belong to the current controller; the layers of the others are folded, and a tap on
+  preview at the top are the current controller's; the layers of the others are folded, and a tap on
   one makes its controller the current one and unfolds it.
 - **Copy to…** also copies to layers on other controllers. Effects and gradients go by name, and a
   gradient of your own that is missing there is added.
 - **Play** has one board for all of them, kept on the first controller of the list. A control can move
   parameters on several controllers at once.
 
-Each controller runs its own clock. Clock sync is in Play, ⋯.
+- **Looks**: Save offers **On all linked controllers**. Every one of them then keeps its own part, a preset
+  with the same `lsa` (a number made when it was first saved). Playing, saving over, undoing, renaming and
+  deleting it, and a Play button with it, go to all of them. A schedule still belongs to one controller.
+- **Sequence**: one grid over the layers of all of them, kept in step (sequence.md).
+
+Speeds and strobes of layers run on each controller's own clock. Clock sync is in Play, ⋯.

@@ -65,6 +65,7 @@ const testring = seed(1, 'Test Ring', 230, rings(29, 31, 30));
 // the wall: one strip of 300 in two halves
 put(31, 'Left Wall stack', [step('noise', { scale: 5, speed: 0.3 }), step('level', { contrast: 1.8 }), step('colour', { speed: 0.05 })]);
 put(30, 'Right Wall stack', [step('ramp', { repeat: 4, speed: 0.25 }), step('colour', { repeat: 1 }, { wrap: 1 })]);
+files['presets.json'] = JSON.stringify({ 0: {} });
 const testwall = seed(1, 'Test Wall', 300, [ring(0, 'Left Wall', 0, 150, 220, HOLOGRAM, 31), ring(1, 'Right Wall', 150, 300, 220, PASTEL, 30)]);
 const shared = { ver: JSON.parse(read(path.join(ROOT, 'package.json'))).version, effects: captured.effects, fxdata, palNames: captured.palNames, palettes: captured.palettes };
 

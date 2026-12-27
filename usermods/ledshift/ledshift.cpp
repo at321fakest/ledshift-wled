@@ -16,6 +16,7 @@
     The program file carries their saved values ("params").
   - JSON state {"ls":{"sq":{...}}} sets the sequence (ls_seq.h): layers lit on the beats of a loop, drawn
     over all segments. Parts that are left out stay as they are; /lsseq.json holds it for the next start.
+    With "ld" it runs in step with those of other controllers (syncSequence()).
   - Trigger / Sound nodes run once per frame in the program's "frame" part; their state lives in
     the segment's effect data, before the previous frame Feedback keeps.
   - Sound comes from the LEDshift app (phone mic, UDP "LSA1" packets on PHONE_AUDIO_PORT) while
@@ -35,6 +36,7 @@ constexpr size_t MAX_FILE = 8192;  // largest program file accepted
 constexpr int MAX_GRADS = 4;        // fixed gradients one program can blend, besides the segment palette
 constexpr int MAX_SLOT = 127;      // custom3 (0..31) + 32 with option 1 + 64 with option 2
 constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
+constexpr uint16_t SEQ_SYNC_PORT = 21331;      // sequences of several controllers in step, see syncSequence()
 constexpr unsigned PHONE_AUDIO_MS = 500;       // phone sound counts this long after a packet
 constexpr size_t PHONE_AUDIO_LEN = 4 + lsvm::BANDS; // "LSA1" + one byte per band
 
@@ -599,6 +601,74 @@ class LEDshiftUsermod : public Usermod {
     WiFiUDP phoneUdp;
     static const char _name[];
 
+    /*
+      A sequence over several controllers: each has all of it, with "@" as the name of layers that are
+      elsewhere. "ld" says who leads: "*" this one, else the leader's IP address. A follower asks the leader
+      where it is, SYNC_MS apart (faster at first), and takes half of the way there and back as the delay.
+      Only answers that were about as quick as the best one count, so a busy network does not shake the beat.
+      It also takes over the leader's tempo, seed (Random layer) and on/off. Without answers it runs on alone.
+      Both packets have the same size and hold no secrets; a leader answers anyone who asks.
+    */
+    static constexpr unsigned long SYNC_MS = 1000, SYNC_FAST_MS = 120, SYNC_LATE_MS = 250, SYNC_OWN_MS = 1500;
+    static constexpr float SYNC_JUMP_MS = 60.0f; // further off than this it jumps, else it moves half of the way
+    struct SyncPacket { char magic[4]; uint32_t t, loops, seed; float pos, bpm; uint8_t on, beats, pad[2]; }; // "LSQ?" (only t) and "LSQ!"
+    char seqLead[40] = "";
+    IPAddress leadIp;
+    WiFiUDP syncUdp;
+    bool syncOn = false;
+    unsigned long syncAsked = 0, seqSetMs = 0; // last question; last change made by hand, which the leader's answers leave alone for a while
+    unsigned long syncBest = SYNC_LATE_MS;     // the quickest answer lately
+    uint8_t syncCount = 0;                     // answers since the last change
+
+    void setLead(const char* lead) {
+      if (strncmp(seqLead, lead, sizeof(seqLead)) == 0) return;
+      strlcpy(seqLead, lead, sizeof(seqLead));
+      if (!leadIp.fromString(seqLead)) leadIp = IPAddress(0, 0, 0, 0);
+      syncBest = SYNC_LATE_MS;
+    }
+    void syncSequence() {
+      if (!seqLead[0] || !seq.rows) { if (syncOn) { syncUdp.stop(); syncOn = false; } return; }
+      if (!WLED_CONNECTED) return;
+      if (!syncOn) { syncOn = syncUdp.begin(SEQ_SYNC_PORT); return; }
+      const bool leads = seqLead[0] == '*';
+      for (int n = 0; n < 8 && syncUdp.parsePacket(); n++) {
+        uint8_t buf[sizeof(SyncPacket) + 1];
+        SyncPacket p;
+        if (syncUdp.read(buf, sizeof(buf)) != (int)sizeof(p)) continue;
+        memcpy(&p, buf, sizeof(p));
+        const unsigned long now = millis();
+        if (leads && memcmp(p.magic, "LSQ?", 4) == 0) {
+          memcpy(p.magic, "LSQ!", 4);
+          p.loops = seq.loops; p.seed = seq.seed; p.pos = seqAt(now); p.bpm = seq.bpm; p.on = seq.on; p.beats = seq.beats;
+          if (syncUdp.beginPacket(syncUdp.remoteIP(), syncUdp.remotePort())) { syncUdp.write((const uint8_t*)&p, sizeof(p)); syncUdp.endPacket(); }
+        } else if (!leads && memcmp(p.magic, "LSQ!", 4) == 0 && syncUdp.remoteIP() == leadIp && p.t == (uint32_t)syncAsked) followLead(p, now);
+      }
+      const unsigned long now = millis();
+      if (leads || leadIp == IPAddress(0, 0, 0, 0) || now - syncAsked < (syncCount < 8 && now - seqSetMs < 3000 ? SYNC_FAST_MS : SYNC_MS)) return;
+      syncAsked = now;
+      SyncPacket ask = {};
+      memcpy(ask.magic, "LSQ?", 4);
+      ask.t = (uint32_t)now;
+      if (syncUdp.beginPacket(leadIp, SEQ_SYNC_PORT)) { syncUdp.write((const uint8_t*)&ask, sizeof(ask)); syncUdp.endPacket(); }
+    }
+    // where the sequence is at this moment: pos is that of the last frame
+    float seqAt(unsigned long now) const { return seq.on ? seq.pos + (now - seqMs) * seq.bpm / 60000.0f : seq.pos; }
+    void followLead(const SyncPacket &p, unsigned long now) {
+      const unsigned long trip = now - syncAsked;
+      if (p.beats != seq.beats || trip > SYNC_LATE_MS || !std::isfinite(p.pos) || p.pos < 0.0f || p.pos > 1000.0f || !std::isfinite(p.bpm) || p.bpm < 20.0f || p.bpm > 300.0f) return;
+      const bool mine = now - seqSetMs < SYNC_OWN_MS; // changed by hand just now: the leader may not have heard yet
+      if (!mine && (p.on != 0) != seq.on) { seq.on = p.on != 0; seqMs = now; stateChanged = true; }
+      if (!mine && fabsf(p.bpm - seq.bpm) > 0.001f) { seq.bpm = p.bpm; stateChanged = true; }
+      if (!seq.on || !p.on) return;
+      seq.seed = p.seed;
+      const bool quick = trip <= syncBest + 3;
+      syncBest = quick ? trip : syncBest + 1; // a network that got slower is accepted after a while
+      if (!quick) return;
+      const float beatMs = 60000.0f / seq.bpm, off = seq.ahead(p.loops, p.pos + trip * 0.5f / beatMs, seqAt(now));
+      seq.shift(fabsf(off) * beatMs > SYNC_JUMP_MS ? off : off * 0.5f);
+      if (syncCount < 255) syncCount++;
+    }
+
     // the app's sound: "LSA1" and one byte (0..255) per band; anything else is ignored
     void readPhoneAudio() {
       for (int n = 0; n < 8 && phoneUdp.parsePacket(); n++) {
@@ -636,6 +706,9 @@ class LEDshiftUsermod : public Usermod {
       };
       flag(F("rn"), seq.random);
       flag(F("nr"), seq.noRepeat);
+      if (q[F("ld")].is<const char*>()) setLead(q[F("ld")].as<const char*>());
+      else if (!q["r"].isNull() && !q[F("bpm")].isNull()) setLead(""); // a whole sequence of this controller alone
+      seqSetMs = millis(); syncCount = 0;
       JsonArray rows = q["r"];
       if ((uint8_t)beats != seq.beats) { seq.pos = fmodf(seq.pos, seq.beats); seq.beats = beats; }
       if (!rows.isNull()) {
@@ -949,6 +1022,7 @@ class LEDshiftUsermod : public Usermod {
     }
 
     void connected() override {
+      if (syncOn) { syncUdp.stop(); syncOn = false; } // opened again when it is needed
       if (phoneUdpOn) phoneUdp.stop();
       phoneUdpOn = phoneAudio && phoneUdp.begin(PHONE_AUDIO_PORT);
     }
@@ -1037,6 +1111,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("rn")] = seq.random ? 1 : 0;
       q[F("nr")] = seq.noRepeat ? 1 : 0;
       q["p"] = seq.on ? seq.pos : 0.0f;
+      if (seqLead[0]) q[F("ld")] = (const char*)seqLead;
       JsonArray rows = q.createNestedArray("r");
       for (unsigned r = 0; r < seq.rows; r++) {
         JsonArray row = rows.createNestedArray();
@@ -1053,6 +1128,7 @@ class LEDshiftUsermod : public Usermod {
       if (seqPending && !strip.isUpdating()) loadSequence();
       if (paintSave && millis() - paintSetMs > 3000) { paintSave = false; configNeedsWrite = true; }
       if (phoneUdpOn) readPhoneAudio();
+      syncSequence();
       if (mc.on) {
         const unsigned long now = millis();
         if ((long)(now - mc.until) >= 0) stopMapCode();
@@ -1190,7 +1266,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
-      ls[F("seq")] = 1;   // has a sequence ({"ls":{"sq":..}})
+      ls[F("seq")] = 2;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers
       ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
       ls[F("slots")] = MAX_SLOT;
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms

@@ -969,4 +969,38 @@ describe('Node steps', () => {
 		assert.match(S.nodeTrouble(graph([n('f', 'feedback')], [])), /Trail/);
 	});
 });
+
+describe('A sequence over several controllers', () => {
+	const Q = require('../wled00/data/lsmap/lsseq.js'), A = '10.0.0.1', B = '10.0.0.2', G0 = Q.GRAD;
+	const block = (s, c) => ({ s, len: 16, k: 0, d: 0, c });
+	const whole = () => Object.assign(Q.read({ on: 1, n: 4, bpm: 90 }), { rows: [
+		{ l: Q.rowKey(A, 'Outer'), b: [block(0, 0xFF0000)] }, { l: Q.rowKey(B, 'Outer'), b: [block(16, G0 + 200)] }, { l: Q.rowKey(B, 'Right'), b: [] }] });
+	const cut = () => Q.share(whole(), [A, B], A, A, (h, c) => h === B && c === G0 + 200 ? G0 + 198 : c);
+	it('gives each its own layers, and the same beats', () => {
+		const o = cut();
+		assert.deepStrictEqual(o[A].r.map(r => r[0]), ['Outer', '@', '@']);
+		assert.deepStrictEqual(o[B].r.map(r => r[0]), ['@', 'Outer', 'Right']);
+		assert.deepStrictEqual([o[A].ld, o[B].ld], ['*', A]);
+		assert.deepStrictEqual(o[A].r.map(r => r.filter((x, i) => i % 2)), o[B].r.map(r => r.filter((x, i) => i % 2)));
+		assert.equal(o[A].r[1][2], G0 + 200);
+		assert.equal(o[B].r[1][2], G0 + 198);
+	});
+	it('is put together again, also when one is away', () => {
+		const o = cut(), back = Q.gather([[A, o[A]], [B, o[B]]]);
+		assert.deepStrictEqual(back.rows, whole().rows);
+		assert.deepStrictEqual(Q.gather([[A, o[A]]]).rows.map(r => r.l), [Q.rowKey(A, 'Outer'), '@', '@']);
+		assert.deepStrictEqual(Q.gather([[A, o[A]], [B, null]]).rows.map(r => r.l), [Q.rowKey(A, 'Outer'), '@', '@']);
+	});
+	it('deals a random layer the same way on all of them', () => {
+		const o = cut();
+		[A, B].forEach(h => { o[h].rn = 1; });
+		for (let p = 0; p < 8; p += 0.7) assert.deepStrictEqual(Q.randomStages(Q.read(o[A]), p, 3, 77).map(x => x.length), Q.randomStages(Q.read(o[B]), p, 3, 77).map(x => x.length));
+	});
+	it('counts as another one than that of a single controller', () => {
+		const o = cut(), one = Object.assign({}, o[A]);
+		delete one.ld;
+		assert.ok(Q.same(o[A], JSON.parse(JSON.stringify(o[A]))) && !Q.same(o[A], one));
+		assert.equal(Q.read({ ld: '<b>' }).ld, undefined);
+	});
+});
 // AI: end

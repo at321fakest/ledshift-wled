@@ -65,6 +65,22 @@ compiler, only tests of the JavaScript (`tools/lsgraph-test.js`).
 - `/lsseq.json` holds it for the next start. The pages write it together with the layers.
 - `info.ls.seq` is 1 on firmware that has it; the pages hide the editor without it.
 - Rows go by layer name. Renaming a layer in the app renames its row.
-- The beat runs on the controller's own clock, so two controllers do not stay in step with each other.
+
+## Over several controllers
+
+With linked controllers (home.md) the sequence screen asks for one controller or **All controllers**. A
+first sequence starts with all of them. The grid then has the layers of each under its name.
+
+- Every controller holds the whole sequence. Rows of layers that are elsewhere are called `@` there, so the
+  beats and the order of Random layer are the same everywhere. `share()` and `gather()` in `lsseq.js` take it
+  apart and put it together. A gradient goes by name, and yours are copied to where they are missing.
+- `ld` says who leads: `"*"` the first linked controller, on the others its IP address. They ask it where it
+  is by UDP (port 21331, `syncSequence()`), 8 times fast and then once a second, and take half of the way
+  there and back as the delay. Only answers about as quick as the best one count. More than 60 ms off they
+  jump, else they move half of the way. They take over its tempo, seed and on/off. Without answers they run
+  on alone. It needs no phone. Firmware with `info.ls.seq` 1 plays its part but drifts.
+- In a simulation with clocks 100 ppm apart, delays of 1 to 260 ms and lost packets, the two stayed within
+  2.3 ms for half an hour. Not measured on real controllers yet.
+- Saved, it is a preset on each of them with the same `lsa`.
 
 <!-- AI: end -->

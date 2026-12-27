@@ -42,6 +42,15 @@ struct Seq {
     if (pos >= 2.0f * beats) { const int k = (int)(pos / beats) - 1; loops += k; pos -= k * beats; }
   }
   uint32_t loop() const { return loops + (pos >= beats ? 1 : 0); }
+  // how many beats another copy of this sequence, at theirLoops and theirPos, is ahead of this one at pos
+  float ahead(uint32_t theirLoops, float theirPos, float here) const { return (float)(int32_t)(theirLoops - loops) * beats + (theirPos - here); }
+  // moves on by so many beats, or back, as if it had always been there
+  void shift(float by) {
+    pos += by;
+    if (pos >= 2.0f * beats) { const int k = (int)(pos / beats) - 1; loops += k; pos -= k * beats; }
+    while (pos < beats && loops > 0) { loops--; pos += beats; } // keeps "in the second round once the first is over"
+    if (pos < 0.0f) pos = 0.0f;
+  }
 
   void setRates() { // after variance changed
     for (int r = 0; r < RATES; r++) rate[r] = powf(2.0f, variance * (4.0f * (r + 0.5f) / RATES - 2.0f));

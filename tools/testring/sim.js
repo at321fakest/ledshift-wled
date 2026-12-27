@@ -17,6 +17,7 @@
 */
 (function () {
 	'use strict';
+	const sims = {}; // address -> test controller
 	const G = self.LSGraph, SEEDS = self.TEST_SEEDS, realFetch = self.fetch.bind(self), RealWS = self.WebSocket;
 	const app = self.LSApp && self.LSApp.testLoad ? self.LSApp : null;
 	let recording = null; // the effect recordings, read once for all
@@ -206,7 +207,22 @@ function start(HOST, KEY, SEED) {
 		6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255,
 		11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255
 	};
-	let lastT = 0, leds = [], seqPos = 0, seqLoops = 0, seqSeed = 1;
+	let lastT = 0, leds = [], seqPos = 0, seqLoops = 0, seqSeed = 1, seqT = performance.now(), seqSet = -1e9;
+	// moves the sequence to now; one that follows another controller is where that one is (syncSequence() in ledshift.cpp)
+	function seqTick() {
+		const at = performance.now(), dt = Math.min(1, (at - seqT) / 1000), q = S.ls && S.ls.sq;
+		seqT = at;
+		if (!q || !q.r) return;
+		const lead = q.ld && q.ld !== '*' && sims[q.ld], b = lead && lead.beat();
+		if (b && b.n === q.n) {
+			if (at - seqSet > 1500 && (!!b.on !== !!q.on || b.bpm !== q.bpm)) { q.on = b.on; q.bpm = b.bpm; tellAll(); }
+			if (b.on && q.on) { seqPos = b.pos; seqLoops = b.loops; seqSeed = b.seed; return; }
+		}
+		if (!q.on) return;
+		seqPos += dt * q.bpm / 60;
+		if (seqPos >= 2 * q.n) { const k = Math.floor(seqPos / q.n) - 1; seqLoops += k; seqPos -= k * q.n; }
+	}
+	function beat() { seqTick(); const q = S.ls && S.ls.sq; return q && q.ld === '*' ? { on: q.on, n: q.n, bpm: q.bpm, pos: seqPos, loops: seqLoops, seed: seqSeed } : null; }
 	function render() {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
@@ -229,11 +245,10 @@ function start(HOST, KEY, SEED) {
 				leds[at] = b.map((v, k) => v + ((mix ? mix(c[k], v) : c[k]) - v) * o);
 			}
 		});
+		seqTick();
 		const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
-			seqPos += dt * q.bpm / 60;
-			if (seqPos >= 2 * q.n) { const k = Math.floor(seqPos / q.n) - 1; seqLoops += k; seqPos -= k * q.n; }
 			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, rnd = q.rn && self.LSSeq.randomStages(q, seqPos, seqLoops + (seqPos >= q.n ? 1 : 0), seqSeed, grad);
 			q.rows.forEach((r, k) => {
 				if (!r.b.length && !rnd) return;
@@ -364,6 +379,9 @@ function start(HOST, KEY, SEED) {
 			if (o.ls.sq) {
 				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
 				delete q.p;
+				if (o.ls.sq.r && o.ls.sq.bpm && !o.ls.sq.ld) delete q.ld; // a whole one of this controller alone
+				seqTick();
+				seqSet = performance.now();
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
 				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
 				if (q.on && !was.on) { seqPos = seqLoops = 0; seqSeed = Math.floor(Math.random() * 1e9); }
@@ -405,7 +423,7 @@ function start(HOST, KEY, SEED) {
 		}
 		saveSoon();
 	}
-	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) });
+	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {
@@ -413,7 +431,7 @@ function start(HOST, KEY, SEED) {
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 1, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 2, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };
@@ -500,13 +518,12 @@ function start(HOST, KEY, SEED) {
 	}
 
 	loadRec();
-	return { host: HOST, answer, Socket: RingSocket, bands, frame: frameBytes, reset() { clearTimeout(saveTimer); saveTimer = 0; keep(''); }, info: infoOut, state: stateOut };
+	return { beat, host: HOST, answer, Socket: RingSocket, bands, frame: frameBytes, reset() { clearTimeout(saveTimer); saveTimer = 0; keep(''); }, info: infoOut, state: stateOut };
 }
 
 	// ---------- both of them, and the way to them ----------
 	// testring, testwall; on a computer testring.localhost:8790 and so on (serve.js)
 	const names = Object.keys(SEEDS), own = names.find(n => location.host.startsWith(n)) || names[0], tail = location.host.startsWith(own) ? location.host.slice(own.length) : null;
-	const sims = {};
 	names.forEach(n => { const h = n === own ? location.host : tail == null ? '' : n + tail; if (h) sims[h] = start(h, n, SEEDS[n]); });
 	self.fetch = async function (input, opt) {
 		const u = new URL(typeof input === 'string' ? input : input.url, location.href), sim = sims[u.host];
