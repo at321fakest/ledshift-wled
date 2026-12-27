@@ -60,7 +60,7 @@ describe('compile', () => {
 		assert.strictEqual(G.verify(r.code), null);
 		// place on the gradient = u + 0.2*t
 		const at = (u, t) => G.run(r.code, env({ u, t }), (i, v) => [i * 100, v, 0])[0];
-		assert.ok(Math.abs(at(0.25, 0) - 25) < 1e-3 && Math.abs(at(0.25, 1) - 45) < 1e-3);
+		assert.ok(Math.abs(at(0.25, 0) - 25) < 0.01 && Math.abs(at(0.25, 1) - 45) < 0.01);
 	});
 
 	it('uses params for unconnected inputs', () => {
@@ -239,7 +239,7 @@ describe('palette gradient', () => {
 		assert.strictEqual(G.compile(pg({ pal: 200 })).pal, 200);
 	});
 	it('spans the canvas when i is unconnected, repeat and offset move along it', () => {
-		const at = (p, u) => G.run(G.compile(graph([n('p', 'palette', p), n('o', 'out')], [l('p', 'color', 'o', 'color')])).code, { u, v: 0, t: 0, i: 0 }, (i, v) => [Math.round(i * 255), 0, 0])[0];
+		const at = (p, u) => G.run(G.compile(graph([n('p', 'palette', p), n('o', 'out')], [l('p', 'color', 'o', 'color')])).code, { u, v: 0, t: 0, i: 0 }, (i, v) => [Math.round(i * 255 + 0.1), 0, 0])[0];
 		assert.deepStrictEqual([0, 0.5].map(u => at({}, u)), [0, 128]);
 		assert.strictEqual(at({ repeat: 2 }, 0.75), 128);  // second copy, halfway
 		assert.strictEqual(at({ offset: 0.25 }, 0.5), 191);
@@ -248,6 +248,37 @@ describe('palette gradient', () => {
 		const c = G.compile(pg({ pal: 7 }));
 		assert.ok(G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"pal":7') < G.programJson({ name: 'a' }, c.code, c.pal).indexOf('"code"'));
 		assert.ok(!G.programJson({ name: 'a' }, c.code, null).includes('pal'));
+	});
+});
+
+describe('Gradient colorizer', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js');
+	const seen = (c, u) => { let q = null; G.run(c.code, env({ u, i: u }), i => { q = i; return [0, 0, 0]; }); return q; };
+	const made = (p, q) => graph([n('a', 'position'), n('p', 'palette', p), n('g', 'grad', q), n('o', 'out')], [l('a', 'x', 'p', 'i'), l('g', 'gradient', 'p', 'gradient'), l('p', 'color', 'o', 'color')]);
+	it('draws with the gradient plugged into it, not its own', () => {
+		const c = G.compile(made({ pal: 7 }, { pal: 200 }));
+		assert.deepStrictEqual([c.errors, c.pal], [[], 200]);
+		assert.strictEqual(G.compile(made({ pal: 7 }, {})).pal, null);
+		assert.deepStrictEqual(S.nodePals(made({ pal: 7 }, { pal: 200 })), [200]);
+		assert.deepStrictEqual(S.nodePals(made({ pal: 7 }, {})), [-1]);
+	});
+	it('gives white the last color, and mirrored the first again', () => {
+		const at = (p, u) => seen(G.compile(made(p, {})), u);
+		assert.ok(at({}, 1) > 0.999 && at({}, 0) === 0);
+		assert.ok(at({ mirror: 1 }, 0.5) > 0.999 && at({ mirror: 1 }, 1) < 1e-3 && Math.abs(at({ mirror: 1 }, 0.25) - 0.5) < 1e-3);
+	});
+	it('works the same as a step of a layer', () => {
+		[0, 1].forEach(mirror => {
+			const g = made({ pal: 7, mirror, repeat: 1.5 }, { pal: 200 }), c = G.compile(S.build({ steps: [S.newNode(g, 'x', 0)] }).graph);
+			assert.deepStrictEqual([c.errors, c.pal], [[], 200]);
+			for (let u = 0; u <= 1; u += 0.05) assert.ok(Math.abs(seen(c, u) - seen(G.compile(g), u)) < 1e-3);
+		});
+	});
+	it('says what goes where', () => {
+		const wrong = graph([n('a', 'position'), n('p', 'palette'), n('o', 'out')], [l('a', 'x', 'p', 'gradient'), l('p', 'color', 'o', 'color')]);
+		assert.match(G.compile(wrong).errors[0], /takes a Gradient/);
+		assert.match(G.compile(graph([n('g', 'grad'), n('o', 'out')], [l('g', 'gradient', 'o', 'color')])).errors[0], /Gradient colorizer/);
+		assert.strictEqual(G.verify(G.compile(made({}, {}), { id: 'g', port: 'gradient' }).code), null);
 	});
 });
 

@@ -28,6 +28,8 @@
 
 // paletteBlend: 0 - wrap when moving, 1 - always wrap, 2 - never wrap, 3 - none (same as FX.cpp)
 #define PALETTE_SOLID_WRAP (paletteBlend == 1 || paletteBlend == 3)
+// the same for a gradient that is not the segment's: does its last color run back into its first
+#define GRAD_BLEND (PALETTE_SOLID_WRAP ? LINEARBLEND : LINEARBLEND_NOWRAP)
 
 namespace {
 
@@ -267,7 +269,7 @@ CRGBPalette16 gradPal[MAX_GRADS];
 // color of gradient g (0 = the segment palette, else gradPal[g - 1]) at i, 0..1 per channel
 void readGradient(int g, float i, float* rgb) {
   const uint8_t at = (uint8_t)(i * 255.0f);
-  const uint32_t c = g > 0 && g <= MAX_GRADS ? (uint32_t)CRGBW(ColorFromPalette(gradPal[g - 1], at, 255, LINEARBLEND))
+  const uint32_t c = g > 0 && g <= MAX_GRADS ? (uint32_t)CRGBW(ColorFromPalette(gradPal[g - 1], at, 255, GRAD_BLEND))
                                              : SEGMENT.color_from_palette(at, false, PALETTE_SOLID_WRAP, 0, 255);
   const int w = W(c);
   rgb[0] = min(R(c) + w, 255) / 255.0f;
@@ -307,7 +309,7 @@ uint32_t toColor(const lsvm::Result &r, float i) {
     case lsvm::R_HSV: lsvm::hsv2rgb(r.a, r.b, r.c, cr, cg, cb); return RGBW32(cr, cg, cb, 0);
     case lsvm::R_RGB: return RGBW32((uint8_t)(r.a * 255.0f + 0.5f), (uint8_t)(r.b * 255.0f + 0.5f), (uint8_t)(r.c * 255.0f + 0.5f), 0);
     case lsvm::R_PAL:
-      if (usePal) return ColorFromPalette(fixedPal, (uint8_t)(r.a * 255.0f), (uint8_t)(r.b * 255.0f), LINEARBLEND);
+      if (usePal) return ColorFromPalette(fixedPal, (uint8_t)(r.a * 255.0f), (uint8_t)(r.b * 255.0f), GRAD_BLEND);
       return SEGMENT.color_from_palette((uint16_t)(r.a * 255.0f), false, PALETTE_SOLID_WRAP, 0, (uint8_t)(r.b * 255.0f));
     case lsvm::R_SRC: {
       const int m = max(R(srcColor), max(G(srcColor), B(srcColor)));

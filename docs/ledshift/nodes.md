@@ -26,8 +26,16 @@ graph keeps running with the phone or laptop off.
   aligned between controllers, so the same graph looks continuous across them.
 - **Audio** reads the audio-reactive usermod (16 GEQ bands summed into bass 0–3, mid 4–9,
   high 10–15) and is 0 when no microphone is configured.
-- **Palette** colors come from the segment's palette on the controller; the editor preview
-  uses a rainbow stand-in.
+- **Layer's gradient** in a Gradient or Gradient colorizer is the segment's palette on the
+  controller; the editor preview uses a rainbow stand-in.
+
+## The top bar
+
+The graph's name (tap to change it), a list of your graphs behind the arrow beside it, a menu (⋮) and
+**Run**. **+ New graph** in the list takes a free slot and leaves the open graph alone. The programs of
+layers made of steps also use slots; the list leaves them out, they are changed in Layers. The menu has
+**Save to controllers**, **Tidy up**, **Direction**, export, import and **Start over**, which replaces
+the open graph.
 
 ## Adding and connecting nodes
 
@@ -48,39 +56,49 @@ Below 700 px wide the canvas takes the whole screen: **+ Node** opens the add me
 Drag a node by its title or body to move it (the drawer stays shut), drag empty canvas to pan,
 pinch to zoom. A side of a node without ports has no port strip, so nodes stay short.
 
-**Flow** switches between top to bottom (inputs on a node's top edge, outputs on its bottom
+**Direction** (in ⋮) switches between top to bottom (inputs on a node's top edge, outputs on its bottom
 edge; the default on phones) and left to right. Each node keeps a position for each direction,
 so switching back keeps your arrangement; a graph with no positions for a direction yet is
-laid out in order. **Tidy** lays the graph out again: every node one step after the deepest
+laid out in order. **Tidy up the nodes** lays the graph out again: every node one step after the deepest
 node feeding it.
 
-## Palette gradients
+## Coloring with a gradient
 
-The **Palette** node's **gradient** setting lists the first controller's gradients (custom ones
-first, with their color bars). **Segment palette**, the default, uses whatever palette the
+**Gradient colorizer** (the Palette node of earlier versions, type `palette` in saved graphs) looks a
+number up in a gradient: 0 becomes the first color, 1 the last. Connect a Noise generator, a Ramp or any
+other number to **in** (port `i`), and a **Gradient** node to **gradient**. One Gradient can feed several
+colorizers. With nothing plugged in, the colorizer uses the gradient picked in its own settings.
+**mirror** runs the gradient there and back. **bright** (port `v`) dims the result. The gradient input
+takes a Gradient node only, not a color or a number.
+
+The **gradient** setting lists the first controller's gradients (custom ones
+first, with their color bars). **Layer's gradient**, the default, uses whatever palette the
 segment plays, so the gradient list and presets change it. A chosen gradient is fixed: it travels
 with the program as `"pal"` (the WLED palette id) and the controller loads that palette for the
 graph. Custom gradients are numbered per controller (200, 199, ...), so a fixed custom gradient
 shows the same colors on every controller only when they hold the same gradients in the same order.
-Palettes 1-5 are made from the segment's colors and are reached through Segment palette.
+Palettes 1-5 are made from the segment's colors and are reached through Layer's gradient.
 
-Where on the gradient each LED sits is `i * repeat + offset + time * speed`, wrapped to 0..1. With
-`i` unconnected it is the LED's position across (x), so the whole gradient spans the canvas once.
+Where on the gradient each LED sits is `in * repeat + offset + time * speed`, wrapped to 0..1. With
+`in` unconnected it is the LED's position across (x), so the whole gradient spans the canvas once.
 **repeat** (Auragen's name) fits it that many times across, and values below 1 stretch it so only
-part shows. **offset** shifts it, and **speed** scrolls it in cycles per second. Connect a Ramp to `i`
+part shows. **offset** shifts it, and **speed** scrolls it in cycles per second. Connect a Ramp to `in`
 for vertical, diagonal, radial or angular gradients. Steps left at their defaults add no work on the
 controller.
 
 **Gradient channels** gives a gradient's red, green and blue as numbers, so two gradients can be mixed
 or blended channel by channel (Mix, Multiply, **Overlay**, ...) and put together again with RGB. A graph
-can use four fixed gradients this way, besides the segment palette.
+can use four fixed gradients this way, besides the layer's.
+
+The last color does not run back into the first where a gradient starts over, unless WLED's **Palette wrapping**
+(LED settings) is set to always wrap.
 
 ## Dimming a color
 
-Wires carry numbers. A number into Pixel out shows as gray (0 black, 1 white). HSV, RGB, Palette and Feedback make a color, and that color can go to
+Wires carry numbers. A number into Pixel out shows as gray (0 black, 1 white). HSV, RGB, Gradient colorizer and Feedback make a color, and that color can go to
 Pixel out, to Feedback, or into a **Multiply** with a number on its other input. That Multiply
 dims the color like a mask: 0 is black and 1 leaves it unchanged. On the controller the number
-joins the color node's brightness (v for HSV and Palette, each channel for RGB). A Multiply can
+joins the color node's brightness (v for HSV and Gradient colorizer, each channel for RGB). A Multiply can
 dim a color that is already dimmed, but cannot multiply two colors. A color cannot feed a
 number input such as HSV's h. Dim a color before it reaches Feedback, not after.
 
