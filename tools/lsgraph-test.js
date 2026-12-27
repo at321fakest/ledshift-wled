@@ -595,6 +595,21 @@ describe('Sequence', () => {
 		assert.ok(Math.abs(at({}, 0.625) - 0.5) < 1e-9 && at({}, 0.8) === 0);
 		assert.ok(Math.abs(at({}, 0.25 + 0.125, 120) - 0.5) < 1e-9);
 	});
+	it('variance gives every LED its own decay, dealt anew for each hit and steady while it lasts', () => {
+		const b = [{ s: 0, len: 16, k: 0, c: 0xFFFFFF }], v = (va, pos, loop, o) => { const s = seq(Object.assign({ n: 4, de: 1, va }, o), []), st = Q.stages(s, b, pos, null, loop); return Array.from({ length: 64 }, (_, i) => Q.led(s, st, i, 64).b[0]); };
+		const kinds = l => new Set(l.map(Math.round)).size;
+		assert.strictEqual(kinds(v(0, 1)), 1);
+		assert.strictEqual(kinds(v(1, 0.4)), 1, 'all full while it holds');
+		const a = v(1, 1), later = v(1, 1.2), next = v(1, 5, 1), wrapped = v(1, 1, 0);
+		assert.ok(kinds(a) > 5 && Math.min(...a) === 0 && Math.max(...a) > 200);
+		a.forEach((x, i) => assert.ok(later[i] <= x));
+		assert.deepStrictEqual(a, wrapped);
+		assert.notDeepStrictEqual(a, next);
+		assert.ok(v(1, 3).some(x => x > 0) && v(0, 3).every(x => x === 0), 'the slowest outlast the normal decay');
+		assert.deepStrictEqual(v(1, 1, 0, { de: 0 }), v(0, 1, 0, { de: 0 }));
+		const long = [{ s: 48, len: 16, k: 0, c: 0xFFFFFF }], s = seq({ n: 4, de: 1, va: 1 }, []), at = (pos, loop) => Q.stages(s, long, pos, null, loop)[0].hit;
+		assert.strictEqual(at(3.9, 0), at(4.1, 1), 'the same LEDs stay slow when the loop starts again');
+	});
 	it('keeps layers under it at the level between beats, and Own effect brings them up', () => {
 		const s = seq({ am: 0.2, de: 0 }, []);
 		assert.deepStrictEqual([Q.gain(s, [{ s: 0, len: 16, k: 2, c: 0 }], 0.1).a, Q.gain(s, [{ s: 0, len: 16, k: 2, c: 0 }], 1.1).a, Q.gain(s, [{ s: 0, len: 16, k: 3, c: 0 }], 0.1).a, Q.gain(s, [], 0.1).a], [1, 0.2, 0, 1]);

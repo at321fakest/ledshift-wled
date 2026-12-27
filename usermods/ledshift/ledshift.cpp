@@ -624,6 +624,9 @@ class LEDshiftUsermod : public Usermod {
       part(F("at"), seq.attack, 0, 3);
       part(F("ho"), seq.hold, 0.05f, 1);
       part(F("de"), seq.decay, 0, 3);
+      part(F("va"), seq.variance, 0, 1);
+      if (!q["r"].isNull() && !q[F("bpm")].isNull() && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
+      seq.setRates();
       part(F("am"), seq.ambient, 0, 1);
       part(F("tl"), seq.tail, 0.05f, 1);
       seq.flashes = flashes;
@@ -1027,6 +1030,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("at")] = seq.attack;
       q[F("ho")] = seq.hold;
       q[F("de")] = seq.decay;
+      q[F("va")] = seq.variance;
       q[F("am")] = seq.ambient;
       q[F("sr")] = seq.flashes;
       q[F("tl")] = seq.tail;

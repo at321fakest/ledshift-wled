@@ -16,6 +16,7 @@ constexpr float MIN_HOLD = 0.025f; // a flash lasts at least one frame
 constexpr int NAME_LEN = 33;       // a segment name (WLED_MAX_SEGNAME_LEN) and its end
 constexpr float MAX_HZ = 15.0f;    // fastest strobe the frame rate shows cleanly
 constexpr float EMBER_HZ = 25.0f, SPARK_HZ = 6.0f, SPARK_PART = 0.25f; // see lsseq.js
+constexpr int RATES = 16;          // different rates of decay, see lsseq.js
 constexpr uint32_t LAYER = 0x1000000; // color of a block that shows the layer's own effect
 constexpr uint32_t GRAD = 0x2000000;  // + a WLED palette id: a gradient
 enum Kind : uint8_t { Solid, Strobe, Own, Dark, Wipe, Comet, Fireball, Sparkle }; // from Wipe on they move
@@ -27,7 +28,8 @@ struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blo
 struct Seq {
   bool on = false, random = false, noRepeat = true;
   uint8_t beats = 3, flashes = 4;
-  float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f;
+  float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
+  float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
   uint8_t rows = 0;
   Row row[MAX_ROWS];
   Block blocks[MAX_BLOCKS];
@@ -40,6 +42,10 @@ struct Seq {
     if (pos >= 2.0f * beats) { const int k = (int)(pos / beats) - 1; loops += k; pos -= k * beats; }
   }
   uint32_t loop() const { return loops + (pos >= beats ? 1 : 0); }
+
+  void setRates() { // after variance changed
+    for (int r = 0; r < RATES; r++) rate[r] = powf(2.0f, variance * (4.0f * (r + 0.5f) / RATES - 2.0f));
+  }
 
   void sortHits() { // after the blocks changed
     for (int i = 0; i < hits; i++) {
@@ -56,8 +62,9 @@ struct Seq {
 };
 
 // a block at work: how strong, how far across (0..1), its age in seconds
-struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t; }; // pal: palette id or -1
-struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing moves and no gradient, every LED gets the same
+// pal: palette id or -1; fade > 0: how far its decay is at the normal rate, every LED has its own; hit: the number for that
+struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; };
+struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing moves, no gradient and no fade of its own, every LED gets the same
 
 inline float hash(uint32_t i, uint32_t j) {
   uint32_t h = i * 374761393u + j * 668265263u;
@@ -65,8 +72,8 @@ inline float hash(uint32_t i, uint32_t j) {
   return (h ^ (h >> 16)) / 4294967296.0f;
 }
 
-// adds what block q does age beats after its start; the oldest goes when there are too many
-inline void addStage(const Seq &s, const Block &q, float age, Stages &out) {
+// adds what block q does age beats after its start; the oldest goes when there are too many. loop: loops played before that start
+inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Stages &out) {
   const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
   const bool flies = q.kind == Comet || q.kind == Fireball;
   if (flies && age >= len) return; // out at the far end, tail and all
@@ -74,7 +81,7 @@ inline void addStage(const Seq &s, const Block &q, float age, Stages &out) {
   float e;
   if (flies)         e = 1.0f;
   else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
-  else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay) : 0.0f;
+  else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay * (s.variance > 0.0f ? s.rate[0] : 1.0f)) : 0.0f; // of the slowest LED
   if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
   if (e <= 0.0f) return;
   if (out.n == MAX_STAGES) { for (int k = 1; k < MAX_STAGES; k++) out.s[k - 1] = out.s[k]; out.n--; }
@@ -84,7 +91,9 @@ inline void addStage(const Seq &s, const Block &q, float age, Stages &out) {
   const uint32_t c = q.kind == Dark || q.color >= LAYER ? 0 : q.color;
   for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
   g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
-  if (q.kind >= Wipe || g.pal >= 0) out.still = false;
+  g.fade = !flies && s.variance > 0.0f && s.decay > 0.0f && t > hold ? (t - hold) / s.decay : 0.0f;
+  g.hit = loop * 256u + q.start;
+  if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f) out.still = false;
 }
 
 // the blocks of a row that do something now, older ones first: a new one covers the tail of the last
@@ -99,7 +108,7 @@ inline void stages(const Seq &s, const Row &r, Stages &out) {
   for (int j = r.count > MAX_STAGES ? r.count - MAX_STAGES + 1 : 1; j <= r.count; j++) {
     const Block &q = b[(cur + j) % r.count];
     const float age = (at >= q.start ? at - q.start : at - q.start + s.beats * TICKS) / TICKS;
-    if (age <= s.pos) addStage(s, q, age, out); // else it has not played yet
+    if (age <= s.pos) addStage(s, q, age, s.loop() - (at >= q.start ? 0 : 1), out); // else it has not played yet
   }
 }
 
@@ -151,7 +160,7 @@ inline void randomStages(const Seq &s, const Picks &picks, int row, Stages &out)
     if (picks.row[j] != row) continue;
     const int i = picks.cur - j;
     const Block &q = s.blocks[s.order[i < 0 ? i + s.hits : i]];
-    addStage(s, q, (at - q.start) / TICKS + (i < 0 ? s.beats : 0), out);
+    addStage(s, q, (at - q.start) / TICKS + (i < 0 ? s.beats : 0), s.loop() - (i < 0 ? 1 : 0), out);
   }
 }
 
@@ -165,7 +174,7 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
   for (int j = 0; j < st.n; j++) {
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
-    float m = q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
+    float m = q.fade > 0.0f ? fmaxf(0.0f, 1.0f - q.fade * s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)]) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
     if (q.kind >= Wipe) {
       const float mid = fabsf(2.0f * u - 1.0f), edge = (q.way >= FromMiddle ? 3.0f : 1.5f) / n;
       const float v = q.way == Backward ? 1.0f - u : q.way == FromMiddle ? mid : q.way == ToMiddle ? 1.0f - mid : u;

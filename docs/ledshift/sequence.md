@@ -20,7 +20,8 @@ over all layers of one controller, on top of whatever they play.
   each time around. All layers take part, also those with an empty row. Steps at the same moment get
   different layers. With **No repeats** every layer has a turn before one comes again.
 - **Beats in the loop**: 1 to 16.
-- Kinds: **Solid**, **Strobe**, **Own effect** (the layer at full brightness) and **Dark**.
+- Kinds: **Solid**, **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
+  it is dark. Kind 3, Dark, is no longer offered; sequences saved with it still play.
 - Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail; with **Fire**, kind 6, a
   white-hot head, flickering tail and embers) and **Sparkle**. They take their whole block, so a longer block is
   slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
@@ -38,7 +39,7 @@ over all layers of one controller, on top of whatever they play.
   the action **Tap sequence tempo** for a button. The sum is `tapper()` in `lsseq.js`, also used for Strobes and drivers.
 - The row under the title names the sequence: **Save** keeps it under a name, the list plays or deletes saved
   ones. A Play button or a schedule can start them. Each is a preset, `{"lsp": ["seq"], "ls": {"sq": {...}}}`.
-- **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**,
+- **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**, **Variance** (every LED decays at its own rate, up to about 4 times faster or slower, new for each hit; comets have no decay, so it does nothing there),
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).
 

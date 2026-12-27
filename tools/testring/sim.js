@@ -231,7 +231,7 @@
 			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, rnd = q.rn && self.LSSeq.randomStages(q, seqPos, seqLoops + (seqPos >= q.n ? 1 : 0), seqSeed, grad);
 			q.rows.forEach((r, k) => {
 				if (!r.b.length && !rnd) return;
-				const st = rnd ? rnd[k] : self.LSSeq.stages(q, r.b, seqPos, grad), done = {};
+				const st = rnd ? rnd[k] : self.LSSeq.stages(q, r.b, seqPos, grad, seqLoops + (seqPos >= q.n ? 1 : 0)), done = {};
 				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
 					if (done[g.start + '-' + g.stop]) return;
 					done[g.start + '-' + g.stop] = 1;
@@ -359,6 +359,7 @@
 				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
 				delete q.p;
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
+				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
 				if (q.on && !was.on) { seqPos = seqLoops = 0; seqSeed = Math.floor(Math.random() * 1e9); }
 				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
