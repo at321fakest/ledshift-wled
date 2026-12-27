@@ -312,3 +312,20 @@ previz has the same strength all over. Its Strength setting of 100% is an opacit
 and Play, at a Strength of choice (`bg` in the look settings, `LSLive.background()`). With a map the
 fixtures sit where the map puts them. Without one the pieces of the strip become rings, one inside
 the other; with exactly three pieces the views of the ring lamp can be chosen (`bgView`).
+
+## Several controllers
+
+**Controllers** (tap the name under the title) links others to play together with this one: the ones the
+app found, or an address. Every linked controller holds the same list as `/lshosts.json`
+`{at, hosts}` (`LSUI.loadHosts`, `saveHosts`), and so does the browser; the newest wins, so it does not
+matter which of them the pages are opened from. **Unlink** takes one out.
+
+- **Layers** lists the layers of all of them under their controller's name. Looks, the sequence and the
+  preview at the top belong to the current controller; the layers of the others are folded, and a tap on
+  one makes its controller the current one and unfolds it.
+- **Copy to…** also copies to layers on other controllers. Effects and gradients go by name, and a
+  gradient of your own that is missing there is added.
+- **Play** has one board for all of them, kept on the first controller of the list. A control can move
+  parameters on several controllers at once.
+
+Each controller runs its own clock. Clock sync is in Play, ⋯.

@@ -137,7 +137,7 @@ still shows). The look underneath keeps running and is unchanged afterwards. The
 `"tt":0`, so it cuts in and out without a transition. The app leaves `ls-hold` segments out of its
 lists, and the deleted segment's slot is reused by the next hold.
 
-The controls are saved as `/lsboard.json` on the controller serving the page 4 seconds after a change and when editing ends,
+The controls are saved as `/lsboard.json` on the first linked controller 4 seconds after a change and when editing ends,
 so every phone sees the same board; it is also kept in the browser, which is the only copy
 when the page is not served by a controller or the upload is refused (settings PIN).
 

@@ -1,7 +1,8 @@
-# Test Ring
+# Test Ring and Test Wall
 
-A LEDshift controller that exists only in the app, to try things without lights around: 230 LEDs in
-three pieces like the Ring. The app serves the same pages a controller does from its own files, and
+Two LEDshift controllers that exist only in the app, to try things without lights around: the ring has
+230 LEDs in three pieces like the Ring, the wall 300 in two halves. The page of one also plays the
+other, so they can be linked and played together. The app serves the same pages a controller does from its own files, and
 `tools/testring/sim.js` answers their requests and draws the LEDs.
 
 Exact: everything LEDshift makes (steps, drivers, node graphs, looks, blends, opacity), as it runs the
@@ -16,5 +17,6 @@ node tools/testring/make.js ../ledshift-android/app/src/main/assets/ring   # bef
 node tools/testring/serve.js <folder> 8790                                 # http://testring.localhost:8790/ls
 ```
 
-`ring.json` holds the names and gradients read from the real Ring. Raise `v` in make.js when a change
+The wall is at `http://testwall.localhost:8790/ls`. On a computer each address remembers its own copy
+of both; in the app they are shared. `ring.json` holds the names and gradients read from the real Ring. Raise `v` in make.js when a change
 should make existing Test Rings start over.

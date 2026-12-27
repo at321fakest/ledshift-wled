@@ -3,6 +3,7 @@
 /*
 	Serves a Test Ring folder (make.js) to a browser on this computer:
 	node tools/testring/serve.js <folder> [port], then open http://testring.localhost:<port>/ls
+	or http://testwall.localhost:<port>/ls
 */
 const http = require('http'), fs = require('fs'), path = require('path');
 const dir = path.resolve(process.argv[2] || '.'), port = +(process.argv[3] || 8790);
