@@ -123,6 +123,11 @@ Live previews (here and on the home screen) use WLED's live LED stream (`{"lv":t
 the WebSocket). A controller streams to one viewer at a time, so a preview open on two
 devices, or next to the map editor's Live view, takes the stream from the other.
 
+Every held segment has a name of its own (`ls-hold <phone> <visit>.<count>`). Segment numbers can change when
+others go away, so a release looks its segment up by name, and half a second later the page asks the controller
+whether it is gone and deletes what is left. Play and Layers also remove what an earlier visit from
+the same phone left behind; those of another phone go after a minute.
+
 ## Clock sync
 
 Graphs use WLED's effect clock, so controllers only line up if their clocks agree. WLED's
