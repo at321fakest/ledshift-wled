@@ -11,6 +11,14 @@ made from the layers of the controller: brightness and each layer's opacity on s
 off and the first looks on buttons, the first two sliders of the first layer on the pad. Empty
 controls say **Connect**: tap one to choose what it moves.
 
+A **+** stands on every free square and in a row under the last control. Tap one, also while playing, to
+choose a kind of control and what it moves. It gets the largest of its usual sizes that fits there
+(`room()` in `lsplay.js`); a pad or preview that does not fit goes to the first place with room. Leaving
+without choosing adds nothing. **Tap BPM** makes a button that sets a tempo from
+your taps (4 or more): that of the sequence and of every Strobe and driver now playing that is shown in BPM, and each tap
+starts their beat. **Knob set** makes a knob for every setting of a
+step, a layer, the sequence or the paint, or for those left ticked, in rows below the rest.
+
 **Edit** (top right) changes the board. Tap a control to select it; a panel at the bottom then has:
 
 - **Moves** (or **Does**, ↔ and ↕): what it is connected to. Tap it to pick something else; buttons can
