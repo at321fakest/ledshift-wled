@@ -72,6 +72,15 @@ a new one; it goes away again when it is left with nothing on it. While editing,
 page with the **Page** row of its panel. The
 pages are `more: [{n, widgets}]` in `/lsboard.json`, after the first one.
 
+### Snap to the beat
+
+**Snap** in the panel of a control (`q` in the file, in beats) makes it wait for a grid of 1/8 to 4 beats. A button
+blinks until its beat comes; a second tap before that takes a toggle or action back. A tap up to 80 ms late counts as
+on the beat. A key lasts as long as it was held, and when that is a square of the grid or more it ends on a line
+as well. Sliders, knobs and pads move at once on the screen, the lights follow on the lines. The beat is
+that of the running sequence. Without one the page counts it from the last tap on **Tap BPM**, at the tempo of the
+sequence, of a Strobe or driver in BPM, or the one tapped. With no tempo at all controls play at once.
+
 ### Saved sequences and effects on a button
 
 A button can play a saved sequence (**Sequences** in the picker) or put a saved effect or a node graph on one

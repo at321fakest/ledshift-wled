@@ -623,6 +623,12 @@ describe('Sequence', () => {
 		assert.ok(Math.abs(at({}, 0.625) - 0.5) < 1e-9 && at({}, 0.8) === 0);
 		assert.ok(Math.abs(at({}, 0.25 + 0.125, 120) - 0.5) < 1e-9);
 	});
+	it('snap waits for the next line of the grid, and forgives a finger that is just late', () => {
+		const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' not ' + b);
+		near(Q.snap(0.75, 1, 120), 125); near(Q.snap(5.5, 4, 60), 2500); near(Q.snap(2, 1, 60), 0); near(Q.snap(1.3, 0.25, 60), 200);
+		near(Q.snap(3.1, 1, 120, true), 0); near(Q.snap(3.1, 1, 120), 450);
+		near(Q.snap(3.04, 0.125, 120, true), 42.5); // late by more than a quarter of a small square
+	});
 	it('variance gives every LED its own decay, dealt anew for each hit and steady while it lasts', () => {
 		const b = [{ s: 0, len: 16, k: 0, c: 0xFFFFFF }], v = (va, pos, loop, o) => { const s = seq(Object.assign({ n: 4, de: 1, va }, o), []), st = Q.stages(s, b, pos, null, loop); return Array.from({ length: 64 }, (_, i) => Q.led(s, st, i, 64).b[0]); };
 		const kinds = l => new Set(l.map(Math.round)).size;
