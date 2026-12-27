@@ -26,7 +26,8 @@ over all layers of one controller, on top of whatever they play.
   slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
   paints with the layer's own effect, so a wipe can uncover it.
 - **Colors**: white, up to four colors of the gradient chosen next to them (`gradColors()`: its own stops, as different as
-  possible, none nearly black or white) and a box for any other. Blocks keep their color when the gradient changes.
+  possible, none nearly black or white) and a box for any other. The
+  slider under them goes through all of that gradient (drag, or tap a place). Blocks keep their color when the gradient changes.
 - **Gradients**: the swatch with ▾ picks one, for every kind with a color. Solid, Strobe and Wipe lay it
   along the layer, a Comet runs it from tail to head, a burning one by heat (its end is the hot head), and
   each LED of a Sparkle takes its own place in it. In the JSON it is 0x2000000 + the WLED palette id.
