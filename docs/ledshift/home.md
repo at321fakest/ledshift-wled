@@ -24,22 +24,32 @@ the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perf
 
 ### Painting
 
-The brush next to the pinned preview opens painting: the preview grows (two to four pieces without a
+A finger on the pinned preview or on a layer's strip turns the LEDs under it white (on a layer's strip
+a tap or a sideways stroke; up and down scrolls). The brush next to the pinned preview has the settings
+and makes it large: the preview grows (two to four pieces without a
 map are drawn as rings) and the LEDs under a finger turn white, on the preview and on the lights.
 **Erase** takes white away, **Clear all** removes all of it. On Play a finger on a Live preview paints
 at once; Erase and Clear show in its corner while there is paint that stays, and a preview about three rows or
 taller draws the pieces as rings.
 
-White lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
+A circle shows the brush under each finger (dashed when it erases): it paints the LEDs inside.
+**Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
+also on Play.
+
+Paint is white or a **Gradient**: fresh paint has its right end and runs to the left end while it fades
+(**Flip**: the other way round). Paint thinned by spreading counts as older, so the edges of a stroke are
+further along. With Fade 0 it keeps the first color.
+
+Paint lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
 erased; 10 at most). **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
 keeps its LEDs white. Fade and Spread can also be put on a Play control (Everything > Paint); the
-controller saves all three 3 seconds after the last change. The paint itself is held in memory only and is
+controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
-`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp` and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
 firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups
