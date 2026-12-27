@@ -16,6 +16,7 @@ Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 | Solid | value | Value | |
 | Strobe | value, the same for every LED | Frequency, Attack, Hold, Decay, Random, Noise, Lowest | |
 | Sound | value | Gain, Fall | Band |
+| Node | your own node graph: value or colors | its Control nodes | Map as: Line / Circle |
 | Level | changes the value | Contrast, Offset | Invert |
 | Color | value → color; a second one mixes in | Repeat, Offset, Speed, Scale (Noise), Amount (when it mixes) | Mode, Ends: Repeat / Mirror, Detail (Noise) |
 | Trail | previous frame, one per stack, last | Length, Drift | Blend |
@@ -71,6 +72,19 @@ the first step of the layer. Groups can hold groups (3 deep). "Save" keeps a cop
 in `/lsblocks.json` (`{blocks: [{n, step}]}`) on every controller that is online; layers get their
 own copy, so later changes to one do not reach the others.
 
+**Node**: a step made in the node editor (Add step, *Build with nodes*, or a copy of a node effect with
+*From a node effect*). `step.graph` holds its `{nodes, links}`, and `build()` copies them into the layer's
+graph (`embed` in `lsstack.js`), so the controller needs no newer firmware. It blends in like a Group.
+A number into Pixel out makes it a brightness that a Color step can color; a color makes it bring its
+own colors, as red, green and blue. **Map as** says where Position (and every x, y or i that reads the
+LED's position) is: *Line* is x along the layer with y 0; *Circle* puts the LEDs on a circle, LED 0 at the
+top, then clockwise, so a closed ring has no seam. Index still runs along the layer. A layer that the
+preview draws as a ring starts as a Circle. **Control** nodes are its sliders, with their name and ends;
+they can have drivers and be mapped in Play. **Layer below** is what the steps above made. Feedback and
+Color below do not work inside a step. *Edit nodes* opens it again (`ls-nodestep` in localStorage
+carries it there and back); *Save* keeps it with the saved groups. A fixed gradient is kept by palette
+id, so on another controller it is the gradient with the same id there.
+
 **Effect**: with other steps, the layer is two segments on the same LEDs. The lower one plays the
 effect with brightness 1. The upper one plays the graph and covers it; it is marked
 `LSUI.STEPS` (`bm` 0, `o3` true, `si` 3) and counts as part of the layer everywhere
@@ -123,8 +137,7 @@ Limits: 640 numbers of program, 32 controls and 16 frame values (Clocks, Sounds,
 
 ## Not built yet
 
-Movers (LFO, sound, trigger or pad on any slider), pinning sliders to Play, opening a layer in the
-node editor.
+Opening a whole layer in the node editor.
 
 ## Drivers: what moves a slider
 

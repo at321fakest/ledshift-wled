@@ -58,8 +58,9 @@ describe('compile', () => {
 		const r = G.compile(G.newGraph('x'));
 		assert.deepStrictEqual(r.errors, []);
 		assert.strictEqual(G.verify(r.code), null);
-		// hue = u + 0.2*t ; at u=0.25, t=0 -> hue 0.25
-		assert.deepStrictEqual(G.run(r.code, env({ u: 0.25 })), G.hsv(0.25, 1, 1));
+		// place on the gradient = u + 0.2*t
+		const at = (u, t) => G.run(r.code, env({ u, t }), (i, v) => [i * 100, v, 0])[0];
+		assert.ok(Math.abs(at(0.25, 0) - 25) < 1e-3 && Math.abs(at(0.25, 1) - 45) < 1e-3);
 	});
 
 	it('uses params for unconnected inputs', () => {
@@ -267,6 +268,16 @@ describe('color times number', () => {
 		const rgb = G.compile(graph([n('c', 'rgb'), n('k', 'value', { value: 0.5 }), n('m', 'mul'), n('o', 'out')],
 			[l('c', 'color', 'm', 'a'), l('k', 'out', 'm', 'b'), l('m', 'out', 'o', 'color')]));
 		assert.deepStrictEqual(G.run(rgb.code, env(0)), [128, 128, 128]);
+	});
+	it('shows a number as gray, in the program and in the previews', () => {
+		const g = graph([n('p', 'position'), n('m', 'mul', { b: 0.5 }), n('o', 'out')], [l('p', 'y', 'm', 'a'), l('m', 'out', 'o', 'color')]);
+		[G.compile(g), G.compile(g, { id: 'o', port: null })].forEach(c => {
+			assert.deepStrictEqual(c.errors, []);
+			assert.strictEqual(G.verify(c.code), null);
+			assert.deepStrictEqual(G.run(c.code, { u: 0.2, v: 1, t: 0, i: 0 }), [128, 128, 128]);
+		});
+		const loop = graph([n('o', 'out')], [l('o', 'color', 'o', 'color')]);
+		assert.ok(G.compile(loop).errors.length);
 	});
 	it('refuses two colors, and a color used as a number', () => {
 		const two = G.compile(graph([n('a', 'hsv'), n('b', 'rgb'), n('m', 'mul'), n('o', 'out')], [l('a', 'color', 'm', 'a'), l('b', 'color', 'm', 'b'), l('m', 'out', 'o', 'color')]));
@@ -883,6 +894,79 @@ describe('Play maps', () => {
 		assert.ok(Math.abs(b.widgets[0].maps[0].hi - 0.5) < 0.01);
 		assert.equal(b.widgets[1].action, 'flash');
 		assert.equal(P.upgrade(null), null);
+	});
+});
+
+describe('Node steps', () => {
+	const S = require('../wled00/data/lsmap/lsstack.js'), P = require('../wled00/data/lsmap/lsplay.js');
+	const pal = (i, v) => [i * 255 * v, (1 - i) * 255 * v, 77 * v].map(Math.round);
+	const near = (a, b, msg) => a.forEach((x, k) => assert.ok(Math.abs(x - b[k]) <= 1, msg + ': ' + a + ' / ' + b));
+	const comp = steps => { const c = G.compile(S.build({ steps }).graph); assert.deepStrictEqual(c.errors, []); assert.strictEqual(G.verify(c.code), null); return c; };
+	const run = (c, u, t = 0) => G.run(c.code, env({ u, i: u, t, par: c.params }), pal);
+	const full = () => S.newStep('solid'); // white: makes the step blend instead of being the only one
+	const graphs = {
+		palette: graph([n('r', 'ramp', { direction: 4, speed: 0.1 }), n('p', 'palette', { repeat: 2, offset: 0.1, speed: 0.3 }), n('o', 'out')], [l('r', 'out', 'p', 'i'), l('p', 'color', 'o', 'color')]),
+		plain: graph([n('p', 'palette'), n('o', 'out')], [l('p', 'color', 'o', 'color')]),
+		hsv: graph([n('q', 'position'), n('g', 'noisegen'), n('c', 'hsv', { s: 0.7 }), n('k', 'mul'), n('o', 'out')], [l('q', 'y', 'c', 'h'), l('c', 'color', 'k', 'b'), l('g', 'out', 'k', 'a'), l('k', 'out', 'o', 'color')]),
+		rgb: graph([n('q', 'position'), n('w', 'noisewarp'), n('c', 'rgb', { b: 0.4 }), n('o', 'out')], [l('q', 'x', 'w', 'x'), l('q', 'y', 'w', 'y'), l('w', 'x', 'c', 'r'), l('w', 'y', 'c', 'g'), l('c', 'color', 'o', 'color')]),
+		gray: graph([n('q', 'position'), n('d', 'dist'), n('o', 'out')], [l('q', 'x', 'd', 'x'), l('q', 'y', 'd', 'y'), l('d', 'out', 'o', 'color')])
+	};
+	it('draw what the node editor shows, alone or blended, on a line and on a circle', () => {
+		Object.keys(graphs).forEach(k => [0, 1].forEach(map => {
+			const own = G.compile(graphs[k]), step = S.newNode(graphs[k], k, map), alone = comp([step]), over = comp([full(), step]);
+			for (let i = 0; i < 24; i++) {
+				const u = i / 24, a = 2 * Math.PI * u, at = map ? { u: 0.5 + 0.5 * Math.sin(a), v: 0.5 - 0.5 * Math.cos(a) } : { u, v: 0 };
+				const want = G.run(own.code, env(Object.assign({ i: u, t: 1.7 }, at)), pal);
+				near(run(alone, u, 1.7), want, k + ' alone ' + map);
+				near(run(over, u, 1.7), want, k + ' blended ' + map);
+			}
+		}));
+	});
+	it('have no seam on a circle', () => { const c = comp([S.newNode(graphs.hsv, 'x', 1)]); near(run(c, 0), run(c, 1), 'ends'); });
+	it('leave the color to a Color step when they make a number', () => {
+		const g = S.newNode(graphs.gray, 'x', 0);
+		assert.ok(!S.coloured(g) && ['palette', 'plain', 'hsv', 'rgb'].every(k => S.coloured(S.newNode(graphs[k]))));
+		const c = comp([g, S.newStep('colour')]), v = run(comp([g]), 0.3)[0] / 255;
+		near(run(c, 0.3), pal(0.3 * 0.9999, v), 'color');
+	});
+	it('turn Control nodes into sliders that can be driven and mapped', () => {
+		const g = graph([n('k', 'param', { value: 4, lo: 1, hi: 20 }), n('z', 'param', { value: 0.5 }), n('v', 'remap', { inHi: 20 }), n('o', 'out')], [l('k', 'out', 'v', 'x'), l('v', 'out', 'o', 'color')]);
+		g.nodes[0].n = 'Size';
+		const step = S.newNode(g, 'Mine', 1);
+		assert.deepStrictEqual(S.ctls(step).map(q => q.slice(0, 5)), [['k', 'Size', 1, 20, 4], ['z', 'Control 2', 0, 1, 0.5]]);
+		near(run(comp([step]), 0), [51, 51, 51], 'default');
+		step.p.k = 10;
+		near(run(comp([step]), 0), [128, 128, 128], 'moved');
+		S.setDriver(step, 'k', S.newDriver('lfo', step, 'k'));
+		comp([step]);
+		const again = S.clean({ steps: [JSON.parse(JSON.stringify(step))] }).steps[0];
+		assert.deepStrictEqual(again, step);
+		S.setDriver(step, 'k', null);
+		const st = { steps: [step] }, list = P.params({ st, controls: S.build(st).controls });
+		assert.ok(list.some(p => p.n === 'Size' && p.g === 'Mine' && p.hi === 20));
+	});
+	it('read the steps above through Layer below', () => {
+		const g = graph([n('b', 'below'), n('s', 'sub', { a: 1 }), n('o', 'out')], [l('b', 'bright', 's', 'b'), l('s', 'out', 'o', 'color')]);
+		const c = comp([S.newStep('ramp'), S.newNode(g)]);
+		near(run(c, 0.25), [191, 191, 191], 'inverted');
+	});
+	it('can be combined with others', () => {
+		const steps = [S.newStep('noise'), S.newNode(graphs.hsv), S.newNode(graphs.gray, 'b', 1)];
+		assert.ok(S.combine(steps, steps.slice(), 'All'));
+		comp(steps);
+		assert.equal(S.clean({ steps: JSON.parse(JSON.stringify(steps)) }).steps[0].steps.length, 3);
+	});
+	it('are not offered twice what a layer has once, nor the layer itself', () => {
+		const st = { steps: [S.newStep('trail')] };
+		assert.deepStrictEqual(['out', 'trail', 'effect', 'ramp', 'node'].map(t => S.canAdd(st, t)), [false, false, true, true, true]);
+	});
+	it('drop what is not a graph', () => {
+		assert.equal(S.newNode({ nodes: [], links: [] }), null);
+		assert.equal(S.newNode(graph([n('o', 'out')], [])), null);
+		assert.deepStrictEqual(S.clean({ steps: [{ t: 'node' }, { t: 'node', graph: graph([n('"><b', 'value'), n('o', 'out')], [l('"><b', 'out', 'o', 'color')]) }] }).steps, []);
+		const round = graph([n('a', 'add'), n('b', 'add'), n('o', 'out')], [l('a', 'out', 'b', 'a'), l('b', 'out', 'a', 'a'), l('a', 'out', 'o', 'color')]);
+		S.build({ steps: [S.newNode(round)] }); // ends
+		assert.match(S.nodeTrouble(graph([n('f', 'feedback')], [])), /Trail/);
 	});
 });
 // AI: end

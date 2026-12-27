@@ -29,9 +29,21 @@ graph keeps running with the phone or laptop off.
 - **Palette** colors come from the segment's palette on the controller; the editor preview
   uses a rainbow stand-in.
 
+## Adding and connecting nodes
+
+- **Double tap** empty canvas, or **+ Node**, opens the add menu; the node goes where you tapped.
+- **Drag from a dot** and let go over nothing: the menu lists the nodes that fit, and the new one is
+  connected. This works from outputs and from inputs. Position brings y along with x.
+- Let go anywhere **on a node** to use the port that fits, or on a dot to choose it.
+- Dragging from a connected input moves that wire's end; a tap on the dot or the wire removes it.
+
+Thumbnails of nodes with x and y outputs show x on the left half and y on the right, in gray.
+
+**A step of a layer** can be a graph too: see Node in [stacks.md](stacks.md).
+
 ## On a phone
 
-Below 700 px wide the canvas takes the whole screen: **+ Node** opens the node library, the
+Below 700 px wide the canvas takes the whole screen: **+ Node** opens the add menu, the
 **Settings** drawer opens when a node is tapped, and the map preview floats in the corner.
 Drag a node by its title or body to move it (the drawer stays shut), drag empty canvas to pan,
 pinch to zoom. A side of a node without ports has no port strip, so nodes stay short.
@@ -65,7 +77,7 @@ can use four fixed gradients this way, besides the segment palette.
 
 ## Dimming a color
 
-Wires carry numbers. HSV, RGB, Palette and Feedback make a color, and that color can go to
+Wires carry numbers. A number into Pixel out shows as gray (0 black, 1 white). HSV, RGB, Palette and Feedback make a color, and that color can go to
 Pixel out, to Feedback, or into a **Multiply** with a number on its other input. That Multiply
 dims the color like a mask: 0 is black and 1 leaves it unchanged. On the controller the number
 joins the color node's brightness (v for HSV and Palette, each channel for RGB). A Multiply can
