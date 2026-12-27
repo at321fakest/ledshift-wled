@@ -21,12 +21,12 @@ over all layers of one controller, on top of whatever they play.
   different layers. With **No repeats** every layer has a turn before one comes again.
 - **Beats in the loop**: 1 to 16.
 - Kinds: **Solid**, **Strobe**, **Own effect** (the layer at full brightness) and **Dark**.
-- Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail), **Fireball** (white
-  hot head, flickering tail, embers) and **Sparkle**. They take their whole block, so a longer block is
+- Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail; with **Fire**, kind 6, a
+  white-hot head, flickering tail and embers) and **Sparkle**. They take their whole block, so a longer block is
   slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
   paints with the layer's own effect, so a wipe can uncover it.
 - **Gradients**: the swatch with ▾ picks one, for every kind with a color. Solid, Strobe and Wipe lay it
-  along the layer, a Comet runs it from tail to head, a Fireball by heat (its end is the hot head), and
+  along the layer, a Comet runs it from tail to head, a burning one by heat (its end is the hot head), and
   each LED of a Sparkle takes its own place in it. In the JSON it is 0x2000000 + the WLED palette id.
 - **Tap to the beat** at the top sets the BPM from your taps, from the fourth one on, and moves the loop so
   that a beat falls on them. Every tap counts (up to 32), so the tempo gets steadier the longer you tap. It
