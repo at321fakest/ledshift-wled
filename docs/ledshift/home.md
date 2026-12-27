@@ -27,15 +27,20 @@ the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perf
 The brush next to the pinned preview opens painting: the preview grows (two to four pieces without a
 map are drawn as rings) and the LEDs under a finger turn white, on the preview and on the lights.
 **Erase** takes white away, **Clear all** removes all of it. On Play a finger on a Live preview paints
-at once; Erase and Clear show in its corner while there is paint, and a preview about three rows or
+at once; Erase and Clear show in its corner while there is paint that stays, and a preview about three rows or
 taller draws the pieces as rings.
 
-White lies over the layers and the sequence. The controller holds it in memory only: it stays when
-painting is closed or a look plays, and goes with a restart. It is not part of a look.
+White lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
+erased; 10 at most). **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
+ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
+to its first. A finger held still
+keeps its LEDs white. Fade and Spread can also be put on a Play control (Everything > Paint); the
+controller saves all three 3 seconds after the last change. The paint itself is held in memory only and is
+not part of a look.
 
-`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...]}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` is how many are painted; `info.ls.pt` is 1 when the
-firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()` and `paintedLeds()` in `ledshift.cpp`.
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp` and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups
 

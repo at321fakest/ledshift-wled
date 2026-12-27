@@ -566,7 +566,17 @@ class LEDshiftUsermod : public Usermod {
     lsseq::Seq seq;
     CRGBPalette16 seqPal[lsseq::MAX_STAGES]; // the gradients of the stages of the row being drawn
     unsigned long seqMs = 0;   // when the sequence was last moved on
-    uint8_t* paint = nullptr;  // LEDs painted white by hand, a bit each; made when the first is painted
+    static constexpr uint16_t PAINT_FULL = 65535;
+    static constexpr float PAINT_FADE_MAX = 10.0f;   // seconds
+    static constexpr float PAINT_SPREAD_MAX = 60.0f; // LEDs² per second at full spread
+    static constexpr float PAINT_DECAY = 3.0f;       // how sharply the fade starts
+    uint16_t* paint = nullptr; // how white each LED is painted by hand; made when the first is painted
+    unsigned paintSize = 0, paintCount = 0; // its LEDs, and how many had paint in the last frame
+    volatile bool paintLit = false; // there may be paint
+    float paintFade = 2.0f, paintSpread = 0.3f;
+    bool paintLoop = false;       // the layers are closed rings
+    unsigned long paintSetMs = 0; // when these changed; they are saved once they rest
+    bool paintSave = false;
     bool seqPending = true;    // read /lsseq.json once the strip runs
     bool groupsPending = true; // apply /lsgroups.json once the strip runs
     bool phoneAudio = true;    // listen for the app's sound levels
@@ -649,41 +659,109 @@ class LEDshiftUsermod : public Usermod {
       stateChanged = true; // tell the other pages
     }
 
-    // {"clr":1,"on":[first LED, count, ...],"off":[...]}: LEDs painted white, or no longer. They are
-    // numbered as in the live stream (before the ledmap) and stay until erased or a restart.
+    // {"clr":1,"on":[first LED, count, ...],"off":[...],"fa":2,"sp":0.3,"lp":1}: LEDs painted white, or
+    // no longer, numbered as in the live stream (before the ledmap); fa, sp and lp see movePaint().
     void setPaint(JsonObject p) {
-      constexpr size_t BYTES = (MAX_LEDS + 7) / 8;
-      if (paint && (p[F("clr")] | 0)) memset(paint, 0, BYTES);
-      const auto runs = [this](JsonArray r, bool on) {
-        if (r.isNull() || (!paint && !on)) return;
-        if (!paint) paint = static_cast<uint8_t*>(d_calloc(BYTES, 1));
-        if (!paint) { errorFlag = ERR_LOW_MEM; return; }
-        const int total = min((int)strip.getLengthTotal(), (int)MAX_LEDS);
+      const auto part = [&p, this](const __FlashStringHelper* key, float &v, float hi) {
+        const float x = p[key] | v;
+        if (!std::isfinite(x) || constrain(x, 0.0f, hi) == v) return;
+        v = constrain(x, 0.0f, hi);
+        paintSetMs = millis();
+        paintSave = true;
+      };
+      part(F("fa"), paintFade, PAINT_FADE_MAX);
+      part(F("sp"), paintSpread, 1.0f);
+      const bool loop = (p[F("lp")] | (paintLoop ? 1 : 0)) != 0;
+      if (loop != paintLoop) { paintLoop = loop; paintSetMs = millis(); paintSave = true; }
+      if (paint && (p[F("clr")] | 0)) memset(paint, 0, paintSize * sizeof(uint16_t));
+      const auto runs = [this](JsonArray r, uint16_t level) {
+        if (r.isNull() || (!paint && !level)) return;
+        const unsigned total = strip.getLengthTotal();
+        if (total > paintSize && level) { // the first paint, or the strip has grown
+          uint16_t* wider = static_cast<uint16_t*>(d_calloc(total, sizeof(uint16_t)));
+          if (!wider) { errorFlag = ERR_LOW_MEM; return; }
+          strip.suspend();
+          strip.waitForIt(); // the frame being drawn reads the old one
+          if (paint) memcpy(wider, paint, paintSize * sizeof(uint16_t));
+          d_free(paint);
+          paint = wider; paintSize = total;
+          strip.resume();
+        }
+        const int size = min(total, paintSize);
         for (size_t j = 0; j + 1 < r.size(); j += 2) {
           const int first = r[j] | -1, count = r[j + 1] | 0;
-          if (first < 0 || first >= total || count <= 0) continue;
-          const int end = first + min(count, total - first);
-          for (int i = first; i < end; i++) {
-            if (on) paint[i >> 3] |= 1U << (i & 7); else paint[i >> 3] &= ~(1U << (i & 7));
-          }
+          if (first < 0 || first >= size || count <= 0) continue;
+          std::fill_n(paint + first, min(count, size - first), level);
         }
+        if (level) paintLit = true;
       };
-      runs(p[F("off")], false);
-      runs(p["on"], true);
+      runs(p[F("off")], 0);
+      runs(p["on"], PAINT_FULL);
     }
 
-    // how many LEDs are painted; with draw it also makes them white in the finished frame
-    unsigned paintedLeds(bool draw) const {
-      if (!paint) return 0;
-      const unsigned total = min((unsigned)strip.getLengthTotal(), (unsigned)MAX_LEDS);
-      unsigned n = 0;
-      for (unsigned i = 0; i < total; i++) {
-        if (!paint[i >> 3]) { i |= 7; continue; } // none of these eight
-        if (!(paint[i >> 3] & (1U << (i & 7)))) continue;
-        n++;
-        if (draw) strip.setPixelColor(i, RGBW32(255, 255, 255, 0));
+    /*
+      Paint fades to nothing in paintFade seconds (0: it stays) and meanwhile spreads to its neighbors
+      like smoke: diffusion along the wiring, in passes small enough to stay stable. Paint does not
+      cross the ends of a layer, so it cannot run from one ring into the next; with paintLoop it goes on
+      at the layer's other end.
+    */
+    void movePaint(float dt, unsigned size) {
+      if (paintFade <= 0.0f) return;
+      const float amount = paintSpread * paintSpread * PAINT_SPREAD_MAX * dt;
+      const int passes = min((int)ceilf(amount * 4.0f), 8);
+      const int k = passes ? min(amount / passes, 0.25f) * 4096.0f : 0;
+      if (k > 0) {
+        uint16_t edges[2 * WS2812FX::getMaxSegments() + 2];
+        unsigned n = 0;
+        edges[n++] = 0;
+        if (!strip.isMatrix) for (unsigned i = 0; i < strip.getSegmentsNum() && n + 2 < sizeof(edges) / sizeof(edges[0]); i++) {
+          const Segment &s = strip.getSegment(i);
+          if (!s.isActive()) continue;
+          edges[n++] = min((unsigned)s.start, size);
+          edges[n++] = min((unsigned)s.stop, size);
+        }
+        edges[n++] = size;
+        std::sort(edges, edges + n);
+        const auto spread = [this, k](unsigned from, unsigned to) {
+          const bool loop = paintLoop && !strip.isMatrix;
+          const int first = paint[from];
+          int left = loop ? paint[to - 1] : first;
+          for (unsigned i = from; i < to; i++) {
+            const int here = paint[i], right = i + 1 < to ? paint[i + 1] : loop ? first : here;
+            paint[i] = here + (left + right - 2 * here) * k / 4096;
+            left = here;
+          }
+        };
+        for (int pass = 0; pass < passes; pass++) {
+          if (strip.isMatrix) for (unsigned at = 0; at < size; at += Segment::maxWidth) spread(at, min(at + Segment::maxWidth, size)); // along the rows
+          else for (unsigned j = 1; j < n; j++) if (edges[j] > edges[j - 1]) spread(edges[j - 1], edges[j]);
+        }
       }
-      return n;
+      // mostly in proportion, so paint thinned by spreading lingers; the small constant part makes full paint end at paintFade
+      const float part = min(dt / paintFade, 1.0f);
+      const uint32_t keep = expf(-PAINT_DECAY * part) * 65536.0f;
+      const uint32_t less = 1 + PAINT_FULL * part * PAINT_DECAY / (expf(PAINT_DECAY) - 1.0f);
+      for (unsigned i = 0; i < size; i++) {
+        const uint32_t level = (paint[i] * keep) >> 16;
+        paint[i] = level > less ? level - less : 0;
+      }
+    }
+
+    // the paint over the finished frame
+    void drawPaint(float dt) {
+      if (!paintLit) return;
+      paintLit = false; // a stroke arriving meanwhile sets it again
+      const unsigned size = min((unsigned)strip.getLengthTotal(), paintSize);
+      unsigned n = 0;
+      movePaint(dt, size);
+      for (unsigned i = 0; i < size; i++) {
+        if (!paint[i]) continue;
+        n++;
+        const uint8_t level = paint[i] >> 8;
+        strip.setPixelColor(i, level == 255 ? RGBW32(255, 255, 255, 0) : color_blend(strip.getPixelColor(i), RGBW32(255, 255, 255, 0), level));
+      }
+      paintCount = n;
+      if (n) paintLit = true;
     }
 
     void loadSequence() {
@@ -791,7 +869,7 @@ class LEDshiftUsermod : public Usermod {
       seqMs = now;
       drawSequence(dt);
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
-      paintedLeds(true); // over everything else
+      drawPaint(dt); // over everything else
     }
 
     // the sequence over the finished picture: every segment with the name of a row, masks included
@@ -836,10 +914,12 @@ class LEDshiftUsermod : public Usermod {
     }
 
     void addToJsonState(JsonObject& root) override {
-      const unsigned painted = paintedLeds(false);
-      if (!seq.rows && !painted) return;
       JsonObject ls = root.createNestedObject(F("ls"));
-      if (painted) ls[F("pt")] = painted;
+      JsonObject pt = ls.createNestedObject(F("pt"));
+      pt["n"] = paintCount;
+      pt[F("fa")] = paintFade;
+      pt[F("sp")] = paintSpread;
+      pt[F("lp")] = paintLoop ? 1 : 0;
       if (!seq.rows) return;
       JsonObject q = ls.createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
@@ -869,6 +949,7 @@ class LEDshiftUsermod : public Usermod {
 
     void loop() override {
       if (seqPending && !strip.isUpdating()) loadSequence();
+      if (paintSave && millis() - paintSetMs > 3000) { paintSave = false; configNeedsWrite = true; }
       if (phoneUdpOn) readPhoneAudio();
       if (mc.on) {
         const unsigned long now = millis();
@@ -906,6 +987,9 @@ class LEDshiftUsermod : public Usermod {
       top[F("clockLeader")] = clockLeader;
       top[F("beatSec")] = beatSec;
       top[F("phoneAudio")] = phoneAudio;
+      top[F("paintFade")] = paintFade;
+      top[F("paintSpread")] = paintSpread;
+      top[F("paintLoop")] = paintLoop;
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -916,6 +1000,11 @@ class LEDshiftUsermod : public Usermod {
       if (beatSec < BEAT_MIN_SEC) beatSec = BEAT_MIN_SEC;
       const bool wasPhone = phoneAudio;
       configComplete &= getJsonValue(top[F("phoneAudio")], phoneAudio, true);
+      configComplete &= getJsonValue(top[F("paintFade")], paintFade, 2.0f);
+      configComplete &= getJsonValue(top[F("paintSpread")], paintSpread, 0.3f);
+      configComplete &= getJsonValue(top[F("paintLoop")], paintLoop, false);
+      paintFade = constrain(paintFade, 0.0f, PAINT_FADE_MAX);
+      paintSpread = constrain(paintSpread, 0.0f, 1.0f);
       if (phoneAudio != wasPhone && WLED_CONNECTED) connected(); // start or stop listening now
       return configComplete;
     }
