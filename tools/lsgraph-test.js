@@ -975,12 +975,14 @@ describe('Blend of a sequence with the layers', () => {
 	const at = (bl, c, o, pos = 0.1) => { const s = Object.assign(Q.read({ n: 2, bpm: 60, ho: 1, de: 0, bl }), o), st = Q.stages(s, [{ s: 0, len: 16, k: 0, d: 0, c }], pos); return Q.onto(s, Q.led(s, st, 0, 1), v).map(Math.round); };
 	it('covers, or mixes with, what the layer plays', () => {
 		assert.deepStrictEqual(at(0, 0xFF0080), [255, 0, 128]);
-		assert.deepStrictEqual(at(1, 0xFFFFFF), [255, 100, 0]);
-		assert.deepStrictEqual(at(1, 0x808080), [200, 50, 0]);
-		assert.deepStrictEqual(at(2, 0x404040), [255, 114, 64]);
-		assert.deepStrictEqual(at(3, 0x808080), [200, 128, 128]);
+		assert.deepStrictEqual(at(1, 0xFFFFFF), [228, 153, 128]);
+		assert.deepStrictEqual(at(1, 0xFFFFFF, { bs: 1 }), [255, 255, 255]);
+		assert.deepStrictEqual(at(2, 0x404040), [232, 82, 32]);
+		assert.deepStrictEqual(at(2, 0xFFFFFF, { bs: 0.4 }), [255, 152, 102]);
+		assert.deepStrictEqual(at(3, 0xFFFFFF), [200, 128, 128]);
+		[1, 2, 3, 4].forEach(bl => assert.deepStrictEqual(at(bl, 0x3060FF, { bs: 0 }), v));
 		assert.deepStrictEqual(at(4, 0xFFFFFF), v);
-		assert.deepStrictEqual(at(4, 0xFF0000), [200, 0, 0]);
+		assert.deepStrictEqual(at(4, 0xFF0000, { bs: 1 }), [200, 0, 0]);
 	});
 	it('uses the layer at full on the beat, however dim it is between beats', () => {
 		assert.deepStrictEqual(at(4, 0xFFFFFF, { am: 0 }), v);

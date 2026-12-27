@@ -700,6 +700,7 @@ class LEDshiftUsermod : public Usermod {
       float blend = !q["r"].isNull() && !q[F("bpm")].isNull() ? 0.0f : seq.blend; // a whole sequence without it: Replace
       part(F("bl"), blend, 0, 4);
       seq.blend = blend;
+      part(F("bs"), seq.strength, 0, 1);
       seq.setRates();
       part(F("am"), seq.ambient, 0, 1);
       part(F("tl"), seq.tail, 0.05f, 1);
@@ -1116,6 +1117,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("va")] = seq.variance;
       q[F("am")] = seq.ambient;
       q[F("bl")] = seq.blend;
+      q[F("bs")] = seq.strength;
       q[F("sr")] = seq.flashes;
       q[F("tl")] = seq.tail;
       q[F("rn")] = seq.random ? 1 : 0;

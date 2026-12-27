@@ -40,7 +40,8 @@ over all layers of one controller, on top of whatever they play.
 - The row under the title names the sequence: **Save** keeps it under a name, the list plays or deletes saved
   ones. A Play button or a schedule can start them. Each is a preset, `{"lsp": ["seq"], "ls": {"sq": {...}}}`.
 - **Blend with layers** (`bl`): what a block does with what the layer plays. **Replace** covers it.
-  **Overlay**, **Add**, **Lighten** and **Multiply** mix the color with the layer at full brightness, so the
+  **Overlay** lies over it see-through, **Add**, **Lighten** and **Multiply** mix the two, by **Strength**
+  (`bs`). They use the layer at full brightness, so the
   layer's own pattern shows on the beat, also when it is dark between beats (`onto()`).
 - **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**, **Var. decay** (every LED decays at its own rate, up to about 4 times faster or slower, new for each hit; comets have no decay, so it does nothing there),
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
