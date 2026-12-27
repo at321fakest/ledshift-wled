@@ -295,6 +295,13 @@ them still play.
 with its name in `/lspalnames.json`, on every controller that is online; a controller matches an
 edited gradient by its old name. **Color** on a One effect layer opens the three color slots.
 
+## Lights in front
+
+The ring icon in the top bar of Layers swaps what is in front: the cards, or the lights at full strength, large and
+paintable, above a drawer. The drawer has a line for each layer (name, what it plays, on/off) and one for the
+sequence. Pull its handle up, or tap it or a name, for the cards; the lights get smaller. The brush on
+the lights opens the brush panel. Kept by the phone (`ls-front`). Code: `updStage()`, `updRows()`, `bindDrawer()` in `home.htm`.
+
 ## Previz behind the page
 
 Cards on Layers, Play, the node editor and the map have no fill, only a thin line in the accent color (Settings > Card borders), so the
