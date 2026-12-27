@@ -296,7 +296,7 @@ edited gradient by its old name. **Color** on a One effect layer opens the three
 
 ## Previz behind the page
 
-Cards on Layers and Play have no fill, only a thin line in the accent color (Settings > Card borders), so the
+Cards on Layers, Play, the node editor and the map have no fill, only a thin line in the accent color (Settings > Card borders), so the
 previz has the same strength all over. Its Strength setting of 100% is an opacity of 0.3. The rules are in
 `flatStyle()` in `lsui.js`, for pages with `<html class="ls-flat">`.
 
