@@ -296,6 +296,10 @@ edited gradient by its old name. **Color** on a One effect layer opens the three
 
 ## Previz behind the page
 
+Cards on Layers and Play have no fill, only a thin line in the accent color (Settings > Card borders), so the
+previz has the same strength all over. Its Strength setting of 100% is an opacity of 0.3. The rules are in
+`flatStyle()` in `lsui.js`, for pages with `<html class="ls-flat">`.
+
 (Hidden while the brush is open: the large preview shows the same.) Settings > Light previews > **Previz behind the page** draws the lights as they are now behind Layers
 and Play, at a Strength of choice (`bg` in the look settings, `LSLive.background()`). With a map the
 fixtures sit where the map puts them. Without one the pieces of the strip become rings, one inside
