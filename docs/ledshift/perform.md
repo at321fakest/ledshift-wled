@@ -23,7 +23,7 @@ step, a layer, the sequence or the paint, or for those left ticked, in rows belo
 
 - **Moves** (or **Does**, ↔ and ↕): what it is connected to. Tap it to pick something else; buttons can
   also get a look or an action.
-- **Wide** and **High**, **Copy**, **Remove**, **Snap** and **Page**.
+- **Copy**, **Remove**, **Snap** and **Page**.
 - **More…** for its label, the values at both ends, several parameters, fades, and **Kind**, which turns it into
   another kind in its place. What it moves stays.
 
