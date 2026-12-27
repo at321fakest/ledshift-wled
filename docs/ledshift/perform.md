@@ -66,8 +66,10 @@ override the list; the override is kept in the browser.
 
 ### Pages
 
-A sideways swipe turns the page: on the top bar, the row of pages, a tall slider or an empty part of the
-board. Buttons, pads, knobs, wide sliders and the live preview play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
+A sideways swipe turns the page: on the top bar, the row of pages, a button, a tall slider or an empty part of the
+board. A button that is swiped does not play: keys start 80 ms after the finger came, or when it leaves sooner, and
+other buttons when it leaves (**Tap BPM** counts at once). Sliding 40 px or more off a held key ends it and turns the
+page. Pads, knobs, wide sliders and the live preview play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
 a new one; it goes away again when it is left with nothing on it. While editing, a selected control goes to another
 page with **Page** in its panel. The
 pages are `more: [{n, widgets}]` in `/lsboard.json`, after the first one.
