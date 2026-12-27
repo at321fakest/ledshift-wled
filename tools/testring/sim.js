@@ -256,7 +256,7 @@ function start(HOST, KEY, SEED) {
 				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
 					if (done[g.start + '-' + g.stop]) return;
 					done[g.start + '-' + g.stop] = 1;
-					for (let i = g.start; i < Math.min(g.stop, n); i++) { const { a, b } = self.LSSeq.led(q, st, i - g.start, g.stop - g.start); leds[i] = leds[i].map((v, k) => Math.min(255, v * a + b[k])); }
+					for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(q, self.LSSeq.led(q, st, i - g.start, g.stop - g.start), leds[i]);
 				});
 			});
 		}
@@ -379,6 +379,7 @@ function start(HOST, KEY, SEED) {
 			if (o.ls.sq) {
 				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
 				delete q.p;
+				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.bl == null) delete q.bl;
 				if (o.ls.sq.r && o.ls.sq.bpm && !o.ls.sq.ld) delete q.ld; // a whole one of this controller alone
 				seqTick();
 				seqSet = performance.now();

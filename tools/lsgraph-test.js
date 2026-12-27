@@ -970,6 +970,28 @@ describe('Node steps', () => {
 	});
 });
 
+describe('Blend of a sequence with the layers', () => {
+	const Q = require('../wled00/data/lsmap/lsseq.js'), v = [200, 50, 0];
+	const at = (bl, c, o, pos = 0.1) => { const s = Object.assign(Q.read({ n: 2, bpm: 60, ho: 1, de: 0, bl }), o), st = Q.stages(s, [{ s: 0, len: 16, k: 0, d: 0, c }], pos); return Q.onto(s, Q.led(s, st, 0, 1), v).map(Math.round); };
+	it('covers, or mixes with, what the layer plays', () => {
+		assert.deepStrictEqual(at(0, 0xFF0080), [255, 0, 128]);
+		assert.deepStrictEqual(at(1, 0xFFFFFF), [255, 100, 0]);
+		assert.deepStrictEqual(at(1, 0x808080), [200, 50, 0]);
+		assert.deepStrictEqual(at(2, 0x404040), [255, 114, 64]);
+		assert.deepStrictEqual(at(3, 0x808080), [200, 128, 128]);
+		assert.deepStrictEqual(at(4, 0xFFFFFF), v);
+		assert.deepStrictEqual(at(4, 0xFF0000), [200, 0, 0]);
+	});
+	it('uses the layer at full on the beat, however dim it is between beats', () => {
+		assert.deepStrictEqual(at(4, 0xFFFFFF, { am: 0 }), v);
+		assert.deepStrictEqual(at(4, 0xFFFFFF, { am: 0.5 }, 1.5), [100, 25, 0]);
+		assert.deepStrictEqual(at(1, 0xFFFFFF, { am: 1 }, 1.5), v);
+	});
+	it('is Replace in sequences from before', () => {
+		assert.equal(Q.read({ n: 2 }).bl, 0);
+		assert.ok(!Q.same({ on: 1, u: 16, r: [['A', 4096, 1]], bl: 1 }, { on: 1, u: 16, r: [['A', 4096, 1]] }));
+	});
+});
 describe('A sequence over several controllers', () => {
 	const Q = require('../wled00/data/lsmap/lsseq.js'), A = '10.0.0.1', B = '10.0.0.2', G0 = Q.GRAD;
 	const block = (s, c) => ({ s, len: 16, k: 0, d: 0, c });

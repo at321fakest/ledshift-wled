@@ -28,6 +28,7 @@ struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blo
 struct Seq {
   bool on = false, random = false, noRepeat = true;
   uint8_t beats = 3, flashes = 4;
+  uint8_t blend = 0; // BLENDS in lsseq.js: 0 Replace, 1 Overlay, 2 Add, 3 Lighten, 4 Multiply
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
   uint8_t rows = 0;
@@ -174,12 +175,12 @@ inline void randomStages(const Seq &s, const Picks &picks, int row, Stages &out)
 }
 
 // a pixel channel p becomes p × a + b[channel]
-struct Gain { float a, b[3]; };
+struct Gain { float a, b[3], m; }; // m: how much of it is covered with color, which b is times
 
 // what the stages do to LED i of the n LEDs of a layer; grad(j, place, c) gives the color at place (0..1)
 // of the gradient of stage j
 template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int n, F grad) {
-  Gain g{s.ambient, {0.0f, 0.0f, 0.0f}};
+  Gain g{s.ambient, {0.0f, 0.0f, 0.0f}, 0.0f};
   for (int j = 0; j < st.n; j++) {
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
@@ -211,9 +212,24 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
     if (m <= 0.0f) continue;
     if (q.pal >= 0) grad(j, place, c);
     g.a = g.a * (1.0f - m) + (q.own ? m : 0.0f);
+    g.m = g.m * (1.0f - m) + (q.own ? 0.0f : m);
     for (int k = 0; k < 3; k++) g.b[k] = g.b[k] * (1.0f - m) + c[k] * m;
   }
   return g;
+}
+
+// channel k (0..255) of an LED that plays x, with g on it; onto() in lsseq.js
+inline float onto(const Seq &s, const Gain &g, int k, float x) {
+  if (s.blend == 0 || g.m <= 0.001f) return fminf(255.0f, x * g.a + g.b[k]);
+  const float c = g.b[k] / g.m;
+  float f;
+  switch (s.blend) {
+    case 1:  f = x < 127.5f ? 2.0f * x * c / 255.0f : 255.0f - 2.0f * (255.0f - x) * (255.0f - c) / 255.0f; break;
+    case 2:  f = fminf(255.0f, x + c); break;
+    case 3:  f = fmaxf(x, c); break;
+    default: f = x * c / 255.0f;
+  }
+  return fminf(255.0f, x * g.a + f * g.m);
 }
 
 } // namespace lsseq

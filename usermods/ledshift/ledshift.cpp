@@ -35,6 +35,7 @@ constexpr int CACHE_SLOTS = 8;     // programs kept in RAM (about 3 KB each): on
 constexpr size_t MAX_FILE = 8192;  // largest program file accepted
 constexpr int MAX_GRADS = 4;        // fixed gradients one program can blend, besides the segment palette
 constexpr int MAX_SLOT = 127;      // custom3 (0..31) + 32 with option 1 + 64 with option 2
+constexpr char LEDSHIFT_FW[] = "0.6.0";      // version of this firmware, the tag of its release (docs/ledshift/install.md)
 constexpr uint16_t PHONE_AUDIO_PORT = 21330;   // the app's sound levels (not used by WLED itself)
 constexpr uint16_t SEQ_SYNC_PORT = 21331;      // sequences of several controllers in step, see syncSequence()
 constexpr unsigned PHONE_AUDIO_MS = 500;       // phone sound counts this long after a packet
@@ -696,6 +697,9 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (!q["r"].isNull() && !q[F("bpm")].isNull() && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
+      float blend = !q["r"].isNull() && !q[F("bpm")].isNull() ? 0.0f : seq.blend; // a whole sequence without it: Replace
+      part(F("bl"), blend, 0, 4);
+      seq.blend = blend;
       seq.setRates();
       part(F("am"), seq.ambient, 0, 1);
       part(F("tl"), seq.tail, 0.05f, 1);
@@ -1069,8 +1073,13 @@ class LEDshiftUsermod : public Usermod {
             const unsigned at = y * width + x;
             if (at >= total) break;
             if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start, grad); // on a matrix they move along the rows
-            const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
             const uint32_t c = strip.getPixelColor(at);
+            if (seq.blend) {
+              const auto ch = [this, &g](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v) + 0.5f); };
+              strip.setPixelColor(at, RGBW32(ch(0, R(c)), ch(1, G(c)), ch(2, B(c)), (uint8_t)min(255.0f, W(c) * (g.a + g.m))));
+              continue;
+            }
+            const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
             strip.setPixelColor(at, RGBW32(min(255U, (R(c) * a >> 8) + add[0]), min(255U, (G(c) * a >> 8) + add[1]), min(255U, (B(c) * a >> 8) + add[2]), W(c) * a >> 8));
           }
         }
@@ -1106,6 +1115,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("de")] = seq.decay;
       q[F("va")] = seq.variance;
       q[F("am")] = seq.ambient;
+      q[F("bl")] = seq.blend;
       q[F("sr")] = seq.flashes;
       q[F("tl")] = seq.tail;
       q[F("rn")] = seq.random ? 1 : 0;
@@ -1269,6 +1279,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("seq")] = 2;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers
       ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
       ls[F("slots")] = MAX_SLOT;
+      ls[F("fw")] = LEDSHIFT_FW; // the app offers newer ones
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
     }
 
