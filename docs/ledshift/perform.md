@@ -23,9 +23,9 @@ step, a layer, the sequence or the paint, or for those left ticked, in rows belo
 
 - **Moves** (or **Does**, ↔ and ↕): what it is connected to. Tap it to pick something else; buttons can
   also get a look or an action.
-- **Slider, Knob, XY, Toggle, Key**: turns it into another kind in its place. What it moves stays.
-- **Wide** and **High**, **Copy**, **Remove**, and **More…** for its label, the values at both ends,
-  several parameters, and fades.
+- **Wide** and **High**, **Copy**, **Remove**, **Snap** and **Page**.
+- **More…** for its label, the values at both ends, several parameters, fades, and **Kind**, which turns it into
+  another kind in its place. What it moves stays.
 
 Drag the selected control to move it, or its bottom-right corner to resize it. A control of the same
 size it lands on swaps places with it; others move down, so controls never overlap. Swiping over
@@ -69,7 +69,7 @@ override the list; the override is kept in the browser.
 A sideways swipe turns the page: on the top bar, the row of pages, a tall slider or an empty part of the
 board. Buttons, pads, knobs, wide sliders and the live preview play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
 a new one; it goes away again when it is left with nothing on it. While editing, a selected control goes to another
-page with the **Page** row of its panel. The
+page with **Page** in its panel. The
 pages are `more: [{n, widgets}]` in `/lsboard.json`, after the first one.
 
 ### Snap to the beat
