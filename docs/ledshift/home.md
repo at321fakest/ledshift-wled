@@ -36,20 +36,26 @@ A circle shows the brush under each finger (dashed when it erases): it paints th
 **Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
 also on Play.
 
-Paint is white or a **Gradient**: fresh paint has its right end and runs to the left end while it fades
+Paint is **White**, a **Gradient** or **White + gradient**. With a gradient, fresh paint has its right end and runs to the left end while it fades
 (**Flip**: the other way round). Paint thinned by spreading counts as older, so the edges of a stroke are
-further along. With Fade 0 it keeps the first color.
+further along. With Fade 0 it does not age.
+
+**Cycle** moves the gradient through the paint, end to end so many times a second (0 to 2) and back
+again, so its two ends never meet. It goes on without paint, so the next touch starts with another color.
+**White + gradient**: a touch is white for the first part of its life (**White**, 1 to 100%), the gradient
+runs in the rest. **Falloff** is how softly the white ends: at 0% at once, at 100% from the touch until
+twice that time.
 
 Paint lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
 erased; 10 at most). **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
-keeps its LEDs white. Fade and Spread can also be put on a Play control (Everything > Paint); the
+keeps its LEDs white. Fade, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
 controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
-`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
 firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups

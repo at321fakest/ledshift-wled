@@ -576,6 +576,11 @@ class LEDshiftUsermod : public Usermod {
     float paintFade = 2.0f, paintSpread = 0.3f;
     int16_t paintPal = -1;        // gradient (palette id) the paint runs through as it fades, -1 white
     bool paintFlip = false;       // that gradient the other way round
+    static constexpr float PAINT_CYCLE_MAX = 2.0f; // runs per second
+    float paintWhite = 0.0f;      // share of its life that paint is white before the gradient, 0 to 1
+    float paintFalloff = 0.5f;    // how softly that white ends, 0 (at once) to 1
+    float paintCycle = 0.25f;     // the gradient moves through the paint: end to end so many times a second
+    float paintPhase = 0.0f;      // where it is, 0 to 2 (there and back)
     bool paintLoop = false;       // the layers are closed rings
     unsigned long paintSetMs = 0; // when these changed; they are saved once they rest
     bool paintSave = false;
@@ -663,7 +668,7 @@ class LEDshiftUsermod : public Usermod {
 
     // {"clr":1,"on":[first LED, count, ...],"off":[...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}: LEDs
     // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp and lp see
-    // movePaint(), pa (gradient, -1 white) and rv (flipped) drawPaint().
+    // movePaint(), pa (gradient, -1 white), rv (flipped), wh (white), wf (its falloff) and cy (cycle) drawPaint().
     void setPaint(JsonObject p) {
       const auto part = [&p, this](const __FlashStringHelper* key, float &v, float hi) {
         const float x = p[key] | v;
@@ -674,6 +679,9 @@ class LEDshiftUsermod : public Usermod {
       };
       part(F("fa"), paintFade, PAINT_FADE_MAX);
       part(F("sp"), paintSpread, 1.0f);
+      part(F("wh"), paintWhite, 1.0f);
+      part(F("wf"), paintFalloff, 1.0f);
+      part(F("cy"), paintCycle, PAINT_CYCLE_MAX);
       const bool loop = (p[F("lp")] | (paintLoop ? 1 : 0)) != 0, flip = (p[F("rv")] | (paintFlip ? 1 : 0)) != 0;
       const int pal = constrain(p[F("pa")] | (int)paintPal, -1, 255);
       if (loop != paintLoop || flip != paintFlip || pal != paintPal) {
@@ -759,8 +767,12 @@ class LEDshiftUsermod : public Usermod {
       The paint over the finished frame. White is as strong as its level. A gradient runs from its
       right end (fresh paint; mostly the bright one) to its left end (gone), by the time that has passed for such a level, and stays
       strong for longer so that its later colors show. Paint thinned by spreading counts as older.
+      With paintWhite it is white for that share of the time and the gradient runs in what is left; the
+      white ends softly over paintWhite * paintFalloff to both sides. paintCycle moves the whole
+      gradient back and forth, so its two ends never meet.
     */
     void drawPaint(float dt) {
+      paintPhase = paintCycle > 0.0f ? fmodf(paintPhase + paintCycle * dt, 2.0f) : 0.0f; // also without paint: the next touch has the next color
       if (!paintLit) return;
       paintLit = false; // a stroke arriving meanwhile sets it again
       const unsigned size = min((unsigned)strip.getLengthTotal(), paintSize);
@@ -768,10 +780,23 @@ class LEDshiftUsermod : public Usermod {
       movePaint(dt, size);
       const bool grad = paintPal >= 0;
       static uint8_t age[256] = {0}; // time passed for each level (its high byte), 255 = all of it
+      static uint8_t whiteAt[256] = {0}, gradAt[256] = {0}; // for each of those times: how white, and where in the gradient
+      static float tabWhite = -1.0f, tabFalloff = -1.0f;    // the settings these two were made for
+      const unsigned phase = paintPhase * 256.0f;
       if (grad) {
         if (!age[0]) {
           const float rest = 1.0f / (expf(PAINT_DECAY) - 1.0f); // movePaint() runs from 1 towards -rest
           for (unsigned l = 0; l < 256; l++) age[l] = constrain(-logf((l / 255.0f + rest) / (1.0f + rest)) / PAINT_DECAY, 0.0f, 1.0f) * 255.0f;
+        }
+        if (tabWhite != paintWhite || tabFalloff != paintFalloff) {
+          tabWhite = paintWhite; tabFalloff = paintFalloff;
+          const float soft = tabWhite * tabFalloff, rest = 1.0f - tabWhite;
+          for (unsigned a = 0; a < 256; a++) {
+            const float x = a / 255.0f;
+            const float t = soft > 0.0f ? constrain((x - tabWhite + soft) / (2.0f * soft), 0.0f, 1.0f) : x < tabWhite ? 0.0f : 1.0f;
+            whiteAt[a] = (1.0f - t * t * (3.0f - 2.0f * t)) * 255.0f;
+            gradAt[a] = rest > 0.0f ? constrain((x - tabWhite) / rest, 0.0f, 1.0f) * 255.0f : 0;
+          }
         }
         strip.getSegment(0).loadPalette(seqPal[0], paintPal); // each frame, so an edited gradient shows at once
       }
@@ -781,8 +806,11 @@ class LEDshiftUsermod : public Usermod {
         const uint8_t level = paint[i] >> 8;
         if (grad) {
           const unsigned old = age[level];
-          const uint32_t c = (uint32_t)CRGBW(ColorFromPalette(seqPal[0], paintFlip ? old : 255 - old, 255, LINEARBLEND_NOWRAP));
-          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), c & 0xFFFFFF, (uint8_t)(255 - old * old / 255)));
+          unsigned at = (gradAt[old] + phase) & 511;
+          if (at > 255) at = 511 - at; // on the way back
+          uint32_t c = (uint32_t)CRGBW(ColorFromPalette(seqPal[0], paintFlip ? at : 255 - at, 255, LINEARBLEND_NOWRAP)) & 0xFFFFFF;
+          if (whiteAt[old]) c = color_blend(c, RGBW32(255, 255, 255, 0), whiteAt[old]);
+          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), c, (uint8_t)(255 - old * old / 255)));
           continue;
         }
         strip.setPixelColor(i, level == 255 ? RGBW32(255, 255, 255, 0) : color_blend(strip.getPixelColor(i), RGBW32(255, 255, 255, 0), level));
@@ -949,6 +977,9 @@ class LEDshiftUsermod : public Usermod {
       pt[F("lp")] = paintLoop ? 1 : 0;
       pt[F("pa")] = paintPal;
       pt[F("rv")] = paintFlip ? 1 : 0;
+      pt[F("wh")] = paintWhite;
+      pt[F("wf")] = paintFalloff;
+      pt[F("cy")] = paintCycle;
       if (!seq.rows) return;
       JsonObject q = ls.createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
@@ -1021,6 +1052,9 @@ class LEDshiftUsermod : public Usermod {
       top[F("paintLoop")] = paintLoop;
       top[F("paintGradient")] = paintPal;
       top[F("paintFlip")] = paintFlip;
+      top[F("paintWhite")] = paintWhite;
+      top[F("paintFalloff")] = paintFalloff;
+      top[F("paintCycle")] = paintCycle;
     }
 
     bool readFromConfig(JsonObject& root) override {
@@ -1036,6 +1070,12 @@ class LEDshiftUsermod : public Usermod {
       configComplete &= getJsonValue(top[F("paintLoop")], paintLoop, false);
       configComplete &= getJsonValue(top[F("paintGradient")], paintPal, (int16_t)-1);
       configComplete &= getJsonValue(top[F("paintFlip")], paintFlip, false);
+      configComplete &= getJsonValue(top[F("paintWhite")], paintWhite, 0.0f);
+      configComplete &= getJsonValue(top[F("paintFalloff")], paintFalloff, 0.5f);
+      configComplete &= getJsonValue(top[F("paintCycle")], paintCycle, 0.25f);
+      paintWhite = constrain(paintWhite, 0.0f, 1.0f);
+      paintFalloff = constrain(paintFalloff, 0.0f, 1.0f);
+      paintCycle = constrain(paintCycle, 0.0f, PAINT_CYCLE_MAX);
       paintFade = constrain(paintFade, 0.0f, PAINT_FADE_MAX);
       paintSpread = constrain(paintSpread, 0.0f, 1.0f);
       if (phoneAudio != wasPhone && WLED_CONNECTED) connected(); // start or stop listening now
