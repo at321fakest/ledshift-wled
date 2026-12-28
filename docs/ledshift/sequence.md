@@ -40,8 +40,9 @@ over all layers of one controller, on top of whatever they play.
 - The row under the title names the sequence: **Save** keeps it under a name, the list plays or deletes saved
   ones. A Play button or a schedule can start them. Each is a preset, `{"lsp": ["seq"], "ls": {"sq": {...}}}`.
 - **Blend with layers** (`bl`): what a block does with what the layer plays. **Replace** covers it.
-  **Over** lies on it see-through (named as in TouchDesigner; Overlay is another formula, in the steps of a layer), **Add**, **Lighten** and **Multiply** mix the two, by **Opacity**
-  (`bs`). They use the layer at full brightness, so the
+  **Over** lies on it with its black see-through: the darker a color, the less it covers (named as in TouchDesigner; Overlay is another formula, in the steps of a layer), **Add**, **Lighten** and **Multiply** mix the two, by **Opacity**
+  (`bs`). With Over, Add and Lighten the layers are always at full brightness, also between beats, so a beat never
+  darkens them and **Layers** has no effect. Multiply uses the layer at full brightness on the beat, so the
   layer's own pattern shows on the beat, also when it is dark between beats (`onto()`).
 - **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**, **Var. decay** (every LED decays at its own rate, up to about 4 times faster or slower, new for each hit; comets have no decay, so it does nothing there),
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15

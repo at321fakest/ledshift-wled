@@ -43,6 +43,8 @@ struct Seq {
     pos += seconds * bpm / 60.0f;
     if (pos >= 2.0f * beats) { const int k = (int)(pos / beats) - 1; loops += k; pos -= k * beats; }
   }
+  // how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
+  float base() const { return blend >= 1 && blend <= 3 ? 1.0f : ambient; }
   uint32_t loop() const { return loops + (pos >= beats ? 1 : 0); }
   // how many beats another copy of this sequence, at theirLoops and theirPos, is ahead of this one at pos
   float ahead(uint32_t theirLoops, float theirPos, float here) const { return (float)(int32_t)(theirLoops - loops) * beats + (theirPos - here); }
@@ -181,7 +183,7 @@ struct Gain { float a, b[3], m; }; // m: how much of it is covered with color, w
 // what the stages do to LED i of the n LEDs of a layer; grad(j, place, c) gives the color at place (0..1)
 // of the gradient of stage j
 template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int n, F grad) {
-  Gain g{s.ambient, {0.0f, 0.0f, 0.0f}, 0.0f};
+  Gain g{s.base(), {0.0f, 0.0f, 0.0f}, 0.0f};
   for (int j = 0; j < st.n; j++) {
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
@@ -225,7 +227,7 @@ inline float onto(const Seq &s, const Gain &g, int k, float x) {
   const float c = g.b[k] / g.m;
   float f;
   switch (s.blend) {
-    case 1:  f = x + (c - x) * s.strength; break;
+    case 1:  f = x + (c - x * fmaxf(g.b[0], fmaxf(g.b[1], g.b[2])) / g.m / 255.0f) * s.strength; break; // black is see-through
     case 2:  f = fminf(255.0f, x + c * s.strength); break;
     case 3:  f = fmaxf(x, c * s.strength); break;
     default: f = x + (x * c / 255.0f - x) * s.strength;

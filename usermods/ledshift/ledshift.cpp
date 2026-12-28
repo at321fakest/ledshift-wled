@@ -1056,7 +1056,7 @@ class LEDshiftUsermod : public Usermod {
         if (!row.count && !seq.random) continue;
         lsseq::Stages st;
         if (seq.random) lsseq::randomStages(seq, picks, r, st); else lsseq::stages(seq, row, st);
-        if (st.n == 0 && seq.ambient >= 1.0f) continue;
+        if (st.n == 0 && seq.base() >= 1.0f) continue;
         for (int j = 0; j < st.n; j++) if (st.s[j].pal >= 0) strip.getSegment(0).loadPalette(seqPal[j], st.s[j].pal); // read each frame, so an edited gradient shows at once
         const auto grad = [this](int j, float place, float* c) {
           const uint32_t rgb = (uint32_t)CRGBW(ColorFromPalette(seqPal[j], (uint8_t)(place * 255.0f), 255, LINEARBLEND_NOWRAP));

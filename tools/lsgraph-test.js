@@ -1020,6 +1020,17 @@ describe('Blend of a sequence with the layers', () => {
 		assert.deepStrictEqual(at(4, 0xFFFFFF, { am: 0.5 }, 1.5), [100, 25, 0]);
 		assert.deepStrictEqual(at(1, 0xFFFFFF, { am: 1 }, 1.5), v);
 	});
+	it('never darkens a layer with Over, Add and Lighten: black is see-through', () => {
+		[1, 2, 3].forEach(bl => {
+			assert.deepStrictEqual(at(bl, 0, { bs: 1, am: 0 }), v);
+			assert.deepStrictEqual(at(bl, 0xFFFFFF, { bs: 1, am: 0 }, 1.5), v);
+		});
+		assert.deepStrictEqual(at(1, 0x0000FF, { bs: 1 }), [0, 0, 255]);
+		assert.deepStrictEqual(at(1, 0x000080, { bs: 1 }), [100, 25, 128]);
+		assert.deepStrictEqual(at(0, 0xFFFFFF, { am: 0 }, 1.5), [0, 0, 0]);
+		const s = Object.assign(Q.read({ n: 2, bpm: 60, ho: 0.5, de: 1, bl: 1, bs: 1 }), { am: 0 }), st = Q.stages(s, [{ s: 0, len: 16, k: 0, d: 0, c: 0xFFFFFF }], 1);
+		assert.deepStrictEqual(Q.onto(s, Q.led(s, st, 0, 1), v).map(Math.round), [228, 153, 128]); // half faded: half of the layer
+	});
 	it('is Replace in sequences from before', () => {
 		assert.equal(Q.read({ n: 2 }).bl, 0);
 		assert.ok(!Q.same({ on: 1, u: 16, r: [['A', 4096, 1]], bl: 1 }, { on: 1, u: 16, r: [['A', 4096, 1]] }));
