@@ -302,6 +302,17 @@ paintable, above a drawer; of linked controllers all of them, one under the othe
 sequence. Pull its handle up, or tap it or a name, for the cards; the lights get smaller. The brush on
 the lights opens the brush panel. Kept by the phone (`ls-front`). Code: `updStage()`, `updRows()`, `bindDrawer()` in `home.htm`.
 
+## Layout: where the lights are drawn
+
+The arrows at the bottom left of the lights in front (also Settings > Layout) edit where every light is drawn. Tap a fixture, or a
+layer with **One layer** chosen, and drag it; two fingers scale and turn it, and so do the square and the round handle. The
+drawer has X, Y, Scale and Rotation to type, and **Shape** draws a piece as a ring or a line. A turn catches at every 15°. 100 is
+the radius of a set of rings. **Reset** goes back to the automatic layout, **Done** keeps it.
+
+It changes only the pictures: the lights in front, painting (so what is next to what), the sequence screen and the previz behind
+Layers and Play. What effects play follows the map (map.md) as before. Kept as `/lslayout.json` on every linked controller,
+by controller address and layer name (`lsplace.js`); `LSLive.scene()` draws it.
+
 ## Previz behind the page
 
 Cards on Layers, Play, the node editor and the map have no fill, only a thin line in the accent color (Settings > Card borders), so the

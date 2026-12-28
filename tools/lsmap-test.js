@@ -31,6 +31,36 @@ function ctrl(id, outputs) {
 	return { id, name: id.toUpperCase(), host: '', outputs: outputs.map(([start, len]) => ({ start, len })) };
 }
 
+describe('Places of the lights in the previews', () => {
+	const P = require('../wled00/data/lsmap/lsplace.js'), near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, `${a} is not ${b}`);
+	const list = [{ host: 'r', len: 230, pieces: [[0, 88, 'Outer'], [88, 149, 'Middle'], [149, 230, 'Inner']] }, { host: 'w', len: 300, pieces: [[0, 150, 'Left'], [150, 290, 'Right']] }];
+	const of = (items, n) => items.find(i => i.n === n);
+	it('puts every LED somewhere, controllers below each other', () => {
+		const a = P.arrange(list, null, '');
+		assert.deepStrictEqual(a.map(i => i.key), ['r\tOuter', 'r\tMiddle', 'r\tInner', 'w\tLeft', 'w\tRight', 'w\tRest']);
+		assert.equal(a.reduce((n, i) => n + P.points(i).length, 0), 530);
+		near(of(a, 'Outer').y, 0);
+		assert.ok(of(a, 'Left').y > 1);
+		near(P.points(of(a, 'Left'))[0][0], -1);
+	});
+	it('moves, turns and scales pieces around a point, and keeps the places', () => {
+		const a = P.arrange(list, null, ''), wall = a.filter(i => i.h === 'w'), b = P.box(wall);
+		P.change(wall, b, 0, 0, 90, 0.5);
+		const c = P.box(wall);
+		near(c.x, b.x); near(c.y, b.y); near(c.w, b.w / 2); near(c.r, 90);
+		const s = P.bounds(wall);
+		near(s[2] - s[0], 0); near(s[3] - s[1], b.w);
+		P.shape(of(a, 'Left'), 'ring');
+		const d = P.clean(JSON.parse(JSON.stringify({ at: 1, items: P.places(a) }))), again = P.arrange(list, d, '');
+		again.forEach((i, k) => { P.points(i).forEach((p, j) => { near(p[0], P.points(a[k])[j][0]); near(p[1], P.points(a[k])[j][1]); }); });
+		assert.ok(P.rename(d, 'w', 'Left', 'L') && d.items['w\tL'].f === 'ring' && !d.items['w\tLeft']);
+	});
+	it('takes nothing wrong from a file', () => {
+		assert.deepStrictEqual(P.clean({ items: { a: { x: 'q', s: 1e9, r: 540, f: 'x' }, b: 3 } }).items, { a: { x: 0, y: 0, s: 20, r: 180 } });
+		assert.ok(!P.isSet(P.clean(null)));
+	});
+});
+
 describe('samplePolyline', () => {
 	it('puts the first and last LED on the end points and spaces evenly', () => {
 		const p = L.samplePolyline([[0, 0], [100, 0]], 5);

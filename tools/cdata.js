@@ -157,7 +157,7 @@ async function minify(str, type = "plain") {
 // The LEDshift pages share these scripts. The firmware holds them once, as ls.js, instead of a copy inside every page.
 // The order matters: a script may use the ones before it.
 const LS_DIR = "wled00/data/lsmap/";
-const LS_SCRIPTS = ["lsui.js", "lsmap.js", "lslive.js", "lsfx.js", "lsgraph.js", "lsstack.js", "lsseq.js", "lsplay.js"];
+const LS_SCRIPTS = ["lsui.js", "lsmap.js", "lsplace.js", "lslive.js", "lsfx.js", "lsgraph.js", "lsstack.js", "lsseq.js", "lsplay.js"];
 const LS_MARK = "<!--ls.js-->";
 // a busy controller may drop the request; without its scripts the page is dead, so load it again
 const LS_TAG = '<script src="ls.js" onerror="setTimeout(function(){location.reload()},1500)"></script>';
