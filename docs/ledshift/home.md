@@ -65,12 +65,13 @@ glow. **Var. decay** lets every LED fade at its own speed, at 100% from 4 times 
 Fade, drawn anew each time it is painted. **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
-keeps its LEDs white. Fade, Decay, Var. decay, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
+keeps its LEDs white. **Var. bright** lights every LED at its own brightness, new each time it is painted: at 100% anything from
+full down to black. Fade, Decay, Var. decay, Var. bright, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
 controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
-`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"de":0.5,"va":0,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `de` (decay), `va` (variance), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+`{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"de":0.5,"va":0,"vb":0,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `de` (decay), `va` (its variance), `vb` (variance of the brightness), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
 firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups

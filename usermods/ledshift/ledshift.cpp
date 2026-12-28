@@ -584,6 +584,7 @@ class LEDshiftUsermod : public Usermod {
     float paintFade = 2.0f, paintSpread = 0.3f;
     float paintDecay = 0.5f;        // 0 an even fade, 1 a quick drop with a long glow
     float paintVary = 0.0f;         // how different the LEDs fade: at 1 from 4 times slower to 4 times faster
+    float paintVaryBri = 0.0f;      // how much darker an LED can be painted than the others: at 1 anything down to black
     int16_t paintPal = -1;        // gradient (palette id) the paint runs through as it fades, -1 white
     // the ripple mode; the pages draw the ripples (LSLive.paint), these are only kept here for them
     bool paintRipple = false;
@@ -802,7 +803,7 @@ class LEDshiftUsermod : public Usermod {
 
     // {"clr":1,"on":[first LED, count, ...],"off":[...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}: LEDs
     // "to":[first LED, count, percent, ...] paints LEDs at least that strongly; rp, rn, rs and rr are for the pages.
-    // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp, lp, de (decay) and va (its variance) see
+    // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp, lp, de (decay), va (its variance) and vb (that of the brightness) see
     // movePaint(), pa (gradient, -1 white), rv (flipped), wh (white), wf (its falloff) and cy (cycle) drawPaint().
     void setPaint(JsonObject p) {
       const auto part = [&p, this](const __FlashStringHelper* key, float &v, float hi) {
@@ -816,6 +817,7 @@ class LEDshiftUsermod : public Usermod {
       part(F("sp"), paintSpread, 1.0f);
       part(F("de"), paintDecay, 1.0f);
       part(F("va"), paintVary, 1.0f);
+      part(F("vb"), paintVaryBri, 1.0f);
       part(F("wh"), paintWhite, 1.0f);
       part(F("rn"), paintRings, PAINT_RINGS_MAX);
       part(F("rs"), paintRipSpeed, PAINT_RIP_SPEED_MAX);
@@ -941,6 +943,8 @@ class LEDshiftUsermod : public Usermod {
       static uint8_t whiteAt[256] = {0}, gradAt[256] = {0}; // for each of those times: how white, and where in the gradient
       static float tabWhite = -1.0f, tabFalloff = -1.0f;    // the settings these two were made for
       const unsigned phase = paintPhase * 256.0f;
+      // each LED keeps its share of the brightness until it is painted again, when its paintRate is drawn anew
+      const auto dimmed = [this](unsigned i, uint32_t c) { return paintVaryBri > 0.0f ? color_fade(c, (uint8_t)(255.0f * (1.0f - paintVaryBri * lsseq::hash(i, 977u + paintRate[i])))) : c; };
       if (grad) {
         if (!age[0]) {
           const float rest = 1.0f / (expf(PAINT_DECAY) - 1.0f); // as movePaint() does with paintDecay 0.5; other decays hurry or linger along the gradient
@@ -968,10 +972,11 @@ class LEDshiftUsermod : public Usermod {
           if (at > 255) at = 511 - at; // on the way back
           uint32_t c = (uint32_t)CRGBW(ColorFromPalette(seqPal[0], paintFlip ? at : 255 - at, 255, LINEARBLEND_NOWRAP)) & 0xFFFFFF;
           if (whiteAt[old]) c = color_blend(c, RGBW32(255, 255, 255, 0), whiteAt[old]);
-          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), c, (uint8_t)(255 - old * old / 255)));
+          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), dimmed(i, c), (uint8_t)(255 - old * old / 255)));
           continue;
         }
-        strip.setPixelColor(i, level == 255 ? RGBW32(255, 255, 255, 0) : color_blend(strip.getPixelColor(i), RGBW32(255, 255, 255, 0), level));
+        const uint32_t white = dimmed(i, RGBW32(255, 255, 255, 0));
+        strip.setPixelColor(i, level == 255 ? white : color_blend(strip.getPixelColor(i), white, level));
       }
       paintCount = n;
       if (n) paintLit = true;
@@ -1169,6 +1174,7 @@ class LEDshiftUsermod : public Usermod {
       pt[F("rv")] = paintFlip ? 1 : 0;
       pt[F("de")] = paintDecay;
       pt[F("va")] = paintVary;
+      pt[F("vb")] = paintVaryBri;
       pt[F("wh")] = paintWhite;
       pt[F("rp")] = paintRipple ? 1 : 0;
       pt[F("rn")] = paintRings;
@@ -1272,6 +1278,7 @@ class LEDshiftUsermod : public Usermod {
       top[F("paintFlip")] = paintFlip;
       top[F("paintDecay")] = paintDecay;
       top[F("paintVariance")] = paintVary;
+      top[F("paintBriVariance")] = paintVaryBri;
       top[F("paintWhite")] = paintWhite;
       top[F("paintRipple")] = paintRipple;
       top[F("paintRippleRings")] = paintRings;
@@ -1301,6 +1308,8 @@ class LEDshiftUsermod : public Usermod {
       configComplete &= getJsonValue(top[F("paintVariance")], paintVary, 0.0f);
       paintDecay = constrain(paintDecay, 0.0f, 1.0f);
       paintVary = constrain(paintVary, 0.0f, 1.0f);
+      configComplete &= getJsonValue(top[F("paintBriVariance")], paintVaryBri, 0.0f);
+      paintVaryBri = constrain(paintVaryBri, 0.0f, 1.0f);
       configComplete &= getJsonValue(top[F("paintRipple")], paintRipple, false);
       configComplete &= getJsonValue(top[F("paintRippleRings")], paintRings, 3.0f);
       configComplete &= getJsonValue(top[F("paintRippleSpeed")], paintRipSpeed, 0.8f);
