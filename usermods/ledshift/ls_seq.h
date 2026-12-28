@@ -7,10 +7,13 @@
 #pragma once
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 namespace lsseq {
 
 constexpr int MAX_BEATS = 16, MAX_ROWS = 16, MAX_BLOCKS = 256, TICKS = 16; // as in lsseq.js
+constexpr int MAX_SEQS = 4;        // sequences on top of each other
+constexpr uint32_t SEED_STEP = 101; // each has its own luck, see lsseq.js
 constexpr int MAX_STAGES = 8;      // blocks of a layer that still show at once: the latest ones
 constexpr float MIN_HOLD = 0.025f; // a flash lasts at least one frame
 constexpr int NAME_LEN = 33;       // a segment name (WLED_MAX_SEGNAME_LEN) and its end
@@ -26,7 +29,8 @@ struct Block { uint16_t start, len; uint8_t kind, way, row; uint32_t color; }; /
 struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blocks[first .. first+count), in order
 
 struct Seq {
-  bool on = false, random = false, noRepeat = true;
+  bool on = false, random = false, noRepeat = true, muted = false;
+  char title[NAME_LEN] = ""; // its name, for the pages
   uint8_t beats = 3, flashes = 4;
   uint8_t blend = 0;     // BLENDS in lsseq.js: 0 Replace, 1 Over, 2 Add, 3 Lighten, 4 Multiply
   float strength = 0.5f; // of the color in 1 to 4
@@ -34,8 +38,9 @@ struct Seq {
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
   uint8_t rows = 0;
   Row row[MAX_ROWS];
-  Block blocks[MAX_BLOCKS];
-  uint16_t order[MAX_BLOCKS], hits = 0; // all blocks by start, then row (for random)
+  Block* blocks = nullptr;    // its part of the blocks of a Bank
+  uint16_t* order = nullptr;  // all of them by start, then row (for random)
+  uint16_t hits = 0, space = 0; // how many there are, and room for
   uint32_t seed = 0, loops = 0;         // loops played before the one pos starts in
   float pos = 0.0f; // beats since the start; kept in the second round once the first is over
 
@@ -45,6 +50,14 @@ struct Seq {
   }
   // how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
   float base() const { return blend >= 1 && blend <= 3 ? 1.0f : ambient; }
+  // the beats since the start, whole ones and the rest; at() goes there
+  uint32_t whole() const { return loops * beats + (uint32_t)pos; }
+  float part() const { return pos - (float)(uint32_t)pos; }
+  void at(uint32_t whole, float part) {
+    const uint32_t round = whole / beats;
+    loops = round ? round - 1 : 0;
+    pos = (round ? beats + whole % beats : whole) + part;
+  }
   uint32_t loop() const { return loops + (pos >= beats ? 1 : 0); }
   // how many beats another copy of this sequence, at theirLoops and theirPos, is ahead of this one at pos
   float ahead(uint32_t theirLoops, float theirPos, float here) const { return (float)(int32_t)(theirLoops - loops) * beats + (theirPos - here); }
@@ -71,6 +84,59 @@ struct Seq {
       }
       order[j] = i;
     }
+  }
+};
+
+/*
+  The sequences of a controller, the first one lowest. on, bpm, seed and the beat of the first count for
+  all of them. A layer can have an order of its own. They share the room for blocks, one after another.
+*/
+struct Order { char name[NAME_LEN]; uint8_t n, of[MAX_SEQS]; };
+struct Bank {
+  Seq s[MAX_SEQS];
+  int count = 1, orders = 0;
+  volatile bool busy = false; // being changed: nothing is drawn
+  Order own[MAX_ROWS];
+  Block pool[MAX_BLOCKS];
+  uint16_t sorted[MAX_BLOCKS];
+
+  Bank() { for (Seq &q : s) { q.blocks = pool; q.order = sorted; } }
+  bool any() const { for (int i = 0; i < count; i++) if (s[i].rows) return true; return false; }
+
+  // room for that many blocks of number i, or as many as fit; those of the others keep theirs
+  void resize(int i, int want) {
+    int used = 0;
+    for (const Seq &q : s) used += q.space;
+    const int most = MAX_BLOCKS - used + s[i].space;
+    if (want > most) want = most;
+    const int by = want - s[i].space, from = (s[i].blocks - pool) + s[i].space;
+    memmove((void*)(pool + from + by), pool + from, (used - from) * sizeof(Block));
+    memmove(sorted + from + by, sorted + from, (used - from) * sizeof(uint16_t));
+    for (int j = i + 1; j < MAX_SEQS; j++) { s[j].blocks += by; s[j].order += by; }
+    s[i].space = want;
+  }
+  // only the first n stay
+  void keep(int n) {
+    for (int i = n; i < MAX_SEQS; i++) { s[i].rows = 0; s[i].hits = 0; resize(i, 0); }
+    count = n;
+  }
+  // the others go where the first is
+  void follow() {
+    for (int i = 1; i < count; i++) {
+      s[i].bpm = s[0].bpm;
+      s[i].seed = s[0].seed + i * SEED_STEP;
+      s[i].at(s[0].whole(), s[0].part());
+    }
+  }
+  // the numbers of the sequences on a layer, lowest first; those its order does not name go on top
+  void orderOf(const char* layer, uint8_t* out) const {
+    int n = 0;
+    bool in[MAX_SEQS] = {};
+    for (int o = 0; o < orders; o++) if (strncmp(own[o].name, layer, NAME_LEN) == 0) {
+      for (int j = 0; j < own[o].n; j++) if (own[o].of[j] < count && !in[own[o].of[j]]) { in[own[o].of[j]] = true; out[n++] = own[o].of[j]; }
+      break;
+    }
+    for (int i = 0; i < count; i++) if (!in[i]) out[n++] = i;
   }
 };
 

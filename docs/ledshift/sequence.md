@@ -48,6 +48,21 @@ over all layers of one controller, on top of whatever they play.
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).
 
+## Several on top of each other
+
+**+ Add a sequence** in the Sequences card of Layers puts up to 4 on top of each other. Each has its own name (tap it on its
+screen), beats, blend, opacity and switch. They share BPM, start and beat, so loops of 3 and 4 beats meet
+again every 12. The blend works on whatever lies below: the layer and the lower sequences.
+
+- The card lists them with the top one first; drag the dots to move one.
+- A layer can have an order of its own: unfold it and drag there (shown when two or more light it). **Reset**
+  goes back to the order of the card.
+- Together they hold 256 blocks. In Play, attack, hold, decay and so on move all of them together.
+- Saving on the sequence screen keeps all of them as one.
+
+In the JSON the others are `x` inside the first, and `od` has the layers with another order (`lsseq.js`). `frame()` gives what
+all of them do to a layer; in the firmware it is `Bank` and `drawRows()`. Needs `info.ls.seq` 3.
+
 A look saves the sequence with the layers, running or not. Playing a look without one stops it. In Play,
 the picker has **Sequence**, **Random layer** and **No repeats** (on/off, for a button), BPM, attack, hold, decay and the level between beats
 under **Everything**, once there is a sequence.
@@ -63,12 +78,12 @@ compiler, only tests of the JavaScript (`tools/lsgraph-test.js`).
 
 - State: `{"ls":{"sq":{...}}}`. Parts that are left out stay as they are, so a slider sends only its own
   value. Turning it on starts at the first beat. Times are in 1/16 of a beat; `u` says so, and
-  must come with `r`. `p` moves it to that beat. `/json/state` returns it with `p`, the position in beats.
+  must come with `r`. `p` is the position in beats since the start: `/json/state` returns it, and sending it goes there.
 - Random layer remembers nothing: the layer of hit number n follows from n and a seed drawn when the
   sequence starts (`pick()`), so the tail of a hit stays on its layer. No repeats deals the layers in
   shuffled rounds.
 - `/lsseq.json` holds it for the next start. The pages write it together with the layers.
-- `info.ls.seq` is 1 on firmware that has it; the pages hide the editor without it.
+- `info.ls.seq` is 1 or more on firmware that has it; the pages hide the editor without it.
 - Rows go by layer name. Renaming a layer in the app renames its row.
 
 ## Over several controllers

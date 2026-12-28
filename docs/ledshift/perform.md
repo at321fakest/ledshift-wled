@@ -91,7 +91,7 @@ sequence, of a Strobe or driver in BPM, or the one tapped. With no tempo at all 
 A button can play a saved sequence (**Sequences** in the picker) or put a saved effect or a node graph on one
 layer (**Put an effect on it** under the layer), as a toggle or while held. Taken off, the layer plays what it
 did before; a sequence stops. The layer keeps its place, name and opacity. Effects are saved in Layers
-under **Saved effects**: presets `{"lsp": ["lfx"], "seg": [...]}` (`LSPlay.fxOf()`, `putFx()`), with the ids of the
+under **Layer looks**: presets `{"lsp": ["lfx"], "seg": [...]}` (`LSPlay.fxOf()`, `putFx()`), with the ids of the
 segments they came from because WLED also applies a preset it saves. What waits under an effect is kept by
 the phone (`ls-over`), and so are its program slots. Sliders moved while a saved effect plays do not change the saved one.
 

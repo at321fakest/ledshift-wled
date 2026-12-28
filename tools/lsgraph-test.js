@@ -1036,6 +1036,63 @@ describe('Blend of a sequence with the layers', () => {
 		assert.ok(!Q.same({ on: 1, u: 16, r: [['A', 4096, 1]], bl: 1 }, { on: 1, u: 16, r: [['A', 4096, 1]] }));
 	});
 });
+describe('Several sequences on top of each other', () => {
+	const Q = require('../wled00/data/lsmap/lsseq.js'), hit = (s, c) => [s + 256 * 16, c], v = [10, 20, 30];
+	const q = () => ({ on: 1, n: 2, bpm: 60, ho: 1, de: 0, u: 16, nm: 'Low', r: [['A', ...hit(0, 0xFF0000)], ['B', ...hit(0, 0xFF0000)]], x: [{ n: 3, ho: 1, de: 0, u: 16, nm: 'High', r: [['A', ...hit(0, 0x00FF00)], ['B', ...hit(0, 0x00FF00)]] }] });
+	const on = (s, layer, beats) => Q.frame(s, beats, 1)(layer).reduce((c, [e, st]) => Q.onto(e, Q.led(e, st, 0, 1), c), v).map(Math.round);
+	it('reads and writes them; one tempo for all', () => {
+		const s = Q.read(q());
+		assert.deepStrictEqual(Q.all(s).map(e => [e.nm, e.n, e.bpm, e.on]), [['Low', 2, 60, true], ['High', 3, 60, true]]);
+		s.x[0].bpm = 90;
+		assert.equal(s.bpm, 90);
+		const w = Q.write(s);
+		assert.ok(!('bpm' in w.x[0]) && !('on' in w.x[0]) && !('mu' in w));
+		assert.deepStrictEqual(Q.write(Q.read(JSON.parse(JSON.stringify(w)))), w);
+		assert.ok(!('x' in Q.write(Q.read(Object.assign(q(), { x: undefined })))));
+	});
+	it('puts the later one on top, each with its own number of beats', () => {
+		const s = Q.read(q());
+		assert.deepStrictEqual(on(s, 'A', 0.5), [0, 255, 0]);
+		assert.deepStrictEqual(on(s, 'A', 2.5), [255, 0, 0]); // beat 3: only the loop of 2 is at its start
+		assert.deepStrictEqual(on(s, 'A', 3.5), [0, 255, 0]);
+		assert.deepStrictEqual(on(s, 'A', 1.5), v);
+		s.x[0].mu = 1;
+		assert.deepStrictEqual(on(s, 'A', 0.5), [255, 0, 0]);
+	});
+	it('can lie in another order on one layer', () => {
+		const s = Q.read(q());
+		Q.setOrder(s, 'B', [1, 0]);
+		assert.deepStrictEqual([on(s, 'A', 0.5), on(s, 'B', 0.5)], [[0, 255, 0], [255, 0, 0]]);
+		assert.deepStrictEqual(Q.write(s).od, [['B', 1, 0]]);
+		assert.ok(!Q.same(Q.write(s), q()) && Q.same(q(), q()));
+		Q.setOrder(s, 'B', [0, 1]);
+		assert.ok(!Q.write(s).od);
+	});
+	it('keeps what a layer shows when they are put in another order, and drops the ones left out', () => {
+		const s = Q.read(q());
+		Q.setOrder(s, 'B', [1, 0]);
+		const t = Q.restack(s, [1, 0]);
+		assert.deepStrictEqual([t.nm, t.n, t.x[0].nm, t.on, t.bpm], ['High', 3, 'Low', true, 60]);
+		assert.deepStrictEqual(on(t, 'B', 0.5), [255, 0, 0]);
+		assert.deepStrictEqual(Q.restack(s, [1]).x, []);
+		assert.ok(Q.isEmpty(Q.write(Q.restack(s, []))));
+	});
+	it('changes one setting of one, and a whole message replaces all', () => {
+		const m = Q.patched(q(), { x: { 1: { bs: 0.3 } } });
+		assert.deepStrictEqual([m.x[0].bs, m.x[0].n, m.n], [0.3, 3, 2]);
+		assert.deepStrictEqual(Q.patched({ x: { 1: { bs: 0.3 } } }, { x: { 1: { de: 1 }, 2: { bs: 1 } } }), { x: { 1: { bs: 0.3, de: 1 }, 2: { bs: 1 } } });
+		assert.ok(!('x' in Q.patched(q(), { n: 2, bpm: 60, r: [] })));
+	});
+	it('goes over several controllers and back', () => {
+		const s = Q.rekey(Q.read(q()), l => Q.rowKey(l === 'A' ? 'h1' : 'h2', l));
+		Q.setOrder(s, Q.rowKey('h2', 'B'), [1, 0]);
+		const o = Q.share(s, ['h1', 'h2'], 'h1', 'h1');
+		assert.deepStrictEqual(o.h1.x[0].r.map(r => r[0]), ['A', '@']);
+		assert.ok(!o.h1.od);
+		assert.deepStrictEqual(o.h2.od, [['B', 1, 0]]);
+		assert.deepStrictEqual(Q.write(Object.assign(Q.gather([['h1', o.h1], ['h2', o.h2]]), { ld: undefined })), Q.write(Object.assign(s, { ld: undefined })));
+	});
+});
 describe('A sequence over several controllers', () => {
 	const Q = require('../wled00/data/lsmap/lsseq.js'), A = '10.0.0.1', B = '10.0.0.2', G0 = Q.GRAD;
 	const block = (s, c) => ({ s, len: 16, k: 0, d: 0, c });

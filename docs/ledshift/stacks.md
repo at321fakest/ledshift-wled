@@ -94,7 +94,13 @@ another brightness. Segments are drawn in order, so it is this frame's picture. 
 **Layer below** and **Color below**. Without a Color step the effect keeps its own colors.
 `/json/info` has `ls.below` on firmware that can do this.
 
-## Looks: saving the whole controller
+## Looks: saving a layer, a controller or everything
+
+**Save** and the list of looks ask for one of three kinds:
+
+- **Layer**: what one layer plays, for any layer (`"lsp": ["lfx"]`; also **Layer looks** in an unfolded layer).
+- **Controller**: all layers of one controller with its sequences.
+- **Global**: the same for all linked controllers, a Controller look on each with the same `lsa` (home.md).
 
 The bar at the top of Layers shows the look the controller plays and whether it was changed since it
 was saved. A look is a WLED preset (`"lsp": ["look"]`) with every layer (bounds, name, brightness,

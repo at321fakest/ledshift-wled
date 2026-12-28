@@ -328,7 +328,7 @@ matter which of them the pages are opened from. Switching one off takes it out. 
 - **Play** has one board for all of them, kept on the first controller of the list. A control can move
   parameters on several controllers at once.
 
-- **Looks**: Save offers **On all linked controllers**. Every one of them then keeps its own part, a preset
+- **Looks**: Save has **Global**, the look of all linked controllers. Every one of them then keeps its own part, a preset
   with the same `lsa` (a number made when it was first saved). Playing, saving over, undoing, renaming and
   deleting it, and a Play button with it, go to all of them. A schedule still belongs to one controller.
 - **Sequence**: one grid over the layers of all of them, kept in step (sequence.md).

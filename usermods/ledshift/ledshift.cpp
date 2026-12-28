@@ -568,7 +568,8 @@ class LEDshiftUsermod : public Usermod {
     bool clockLeader = false;
     uint16_t beatSec = 10;
     unsigned long lastBeat = 0;
-    lsseq::Seq seq;
+    lsseq::Bank bank;               // the sequences; the first one keeps the beat for all
+    lsseq::Seq &seq = bank.s[0];
     CRGBPalette16 seqPal[lsseq::MAX_STAGES]; // the gradients of the stages of the row being drawn
     unsigned long seqMs = 0;   // when the sequence was last moved on
     static constexpr uint16_t PAINT_FULL = 65535;
@@ -630,7 +631,7 @@ class LEDshiftUsermod : public Usermod {
       syncBest = SYNC_LATE_MS;
     }
     void syncSequence() {
-      if (!seqLead[0] || !seq.rows) { if (syncOn) { syncUdp.stop(); syncOn = false; } return; }
+      if (!seqLead[0] || !bank.any()) { if (syncOn) { syncUdp.stop(); syncOn = false; } return; }
       if (!WLED_CONNECTED) return;
       if (!syncOn) { syncOn = syncUdp.begin(SEQ_SYNC_PORT); return; }
       const bool leads = seqLead[0] == '*';
@@ -684,8 +685,9 @@ class LEDshiftUsermod : public Usermod {
       }
     }
 
-    // takes the parts of a sequence that q has; turning it on starts at the first beat
-    void setSequence(JsonObject q) {
+    // the settings and blocks of one sequence that q has; whole: q is all of it, not only a change
+    void setOne(int i, JsonObject q, bool whole) {
+      lsseq::Seq &seq = bank.s[i];
       const auto part = [&q](const __FlashStringHelper* key, float &v, float lo, float hi) {
         const float x = q[key] | v;
         if (std::isfinite(x)) v = constrain(x, lo, hi);
@@ -693,13 +695,12 @@ class LEDshiftUsermod : public Usermod {
       float beats = seq.beats, flashes = seq.flashes;
       part(F("n"), beats, 1, lsseq::MAX_BEATS);
       part(F("sr"), flashes, 1, 8);
-      part(F("bpm"), seq.bpm, 20, 300);
       part(F("at"), seq.attack, 0, 3);
       part(F("ho"), seq.hold, 0.05f, 1);
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
-      if (!q["r"].isNull() && !q[F("bpm")].isNull() && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      float blend = !q["r"].isNull() && !q[F("bpm")].isNull() ? 0.0f : seq.blend; // a whole sequence without it: Replace
+      if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
+      float blend = whole ? 0.0f : seq.blend; // a whole sequence without it: Replace
       part(F("bl"), blend, 0, 4);
       seq.blend = blend;
       part(F("bs"), seq.strength, 0, 1);
@@ -713,23 +714,30 @@ class LEDshiftUsermod : public Usermod {
       };
       flag(F("rn"), seq.random);
       flag(F("nr"), seq.noRepeat);
-      if (q[F("ld")].is<const char*>()) setLead(q[F("ld")].as<const char*>());
-      else if (!q["r"].isNull() && !q[F("bpm")].isNull()) setLead(""); // a whole sequence of this controller alone
-      seqSetMs = millis(); syncCount = 0;
+      if (whole) seq.muted = false;
+      flag(F("mu"), seq.muted);
+      if (whole || q[F("nm")].is<const char*>()) strlcpy(seq.title, q[F("nm")] | "", sizeof(seq.title));
       JsonArray rows = q["r"];
-      if ((uint8_t)beats != seq.beats) { seq.pos = fmodf(seq.pos, seq.beats); seq.beats = beats; }
+      if ((uint8_t)beats != seq.beats) { // the beats go on counting
+        const uint32_t beat = seq.whole();
+        const float rest = seq.part();
+        seq.beats = beats;
+        seq.at(beat, rest);
+      }
       if (!rows.isNull()) {
         seq.rows = 0; // the frame being drawn meanwhile leaves the layers alone
         const bool ticks = (q["u"] | 0) == lsseq::TICKS; // else whole beats, see lsseq.js
         const int total = seq.beats * lsseq::TICKS, size = ticks ? 2 : 4;
-        int used = 0, n = 0;
+        int used = 0, n = 0, most = 0;
+        for (JsonArray r : rows) most += r.size() / size;
+        bank.resize(i, most);
         for (JsonArray r : rows) {
           if (n >= lsseq::MAX_ROWS) break;
           lsseq::Row &row = seq.row[n];
           strlcpy(row.name, r[0] | "", sizeof(row.name));
           row.first = used; row.count = 0;
           int end = 0; // blocks come in order and do not overlap
-          for (size_t j = 1; j + size - 1 < r.size() && used < lsseq::MAX_BLOCKS; j += size) {
+          for (size_t j = 1; j + size - 1 < r.size() && used < seq.space; j += size) {
             const int v = r[j] | -1;
             if (v < 0) continue;
             const int start = ticks ? v & 255 : v * lsseq::TICKS, len = ticks ? (v >> 8) & 511 : (r[j + 1] | 1) * lsseq::TICKS, kind = ticks ? v >> 17 : r[j + 2] | 0;
@@ -745,15 +753,50 @@ class LEDshiftUsermod : public Usermod {
           n++; // also without blocks: a layer Random layer can pick
         }
         seq.hits = used;
+        bank.resize(i, used);
         seq.sortHits();
         seq.rows = used ? n : 0;
       }
+    }
+
+    // takes the parts of the sequences that q has (lsseq.js describes it); turning them on starts at the first beat
+    void setSequence(JsonObject q) {
+      const bool whole = !q["r"].isNull() && !q[F("bpm")].isNull() && !q["n"].isNull();
+      bank.busy = true;
+      if (whole) { bank.keep(1); bank.orders = 0; }
+      const float bpm = q[F("bpm")] | seq.bpm;
+      if (std::isfinite(bpm)) seq.bpm = constrain(bpm, 20.0f, 300.0f);
+      setOne(0, q, whole);
+      if (q["x"].is<JsonArray>()) {
+        bank.keep(1);
+        for (JsonObject o : q["x"].as<JsonArray>()) {
+          if (bank.count >= lsseq::MAX_SEQS) break;
+          setOne(bank.count++, o, true);
+        }
+      } else for (JsonPair p : q["x"].as<JsonObject>()) {
+        const int i = atoi(p.key().c_str());
+        if (i > 0 && i < bank.count) setOne(i, p.value().as<JsonObject>(), false);
+      }
+      if (q[F("od")].is<JsonArray>()) {
+        bank.orders = 0;
+        for (JsonArray o : q[F("od")].as<JsonArray>()) {
+          if (bank.orders >= lsseq::MAX_ROWS) break;
+          lsseq::Order &w = bank.own[bank.orders++];
+          strlcpy(w.name, o[0] | "", sizeof(w.name));
+          w.n = 0;
+          for (size_t j = 1; j < o.size() && w.n < lsseq::MAX_SEQS; j++) w.of[w.n++] = constrain(o[j] | 255, 0, 255);
+        }
+      }
+      if (q[F("ld")].is<const char*>()) setLead(q[F("ld")].as<const char*>());
+      else if (whole) setLead(""); // of this controller alone
+      seqSetMs = millis(); syncCount = 0;
       const JsonVariant sw = q["on"]; // 0 or 1; also true, false and "t" (the other way round)
       const bool on = sw.is<int>() ? sw.as<int>() != 0 : getBoolVal(sw, seq.on);
       if (on && !seq.on) { seq.pos = 0.0f; seq.loops = 0; seq.seed = hw_random(); seqMs = millis(); }
       seq.on = on;
-      const float at = q["p"] | -1.0f; // tap tempo puts a beat where the finger was
-      if (at >= 0.0f && at < 1000.0f) seq.pos = at < 2 * seq.beats ? at : seq.beats + fmodf(at, seq.beats);
+      const double at = q["p"] | -1.0; // beats since the start; tap tempo puts a beat where the finger was
+      if (at >= 0.0 && at < 1e9) seq.at((uint32_t)at, at - (uint32_t)at);
+      bank.busy = false;
       stateChanged = true; // tell the other pages
     }
 
@@ -1045,15 +1088,28 @@ class LEDshiftUsermod : public Usermod {
 
     // the sequence over the finished picture: every segment with the name of a row, masks included
     void drawSequence(float dt) {
-      if (!seq.on || !seq.rows) return;
+      if (!seq.on || !bank.any()) return;
       seq.advance(dt);
+      if (bank.busy) return;
+      bank.follow();
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
+      // what lies lowest on its layer first; layers can have another order
+      for (int pass = 0; pass < bank.count; pass++) for (int i = 0; i < bank.count; i++) if (!bank.s[i].muted && (bank.orders || i == pass)) drawRows(i, pass);
+    }
+
+    // the rows of sequence number that are the pass'th from below on their layer
+    void drawRows(int number, int pass) {
+      const lsseq::Seq &seq = bank.s[number];
+      if (!seq.rows) return;
       const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
       lsseq::Picks picks;
       if (seq.random) lsseq::pickRows(seq, picks);
       for (unsigned r = 0; r < seq.rows; r++) {
         const lsseq::Row &row = seq.row[r];
         if (!row.count && !seq.random) continue;
+        uint8_t lies[lsseq::MAX_SEQS];
+        bank.orderOf(row.name, lies);
+        if (lies[pass] != number) continue;
         lsseq::Stages st;
         if (seq.random) lsseq::randomStages(seq, picks, r, st); else lsseq::stages(seq, row, st);
         if (st.n == 0 && seq.base() >= 1.0f) continue;
@@ -1078,7 +1134,7 @@ class LEDshiftUsermod : public Usermod {
             if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start, grad); // on a matrix they move along the rows
             const uint32_t c = strip.getPixelColor(at);
             if (seq.blend) {
-              const auto ch = [this, &g](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v) + 0.5f); };
+              const auto ch = [&seq, &g](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v) + 0.5f); };
               strip.setPixelColor(at, RGBW32(ch(0, R(c)), ch(1, G(c)), ch(2, B(c)), (uint8_t)min(255.0f, W(c) * (g.a + g.m))));
               continue;
             }
@@ -1107,12 +1163,31 @@ class LEDshiftUsermod : public Usermod {
       pt[F("rr")] = paintRipReach;
       pt[F("wf")] = paintFalloff;
       pt[F("cy")] = paintCycle;
-      if (!seq.rows) return;
+      if (!bank.any()) return;
       JsonObject q = ls.createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
+      q[F("bpm")] = seq.bpm;
+      q["p"] = seq.on ? (double)seq.whole() + seq.part() : 0.0;
+      if (seqLead[0]) q[F("ld")] = (const char*)seqLead;
+      addOne(q, seq);
+      if (bank.count < 2) return;
+      JsonArray more = q.createNestedArray("x");
+      for (int i = 1; i < bank.count; i++) addOne(more.createNestedObject(), bank.s[i]);
+      if (!bank.orders) return;
+      JsonArray od = q.createNestedArray(F("od"));
+      for (int i = 0; i < bank.orders; i++) {
+        JsonArray o = od.createNestedArray();
+        o.add((const char*)bank.own[i].name);
+        for (int j = 0; j < bank.own[i].n; j++) o.add(bank.own[i].of[j]);
+      }
+    }
+
+    // the settings and blocks of one sequence
+    void addOne(JsonObject q, const lsseq::Seq &seq) {
+      if (seq.title[0]) q[F("nm")] = (const char*)seq.title;
+      if (seq.muted) q[F("mu")] = 1;
       q["n"] = seq.beats;
       q["u"] = lsseq::TICKS;
-      q[F("bpm")] = seq.bpm;
       q[F("at")] = seq.attack;
       q[F("ho")] = seq.hold;
       q[F("de")] = seq.decay;
@@ -1124,8 +1199,6 @@ class LEDshiftUsermod : public Usermod {
       q[F("tl")] = seq.tail;
       q[F("rn")] = seq.random ? 1 : 0;
       q[F("nr")] = seq.noRepeat ? 1 : 0;
-      q["p"] = seq.on ? seq.pos : 0.0f;
-      if (seqLead[0]) q[F("ld")] = (const char*)seqLead;
       JsonArray rows = q.createNestedArray("r");
       for (unsigned r = 0; r < seq.rows; r++) {
         JsonArray row = rows.createNestedArray();
@@ -1280,7 +1353,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
-      ls[F("seq")] = 2;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers
+      ls[F("seq")] = 3;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers, 3: and several on top of each other
       ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
       ls[F("slots")] = MAX_SLOT;
       ls[F("fw")] = LEDSHIFT_FW; // the app offers newer ones
