@@ -323,6 +323,9 @@ matter which of them the pages are opened from. Switching one off takes it out. 
 - **Layers** lists the layers of all of them under their controller's name. Looks, the sequence and the
   preview at the top are the current controller's; the layers of the others are folded, and a tap on
   one makes its controller the current one and unfolds it.
+- **Paint**: the brush panel and the lights in front show all of them, one under the other. A stroke, ripple or explosion
+  runs on from one to the next as they lie on the screen (`beside()` in `lslive.js`), **Clear all** clears all, and the brush's
+  settings go to each (`paintPut()`, `paintShare()`), except **Closed rings**.
 - **Copy to…** also copies to layers on other controllers. Effects and gradients go by name, and a
   gradient of your own that is missing there is added.
 - **Play** has one board for all of them, kept on the first controller of the list. A control can move
