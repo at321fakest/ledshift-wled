@@ -253,7 +253,8 @@ function start(HOST, KEY, SEED) {
 				const l = g.n || 'Layer ' + (g.id + 1), key = l + '/' + g.start + '-' + g.stop;
 				if (done[key]) return;
 				done[key] = 1;
-				at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i]); });
+				const lv = self.LSSeq.level(g, S.seg);
+				if (lv > 0) at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i], lv); });
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;

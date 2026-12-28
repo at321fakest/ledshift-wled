@@ -287,10 +287,10 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
   return g;
 }
 
-// channel k (0..255) of an LED that plays x, with g on it; onto() in lsseq.js
-inline float onto(const Seq &s, const Gain &g, int k, float x) {
-  if (s.blend == 0 || g.m <= 0.001f) return fminf(255.0f, x * g.a + g.b[k]);
-  const float c = g.b[k] / g.m;
+// channel k (0..255) of an LED that plays x, with g on it; onto() in lsseq.js. level: brightness of its layer (0..1), which x already has
+inline float onto(const Seq &s, const Gain &g, int k, float x, float level) {
+  if (s.blend == 0 || g.m <= 0.001f) return fminf(255.0f, x * g.a + g.b[k] * level);
+  const float c = g.b[k] / g.m * (s.blend == 4 ? 1.0f : level);
   float f;
   switch (s.blend) {
     case 1:  f = x + (c - x * fmaxf(g.b[0], fmaxf(g.b[1], g.b[2])) / g.m / 255.0f) * s.strength; break; // black is see-through

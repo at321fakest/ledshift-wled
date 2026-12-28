@@ -1031,6 +1031,17 @@ describe('Blend of a sequence with the layers', () => {
 		const s = Object.assign(Q.read({ n: 2, bpm: 60, ho: 0.5, de: 1, bl: 1, bs: 1 }), { am: 0 }), st = Q.stages(s, [{ s: 0, len: 16, k: 0, d: 0, c: 0xFFFFFF }], 1);
 		assert.deepStrictEqual(Q.onto(s, Q.led(s, st, 0, 1), v).map(Math.round), [228, 153, 128]); // half faded: half of the layer
 	});
+	it('follows the brightness of the layer, in every blend', () => {
+		const lit = (bl, v, lv) => { const s = Object.assign(Q.read({ n: 2, bpm: 60, ho: 1, de: 0, bl }), { bs: 0.5 }), st = Q.stages(s, [{ s: 0, len: 16, k: 0, d: 0, c: 0x6080FF }], 0.1); return Q.onto(s, Q.led(s, st, 0, 1), v, lv); };
+		[0, 1, 2, 3, 4].forEach(bl => {
+			const full = lit(bl, [100, 40, 0], 1), half = lit(bl, [50, 20, 0], 0.5);
+			full.forEach((x, k) => assert.ok(Math.abs(x / 2 - half[k]) < 1e-6, bl + ': ' + full + ' / ' + half));
+		});
+		const g = { id: 0, start: 0, stop: 9, n: 'A', bri: 1, bm: 0 }, top = { id: 2, start: 0, stop: 9, n: 'A', bri: 51, bm: 0 }, mask = { id: 3, start: 0, stop: 9, n: 'A', bri: 255, bm: 6 }, other = { id: 1, start: 0, stop: 9, n: 'B', bri: 200, bm: 0 };
+		assert.equal(Q.level(g, [g, other]), 1 / 255);
+		assert.equal(Q.level(g, [g, other, top, mask]), 0.2); // the steps of the layer, not what lies under them
+		assert.equal(Q.level(g, [g, Object.assign({}, top, { on: false })]), 0);
+	});
 	it('is Replace in sequences from before', () => {
 		assert.equal(Q.read({ n: 2 }).bl, 0);
 		assert.ok(!Q.same({ on: 1, u: 16, r: [['A', 4096, 1]], bl: 1 }, { on: 1, u: 16, r: [['A', 4096, 1]] }));

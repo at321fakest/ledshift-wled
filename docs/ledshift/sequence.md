@@ -44,6 +44,8 @@ over all layers of one controller, on top of whatever they play.
   (`bs`). With Over, Add and Lighten the layers are always at full brightness, also between beats, so a beat never
   darkens them and **Layers** has no effect. Multiply uses the layer at full brightness on the beat, so the
   layer's own pattern shows on the beat, also when it is dark between beats (`onto()`).
+- The **brightness of a layer** (its slider in Layers, or an element of Play) dims what the sequence plays on it as
+  much as its own effect; on a layer that is off the sequence shows nothing (`level()`).
 - **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**, **Var. decay** (every LED decays at its own rate, up to about 4 times faster or slower, new for each hit; comets have no decay, so it does nothing there),
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).

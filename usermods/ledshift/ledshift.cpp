@@ -1097,6 +1097,17 @@ class LEDshiftUsermod : public Usermod {
       for (int pass = 0; pass < bank.count; pass++) for (int i = 0; i < bank.count; i++) if (!bank.s[i].muted && (bank.orders || i == pass)) drawRows(i, pass);
     }
 
+    // how bright the layer of segment number i is, 0..1: what plays over it follows that; level() in lsseq.js
+    static float layerLevel(unsigned i) {
+      const Segment &s = strip.getSegment(i);
+      const char* name = s.name ? s.name : "";
+      for (unsigned j = strip.getSegmentsNum(); j-- > 0;) {
+        const Segment &t = strip.getSegment(j);
+        if (t.isActive() && !t.blendMode && t.start == s.start && t.stop == s.stop && t.startY == s.startY && strcmp(t.name ? t.name : "", name) == 0) return t.currentBri() / 255.0f;
+      }
+      return s.currentBri() / 255.0f;
+    }
+
     // the rows of sequence number that are the pass'th from below on their layer
     void drawRows(int number, int pass) {
       const lsseq::Seq &seq = bank.s[number];
@@ -1128,17 +1139,19 @@ class LEDshiftUsermod : public Usermod {
           if (!name || !*name) { snprintf_P(unnamed, sizeof(unnamed), PSTR("Layer %u"), i + 1); name = unnamed; } // as the pages call it
           if (strncmp(name, row.name, lsseq::NAME_LEN - 1) != 0) continue;
           doneStart = s.start; doneStop = s.stop;
+          const float level = layerLevel(i);
+          if (level <= 0.0f) continue;
           for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++) {
             const unsigned at = y * width + x;
             if (at >= total) break;
             if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start, grad); // on a matrix they move along the rows
             const uint32_t c = strip.getPixelColor(at);
             if (seq.blend) {
-              const auto ch = [&seq, &g](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v) + 0.5f); };
+              const auto ch = [&seq, &g, level](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v, level) + 0.5f); };
               strip.setPixelColor(at, RGBW32(ch(0, R(c)), ch(1, G(c)), ch(2, B(c)), (uint8_t)min(255.0f, W(c) * (g.a + g.m))));
               continue;
             }
-            const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] + 0.5f), (unsigned)(g.b[1] + 0.5f), (unsigned)(g.b[2] + 0.5f)};
+            const unsigned a = g.a * 256.0f + 0.5f, add[3] = {(unsigned)(g.b[0] * level + 0.5f), (unsigned)(g.b[1] * level + 0.5f), (unsigned)(g.b[2] * level + 0.5f)};
             strip.setPixelColor(at, RGBW32(min(255U, (R(c) * a >> 8) + add[0]), min(255U, (G(c) * a >> 8) + add[1]), min(255U, (B(c) * a >> 8) + add[2]), W(c) * a >> 8));
           }
         }
