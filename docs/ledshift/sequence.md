@@ -70,6 +70,31 @@ A look saves the sequence with the layers, running or not. Playing a look withou
 the picker has **Sequence**, **Random layer** and **No repeats** (on/off, for a button), BPM, attack, hold, decay and the level between beats
 under **Everything**, once there is a sequence.
 
+## On the time of a song
+
+In the Android app the sequence screen shows the song that Spotify or another music app plays. With **Follow** on, the
+sequence stays on the beat of that song: skipping, moving and pausing included. It also works with
+headphones, because no sound is read: Android's media controls tell the app which song plays and where in it it is.
+
+- **Access**: Android calls it notification access (`SongAccess` in SongWatcher.kt). From Android 12 on the app asks for no
+  notifications with it. Android 13 and later may block the switch for apps that are not from a store: App
+  info, ⋮, **Allow restricted settings**.
+- **Tempo**: no music app tells it. Tap to the beat once, 8 times or more; the song keeps it. Taps are right to about
+  half a BPM, so tap again somewhere else in the song (20 s away or more): the whole number of beats
+  between the places makes the tempo exact (`fitPlaces()`). In a simulation with taps up to 25 ms off, 1 of 100 songs was more than 0.15 beat off
+  anywhere in four minutes after three places, 11 after two and 51 after one.
+- **Lights against the sound**: ‹ › move the lights 10 ms later or earlier, for the delay of a speaker (Bluetooth). Kept on
+  the phone, for all songs. **This is 1** makes the beat now the first of a bar.
+- **Parts**: **+ New part here** starts a part at the nearest bar. Each has a name and plays a saved sequence, a look, only
+  the layers, or goes on with what played. Tap the strip to go there.
+- **Stop** also turns Follow off.
+- Following needs a LEDshift page (Layers with its sequence screen, or Play) on the phone's screen. When it is not, the
+  controllers play on at the tempo of the song, but do not hear of a skip, a pause or a new part.
+- The songs are in `/lssong.json` on the home controller (`lssong.js` describes it). The controller needs nothing new: the page
+  sends `on`, `bpm` and `p` when the sequence is off by more than what WiFi explains, seldom more than once a minute.
+- With a made-up player and the Test Ring, sequences were within 5 ms of the song. How exact the position is that Spotify
+  reports has not been measured, nor has any of this on real controllers.
+
 ## How it works
 
 The controller runs it: `usermods/ledshift/ls_seq.h` has the sums, `LEDshiftUsermod::handleOverlayDraw()`
