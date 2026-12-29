@@ -142,6 +142,10 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **The grid** comes from *Listen* (Android app: the mic, for music played out loud) or from taps on the BPM. ½ and ×2
   correct a tempo heard at half or double; ‹ › slide the grid by 10 ms; *This is 1* says where a bar starts. In a song, places
   heard further on make the tempo more exact, and the mic goes off by itself after three over a minute.
+- **A song from a file** (Android app: *Load a song*) is played by the app itself (`SongFile.kt`), so its place is exact, and its
+  whole beat is read at once (`LSBeat.whole`): tempo to about 0.01 BPM, where the beats are, and a good guess of where a
+  bar starts. *Read* does it again. The sound is drawn over the grid, the bass in the accent color. Files stay on the phone
+  (at most 20 minutes each); the controller only keeps the grid and the rows. The same song in a music app gets the same grid.
 - **A block** starts on a beat, has a length, and repeats: with the chips (every beat, 2nd, 4th, … or any number of beats),
   with the round grip after the last copy (how many), or by moving a copy (how far apart). Repeats are one block: moving or
   changing one changes all. *Skip this one* leaves out a copy, *Split up* makes separate blocks.

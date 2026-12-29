@@ -73,12 +73,13 @@ describe('The timeline of a song', () => {
 describe('Hearing the beat', () => {
 	let sd = 7; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5;
 	const DRUM = { k: u => 0.7 * Math.exp(-u * 22) * Math.sin(2 * Math.PI * (50 * u + 8 * (1 - Math.exp(-u * 30)))), s: u => 0.45 * Math.exp(-u * 28) * R() * 1.8, h: u => 0.3 * Math.exp(-u * 90) * R() };
-	function sound(bpm, pat, secs, noise) { // pat: sixteenths of k(ick), s(nare), h(at); the first beat is at 0.3 s
+	const sound = (bpm, pat, secs, noise) => E.frames(samples(bpm, pat, secs, noise));
+	function samples(bpm, pat, secs, noise) { // pat: sixteenths of k(ick), s(nare), h(at); the first beat is at 0.3 s
 		const x = new Float32Array(secs * E.RATE);
 		for (let i = 0; i < x.length; i++) x[i] = noise * R();
 		for (let n = 0; ; n++) {
 			const a = Math.round((0.3 + n * 15 / bpm) * E.RATE);
-			if (a >= x.length) return E.frames(x);
+			if (a >= x.length) return x;
 			Object.keys(pat).forEach(k => { if (pat[k][n % pat[k].length] === 'x') for (let i = 0; i < E.RATE * 0.2 && a + i < x.length; i++) x[a + i] += DRUM[k](i / E.RATE); });
 		}
 	}
@@ -88,6 +89,15 @@ describe('Hearing the beat', () => {
 			const r = hear(B.detector(E.FPS), sound(bpm, pat, 14, noise)), x = (r.t / 1000 - 0.3) * bpm / 60;
 			assert.ok(r.sure); near(r.bpm, bpm, 0.3); near((x - Math.round(x)) * 60000 / bpm, 0, 12, 'ms');
 		});
+	for (const [name, bpm, pat] of [['house', 127.37, { k: 'x...', s: '....x...', h: '..x.' }], ['drum and bass', 174, { k: 'x.........x.....', s: '....x.......x...', h: 'x.x.' }]])
+		it(`reads the whole grid of ${name} from a file, with its bars`, async () => {
+			const p = E.pack(samples(bpm, pat, 70, 0.02), E.RATE), u = B.unpack(p.bytes), r = await B.whole(u.fr, p.fps, u.loud, u.bass), x = (r.b0 + p.first - 0.3) * bpm / 60;
+			near(r.bpm, bpm, 0.03); near((x - Math.round(x)) * 60000 / bpm, 0, 8, 'ms'); if (name !== 'house') assert.equal(((Math.round(x) % 4) + 4) % 4, 0); assert.ok(r.sure > 0.8); // the same kick on every beat does not say where a bar starts
+		});
+	it('reads no grid from a file without a beat', async () => {
+		const p = E.pack(samples(120, {}, 30, 0.3), E.RATE), u = B.unpack(p.bytes);
+		assert.equal(await B.whole(u.fr, p.fps, u.loud, u.bass), null);
+	});
 	it('takes half or twice the tempo when told, and holds on to it', () => {
 		const d = B.detector(E.FPS), f = sound(172, { k: 'x.......x.......', h: 'x...' }, 14, 0.02);
 		d.hint(86); near(hear(d, f).bpm, 86, 0.3); d.hint(172); near(d.read().bpm, 172, 0.5);

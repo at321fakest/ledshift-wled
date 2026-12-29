@@ -110,6 +110,18 @@ describe('Following a song', () => {
 		assert.ok(r.log.some(m => m.on === 0 && m.now === b) && !r.log.some(m => m.on === 1 && m.now > b && m.now < c));
 		near(b / 1000, 0.06 + 32 * 60 / 172, 0.27);
 	});
+	it('takes the grid of a whole file, and what is on the song stays in its place', () => {
+		const was = S.clean({ t: 'x', d: 200, bpm: 86, b0: 0.7, parts: [{ b: 40, n: 'Drop' }], tl: [{ w: { id: 'a', type: 'button', auto: 1, action: 'flash' }, ev: [{ b: 40, l: 1, r: 2, e: 60 }] }] }), t = S.timeOf(was, 40);
+		const s = S.exact(was, 172, 1.4);
+		near(S.timeOf(s, s.parts[0].b), t, 0.2); near(S.timeOf(s, s.tl[0].ev[0].b), t, 0.2); assert.equal(s.tl[0].ev[0].r, 4);
+		near(s.b0, 1.4 % (240 / 172), 1e-3); assert.ok(s.at.length === 3 && s.at[2] > 190);
+	});
+	it('knows the same song from a file and from a music app', () => {
+		const l = [S.clean({ t: 'Soul Drifter', a: 'Mr Sham G', d: 283, bpm: 172 })];
+		assert.equal(S.like(l, { t: 'Soul Drifter (Official Audio)', a: 'mr. sham g', d: 284 }).bpm, 172);
+		assert.equal(S.like(l, { t: 'Soul Drifter', a: 'Mr Sham G', d: 200 }), null);
+		assert.equal(S.like(l, { t: 'Soul Drifter', a: 'Someone else', d: 283 }), null);
+	});
 	it('does nothing without a tempo, and moves with the nudge', async () => {
 		assert.equal((await play(5, null, { song: { bpm: 0 } })).log.length, 0);
 		assert.ok((await play(20, null, { nudge: 200 })).off < 90);
