@@ -142,6 +142,9 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **The grid** comes from *Listen* (Android app: the mic, for music played out loud) or from taps on the BPM. ½ and ×2
   correct a tempo heard at half or double; ‹ › slide the grid by 10 ms; *This is 1* says where a bar starts. In a song, places
   heard further on make the tempo more exact, and the mic goes off by itself after three over a minute.
+- **A song in a music app** has a scrub bar with previous and next. Its sound is not given to other apps, so *Listen* also draws what
+  the mic hears, at its place in the song (kept in the browser, the last 20 songs). When the same song is loaded as a file
+  (title, artist and length match), the sound and the grid of the file are used instead.
 - **A song from a file** (Android app: *Load a song*) is played by the app itself (`SongFile.kt`), so its place is exact, and its
   whole beat is read at once (`LSBeat.whole`): tempo to about 0.01 BPM, where the beats are, and a good guess of where a
   bar starts. *Read* does it again. The sound is drawn over the grid, the bass in the accent color. Files stay on the phone
