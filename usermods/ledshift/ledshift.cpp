@@ -1069,11 +1069,13 @@ class LEDshiftUsermod : public Usermod {
 
   public:
     void setup() override {
-      graphMode = strip.addEffect(255, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
-      strip.addEffect(255, &mode_lsramp, _data_FX_MODE_LSRAMP);
-      strip.addEffect(255, &mode_lsnoise, _data_FX_MODE_LSNOISE);
-      strip.addEffect(255, &mode_lssolid, _data_FX_MODE_LSSOLID);
-      strip.addEffect(255, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // new ones go last: saved looks hold these numbers
+      // saved looks hold these numbers, so each effect asks for its own; a number that is taken gives any free one
+      auto add = [](uint8_t id, void (*fn)(), const char *data) { const uint8_t at = strip.addEffect(id, fn, data); return at == 255 ? strip.addEffect(255, fn, data) : at; };
+      graphMode = add(142, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
+      add(169, &mode_lsramp, _data_FX_MODE_LSRAMP); // also WLED_FX_REPLACEMENT in platformio.ini
+      add(170, &mode_lsnoise, _data_FX_MODE_LSNOISE);
+      add(171, &mode_lssolid, _data_FX_MODE_LSSOLID);
+      add(223, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // the first after WLED's own
     }
 
     void connected() override {

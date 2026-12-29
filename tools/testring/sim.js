@@ -43,6 +43,7 @@ function start(HOST, KEY, SEED) {
 	function writeFile(name, text) { db.files[name] = text; if (/^palette\d+\.json$/.test(name)) lutCache = {}; saveSoon(); }
 	const readJson = name => { try { return JSON.parse(readFile(name)); } catch (e) { return null; } };
 	const S = db.state, now = () => Date.now() - db.boot;
+	(S.seg || []).forEach(g => { if (/^RSVD/.test(SEED.effects[g.fx])) g.fx = SEED.effects.indexOf('LEDshift Ramp'); }); // an effect it had before
 	const ledCount = () => db.cfg.hw.led.ins.reduce((a, o) => a + (o.len | 0), 0) || 1;
 
 	// ---------- gradients ----------
@@ -326,6 +327,7 @@ function start(HOST, KEY, SEED) {
 	function applySeg(g, q) {
 		if (q.fx != null) {
 			let fx = num(q.fx, g.fx, SEED.effects.length - 1);
+			if (/^RSVD/.test(fxName(fx))) fx = SEED.effects.indexOf('LEDshift Ramp'); // as WLED_FX_REPLACEMENT
 			while (/^(-|RSVD)/.test(fxName(fx)) && fx < SEED.effects.length - 1) fx++;
 			if (fx !== g.fx) segRun[g.id] = {};
 			g.fx = fx;

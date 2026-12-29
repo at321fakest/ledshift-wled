@@ -719,6 +719,9 @@ Segment &Segment::setOption(uint8_t n, bool val) {
 }
 
 Segment &Segment::setMode(uint8_t fx, bool loadDefaults) {
+  #ifdef WLED_FX_REPLACEMENT // AI: what plays instead of an effect that is not built in (WLED_KEEP_FX), so an old preset does not land on whatever comes next
+  if (fx < strip.getModeCount() && strncmp_P("RSVD", strip.getModeData(fx), 4) == 0) fx = WLED_FX_REPLACEMENT;
+  #endif
   // skip reserved
   while (fx < strip.getModeCount() && strncmp_P("RSVD", strip.getModeData(fx), 4) == 0) fx++;
   if (fx >= strip.getModeCount()) fx = 0; // set solid mode
