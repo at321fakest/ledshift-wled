@@ -171,3 +171,12 @@ Art-Net output from one leader to dumb nodes stays available through WLED's own
 DDP/Art-Net settings and is not part of this screen.
 
 <!-- AI: end -->
+
+## Leaving Play
+
+What is done in Play and Timeline is for the moment: leaving (also going from Play to Timeline) puts every linked
+controller back to how it was when the page opened (`putBack()` in perform.htm sends that state as one message, with
+`{"ls":{"reload":true}}` for values moved inside steps). In ⋯, *Keep what plays now* makes the present state the one to go
+back to, and *Keep changes* turns this off. When the app is killed there is no going back.
+
+The eye opens a list of all layers to turn them on and off.

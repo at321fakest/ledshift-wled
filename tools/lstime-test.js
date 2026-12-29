@@ -17,6 +17,15 @@ describe('The timeline', () => {
 		assert.equal(T.count(q.ev[0]), 4);
 		assert.deepStrictEqual(play([q], 0, 40), [[4, '0.0'], [4.5, ''], [8, '0.1'], [8.5, ''], [12, '0.2'], [12.5, ''], [16, '0.3'], [16.5, '']]);
 	});
+	it('moves a row by its offset, and runs on into the next round of a loop', () => {
+		const q = T.clean([{ w: { action: 'flash' }, ev: [{ b: 0, l: 0.5, r: 1, e: 4 }], o: 100 }, { w: { action: 'flash' }, ev: [], o: 0 }]);
+		assert.equal(q[0].o, 100); assert.ok(!('o' in q[1]));
+		assert.equal(T.active(q[0], T.rowBeat(q[0], 1.1, 500, 4)), null); // 100 ms at 120 BPM are 0.2 beats
+		assert.equal(T.active(q[0], T.rowBeat(q[0], 1.21, 500, 4)).b, 1);
+		near(T.rowBeat(q[0], 0.1, 500, 4), 3.9, 1e-9);
+		near(T.rowBeat({ o: -100 }, 3.9, 500, 4), 0.1, 1e-9);
+		assert.equal(S.clean({ t: 'x', bpm: 120, tl: q }).tl[0].o, 100);
+	});
 	it('does not start a copy on the very end', () => assert.equal(T.count(T.block({ b: 0, l: 1, r: 1, e: 16 })), 16));
 	it('leaves out single copies', () => {
 		const q = row({ b: 0, l: 0.5, r: 1, e: 4, x: [2] });

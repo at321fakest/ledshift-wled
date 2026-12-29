@@ -135,7 +135,7 @@ first sequence starts with all of them. The grid then has the layers of each und
 
 ## The timeline: actions on the beat of a song
 
-Play › the timeline button at the top (also *Timeline* on the song card of the Sequence screen) shows the song as
+**Timeline** in the bar at the bottom (also *Timeline* on the song card of the Sequence screen) shows the song as
 rows of actions over a beat grid. An action is anything a Play button can do. The code: `lstime.js` (blocks and
 repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perform.htm` (player and screen).
 
@@ -154,6 +154,8 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **A block** starts on a beat, has a length, and repeats: with the dropdowns at the bottom (every beat, every bar, … or *Other…* for any number of beats),
   with the round grip after the last copy (how many), or by moving a copy (how far apart). Repeats are one block: moving or
   changing one changes all. *Skip this one* leaves out a copy, *Split into single blocks* makes separate ones (both under ⋯).
+- **Offset** moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
+  several at once, each a bit after the one before.
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.
