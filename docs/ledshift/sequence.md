@@ -152,8 +152,11 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **+ Add action** has a line for each action: where, what and its color. *+ Add another* starts as the same thing on the next layer. The
   lights at the top show Solid color, Strobe color and Blackout on the beat before they are added; above the rows they show what plays.
 - **A block** starts on a beat, has a length, and repeats: with the dropdowns at the bottom (every beat, every bar, … or *Other…* for any number of beats),
-  with the round grip after the last copy (how many), or by moving a copy (how far apart). Repeats are one block: moving or
+  with the handle at its end (how many; the round grip starts it), or by moving a copy (how far apart). Repeats are one block: moving or
   changing one changes all. *Skip this one* leaves out a copy, *Split into single blocks* makes separate ones (both under ⋯).
+- **Start and End** (bar.beat, 49.2.5 = bar 49, beat 2 and a half) are numbers that slide by the *Snap* grid, or are typed after a tap. The white
+  handles around the selected block do the same. The other end stays. A repeating block is cropped by whole copies, so the hits
+  in between stay where they are; a start that is typed moves them.
 - **Several blocks**: hold a block, or tap *Select*; then tap others or draw a box (two fingers move the view). They move together,
   *Copy* puts them after the last one, and *Repeat all* repeats them as one pattern every so many beats. Copies of a repeating block can be
   picked one by one: they become blocks of their own.
