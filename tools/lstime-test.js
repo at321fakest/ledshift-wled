@@ -80,6 +80,13 @@ describe('The timeline of a song', () => {
 });
 
 describe('Hearing the beat', () => {
+	it('finds how late a speaker plays a file, and is not sure when it hears something else', () => {
+		let r = 7;
+		const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, fps = 86, fr = Array.from({ length: fps * 60 }, (_, i) => i % 43 < 2 ? [1, 0.5, rnd()] : [0.05 * rnd(), 0.2 * rnd(), rnd() > 0.93 ? 0.8 : 0.1]);
+		const hear = late => Array.from({ length: fps * 8 }, (_, i) => { const t = 20 + i / fps, q = fr[Math.round((t - late) * fps)]; return [t, 0.6 * (q[0] + q[1] + q[2]) + 0.2 * rnd()]; });
+		[0, 0.21, 1.73].forEach(d => { const x = B.lag(hear(d), fr, fps, 0); assert.ok(x.sure); near(x.d, d, 0.013); });
+		assert.ok(!B.lag(Array.from({ length: fps * 8 }, (_, i) => [20 + i / fps, rnd()]), fr, fps, 0).sure);
+	});
 	let sd = 7; const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647 - 0.5;
 	const DRUM = { k: u => 0.7 * Math.exp(-u * 22) * Math.sin(2 * Math.PI * (50 * u + 8 * (1 - Math.exp(-u * 30)))), s: u => 0.45 * Math.exp(-u * 28) * R() * 1.8, h: u => 0.3 * Math.exp(-u * 90) * R() };
 	const sound = (bpm, pat, secs, noise) => E.frames(samples(bpm, pat, secs, noise));
