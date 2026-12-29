@@ -26,6 +26,17 @@ describe('The timeline', () => {
 		near(T.rowBeat({ o: -100 }, 3.9, 500, 4), 0.1, 1e-9);
 		assert.equal(S.clean({ t: 'x', bpm: 120, tl: q }).tl[0].o, 100);
 	});
+	it('takes single copies out of a block, and repeats several as a pattern', () => {
+		const q = row({ b: 0, l: 0.5, r: 1, e: 16 }, { b: 2.5, l: 0.25 }), [v, w] = q.ev, got = T.take(q, v, new Set([0, 3]));
+		assert.deepStrictEqual(got.map(x => x.b), [0, 3]);
+		assert.equal(T.copies(v).length, 14);
+		assert.deepStrictEqual(T.take(q, w, new Set([0])), [w]);
+		const p = got.concat(w).flatMap(x => T.pattern(q, x, 4, 0, 16)), only = { w: q.w, ev: p };
+		assert.deepStrictEqual(play([only], 0, 20).filter(x => x[1]).map(x => x[0]), [0, 2.5, 3, 4, 6.5, 7, 8, 10.5, 11, 12, 14.5, 15]);
+		const every = row({ b: 1, l: 0.5, r: 1, e: 9 }), n = T.pattern(every, every.ev[0], 4, 1, 17); // its first four come again
+		assert.deepStrictEqual(n.map(x => [x.b, x.r, x.e]), [[1, 4, 17], [2, 4, 17], [3, 4, 17], [4, 4, 17]]);
+		assert.equal(every.ev.length, 4);
+	});
 	it('does not start a copy on the very end', () => assert.equal(T.count(T.block({ b: 0, l: 1, r: 1, e: 16 })), 16));
 	it('leaves out single copies', () => {
 		const q = row({ b: 0, l: 0.5, r: 1, e: 4, x: [2] });
