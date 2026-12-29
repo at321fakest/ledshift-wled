@@ -157,7 +157,7 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Several blocks**: hold a block, or tap *Select*; then tap others or draw a box (two fingers move the view). They move together,
   *Copy* puts them after the last one, and *Repeat all* repeats them as one pattern every so many beats. Copies of a repeating block can be
   picked one by one: they become blocks of their own.
-- **Offset** moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
+- **Offset** (a slider to 500 ms, a number for more) moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
   several at once, each a bit after the one before.
 - **The head** has the song (tap it for another source), play, the eye (layers on and off; the pin next to a layer leaves only pinned
   ones among the strips) and ⋯ with tempo, grid, snap, zoom and sound delay. The small arrow folds the lights away.
