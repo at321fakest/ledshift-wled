@@ -132,3 +132,26 @@ first sequence starts with all of them. The grid then has the layers of each und
 - Saved, it is a preset on each of them with the same `lsa`.
 
 <!-- AI: end -->
+
+## The timeline: actions on the beat of a song
+
+Play › the timeline button at the top (also *Timeline* on the song card of the Sequence screen) shows the song as
+rows of actions over a beat grid. An action is anything a Play button can do. The code: `lstime.js` (blocks and
+repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perform.htm` (player and screen).
+
+- **The grid** comes from *Listen* (Android app: the mic, for music played out loud) or from taps on the BPM. ½ and ×2
+  correct a tempo heard at half or double; ‹ › slide the grid by 10 ms; *This is 1* says where a bar starts. In a song, places
+  heard further on make the tempo more exact, and the mic goes off by itself after three over a minute.
+- **A block** starts on a beat, has a length, and repeats: with the chips (every beat, 2nd, 4th, … or any number of beats),
+  with the round grip after the last copy (how many), or by moving a copy (how far apart). Repeats are one block: moving or
+  changing one changes all. *Skip this one* leaves out a copy, *Split up* makes separate blocks.
+- **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
+- Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
+  happen at its start. After a jump in the song the look that belongs there is played.
+- **It is the open Play page that plays it.** The controllers get the same messages as from Play buttons, so they need no
+  more memory for it, and it stops when the page is closed or the phone sleeps. Values it moves are not kept in flash.
+- **Storage:** `/lssong.json` on the first linked controller, for all songs together at most 60 songs and 100 KB; a song with five
+  rows takes about 1.7 KB. 24 rows a song, 80 blocks a row. When it is full, songs without parts and timeline go first.
+
+`node --test tools/lstime-test.js` tests blocks, repeats and hearing the beat on made-up drums. `tools/lsbeat-ears.js` does for
+it what `BeatEars.kt` does in the app: change both together.
