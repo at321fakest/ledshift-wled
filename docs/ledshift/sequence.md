@@ -149,9 +149,11 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   whole beat is read at once (`LSBeat.whole`): tempo to about 0.01 BPM, where the beats are, and a good guess of where a
   bar starts. *Read* does it again. The sound is drawn over the grid, the bass in the accent color. Files stay on the phone
   (at most 20 minutes each); the controller only keeps the grid and the rows. The same song in a music app gets the same grid.
-- **A block** starts on a beat, has a length, and repeats: with the chips (every beat, 2nd, 4th, … or any number of beats),
+- **+ Add action** has a line for each action: where, what and its color. *+ Add another* starts as the same thing on the next layer. The
+  lights at the top show Solid color, Strobe color and Blackout on the beat before they are added; above the rows they show what plays.
+- **A block** starts on a beat, has a length, and repeats: with the dropdowns at the bottom (every beat, every bar, … or *Other…* for any number of beats),
   with the round grip after the last copy (how many), or by moving a copy (how far apart). Repeats are one block: moving or
-  changing one changes all. *Skip this one* leaves out a copy, *Split up* makes separate blocks.
+  changing one changes all. *Skip this one* leaves out a copy, *Split into single blocks* makes separate ones (both under ⋯).
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.

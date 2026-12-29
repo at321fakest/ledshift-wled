@@ -126,8 +126,8 @@ other segments are added or removed. Once a controller has sections, they also s
 between flashes** instead of black. It runs on the controller (the LEDshift Strobe effect), so WiFi does
 not disturb the timing, and it starts lit when the key goes down.
 
-In the picker of a button they are under each layer (**Play over this layer**) and, for everything at
-once, under **Actions**. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
+In the picker of a button (*Where*, then *What*) they come first, under **Hit**, for a layer or for
+everything at once. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it
 falls rises from there. The page fades the opacity of the temporary segment, 25 steps a second.
 
