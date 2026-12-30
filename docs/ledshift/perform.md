@@ -129,6 +129,10 @@ not disturb the timing, and it starts lit when the key goes down.
 The swatch of any of these, and of Wipe and Comet, opens a choice of colors and gradients. A gradient lies along the
 layer and stands still in Solid color and Strobe color.
 
+A Solid color has more in there. **Color**: the gradient as a **Ramp**, as **Noise**, as **Solid** (one color for all, moved on by **Phase per hit**)
+or by **Brightness**. **Brightness**: **Solid**, **Ramp** or **Noise**, with contrast and offset. Both run with the clock, so short hits
+do not all look alike. This is the LEDshift Hit effect (226); older firmware shows the gradient standing still, or the plain color.
+
 In the picker of a button (*Where*, then *What*) they come first, under **Hit**, for a layer or for
 everything at once. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it

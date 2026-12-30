@@ -623,6 +623,50 @@ static void mode_lsglow(void) {
   }
 }
 
+static const char _data_FX_MODE_LSHIT[] PROGMEM = "LEDshift Hit@Color amount,Color speed,Color phase,Amount,Mode;!,!,!;!;1;sx=8,ix=128,c1=0,c2=8,c3=1";
+
+// One half of a hit, the place in the gradient or the brightness: a ramp (1), noise (2) or the same for all LEDs (3), 0..1
+struct HitHalf {
+  unsigned mode, kind; // kind: mirrored (ramp), octaves on top (noise)
+  float amount, turn, phase, seed;
+  HitHalf(unsigned m, uint8_t a, uint8_t speed, uint8_t ph, unsigned k, float z) : mode(m), kind(k), phase(ph / 256.0f), seed(z) {
+    const bool noisy = m == 2;
+    amount = a / (noisy ? 12.0f : 8.0f);
+    const int64_t wrap = noisy ? 4096000000LL : 2000000LL; // two turns, for the mirrored ones
+    int64_t t = ((int64_t)strip.now * lroundf((speed - 128) / 127.0f * (noisy ? 3000.0f : 2000.0f))) % wrap;
+    if (t < 0) t += wrap;
+    turn = (float)((double)t * 1e-6);
+  }
+  float at(float u) const { // u: 0..1 along the layer
+    if (mode == 3) { const float x = phase + turn; return x - floorf(x); }
+    if (mode == 1) {
+      const float x = u * amount + phase + turn, f = floorf(x);
+      return kind && ((int)f & 1) ? 1.0f - (x - f) : x - f;
+    }
+    float sum = 0.0f, all = 0.0f, a = 1.0f, f = 1.0f;
+    for (unsigned o = 0; o <= kind; o++, a *= 0.5f, f *= 2.0f) { sum += a * lsvm::noise3(u * amount * f, turn * f, seed + o * 7 + phase * 8.0f); all += a; }
+    return constrain(0.5f + (sum / all - 0.5f) * 1.6f, 0.0f, 1.0f); // noise sits near the middle
+  }
+};
+
+// For a Solid color key of Play with a pattern: color and brightness each by a ramp, noise or the same for all. The settings are
+// packed as hitBytes() in lsseq.js does: speed, intensity, custom1 = amount, speed and phase of the color; custom3 = its mode (0: color 1,
+// 4: by brightness) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind, offset,
+// value. It follows the clock and not the start of the segment, so short hits do not all look alike.
+static void mode_lshit(void) {
+  const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), color = SEGCOLOR(0);
+  const unsigned cm = SEGMENT.custom3 & 7, bm = R(q) & 3;
+  const HitHalf place(cm, SEGMENT.speed, SEGMENT.intensity, SEGMENT.custom1, SEGMENT.custom3 >> 3, 3.5f);
+  const HitHalf bright(bm, SEGMENT.custom2, R(p), G(p), (R(q) >> 2) & 3, 61.5f);
+  const float contrast = B(p) / 40.0f, offset = 0.5f + (G(q) - 128) / 127.0f, value = B(q) / 255.0f;
+  const int n = SEGLEN;
+  for (int i = 0; i < n; i++) {
+    const float u = (float)i / n, m = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value;
+    if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
+    SEGMENT.setPixelColor(i, color_fade(cm ? gradientAt(cm < 4 ? place.at(u) : m, cm == 3) : color, (uint8_t)(m * 255.0f), true));
+  }
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -1142,6 +1186,7 @@ class LEDshiftUsermod : public Usermod {
       add(223, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // the first after WLED's own
       add(224, &mode_lssweep, _data_FX_MODE_LSSWEEP);
       add(225, &mode_lsglow, _data_FX_MODE_LSGLOW);
+      add(226, &mode_lshit, _data_FX_MODE_LSHIT);
     }
 
     void connected() override {

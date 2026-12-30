@@ -205,6 +205,10 @@ function start(HOST, KEY, SEED) {
 			const at = self.LSSeq.glow({ glimmer: !!g.o2, hz: (g.sx * 256 + g.ix) / 1000, low: g.c1 / 255, much: g.c2 / 255, seed: r.seed }, (now() - r.t0) / 1000, n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
 			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i); return (lut ? lut[Math.round(p * 255)] : g.col[0]).map(v => Math.round(v * m)); });
 		}
+		if (name === 'LEDshift Hit') { // mode_lshit in ledshift.cpp
+			const at = self.LSSeq.hit({ sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3), lut = lutOf(g.pal || 0, g.col);
+			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i); return (p == null ? g.col[0] : lut[Math.round(p * 255)]).map(v => Math.round(v * m)); });
+		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
 		const e = rec && rec.fx[name];
