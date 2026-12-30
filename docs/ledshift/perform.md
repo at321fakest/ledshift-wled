@@ -121,7 +121,7 @@ other segments are added or removed. Once a controller has sections, they also s
 
 ### Solid color, strobe color and blackout
 
-**Solid color** is one steady color. **Strobe color** switches it on and off: **Speed** (0.1 to 15 Hz, or
+**Breathe** swells and falls, **Glimmer** lets single LEDs light up and fade. **Solid color** is one steady color. **Strobe color** switches it on and off: **Speed** (0.1 to 15 Hz, or
 6 to 900 BPM: tap the unit), **Lit** (how much of each cycle is on) and, under More…, **Show the layer
 between flashes** instead of black. It runs on the controller (the LEDshift Strobe effect), so WiFi does
 not disturb the timing, and it starts lit when the key goes down.

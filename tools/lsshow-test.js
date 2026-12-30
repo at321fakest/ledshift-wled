@@ -34,6 +34,16 @@ describe('The light director', () => {
 		assert.equal(of(kick.find(x => x.light === 0), 192, 384), 96);
 		l.filter(x => /Kick|Snare|Hi-hat/.test(x.n)).forEach(x => assert.equal(of(x, 0, 192) + of(x, 384, 512) + of(x, 704, 800), 0));
 	});
+	it('changes the drums where something new comes in, with a wipe over all', () => {
+		const l = show({ news: [256, 320, 416], vary: 'new' }), w = l.filter(x => x.n === 'New');
+		assert.deepStrictEqual(w.flatMap(x => starts(x).map(v => v[0])).sort((a, b) => a - b), [256, 320, 416]);
+		l.filter(x => /Kick|Snare|Hi-hat/.test(x.n)).forEach(x => assert.deepStrictEqual(x.vary, { at: 'new', do: ['col', 'light'], part: 1 }));
+		assert.ok(show({ vary: 0 }).every(x => !x.vary));
+	});
+	it('has a strobe that gets faster at the end of a build', () => {
+		const x = show().find(x => x.n === 'Build strobe');
+		assert.ok(x.rise); assert.deepStrictEqual(starts(x), [[184, 191], [504, 511]]);
+	});
 	it('has no strobe when calm, and works without drums or parts', () => {
 		assert.ok(!show({ energy: 0 }).some(x => x.act === 'strobe'));
 		assert.ok(show({ energy: 2 }).some(x => x.act === 'strobe'));

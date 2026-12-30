@@ -595,6 +595,32 @@ static void mode_lssweep(void) {
   }
 }
 
+static const char _data_FX_MODE_LSGLOW[] PROGMEM = "LEDshift Glow@Rate,Fine rate,Lowest,Amount,,Gradient,Glimmer,Again;!;!;1;sx=1,ix=0,c1=0,c2=90,o1=0,o2=0,o3=0";
+
+// For the Breathe and Glimmer keys of Play. Rate is speed × 256 + intensity in thousandths of a Hz. check2 off: all of
+// the layer swells and falls, down to custom1; on: LEDs light up and fade one by one, custom2 = how many, each at its own time
+// and strength. It starts when the segment is made and whenever check3 flips. The same as glow() in lsseq.js.
+static void mode_lsglow(void) {
+  if (SEGENV.call == 0 || SEGENV.aux0 != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; SEGENV.aux1 = hw_random16(); }
+  const uint32_t rate = (SEGMENT.speed << 8) | SEGMENT.intensity;
+  const float x = (float)(((uint64_t)(uint32_t)(strip.now - SEGENV.step) * rate) / 1000) * 0.001f; // cycles so far
+  const unsigned n = SEGLEN;
+  const uint32_t color = SEGCOLOR(0), seed = SEGENV.aux1;
+  const float low = SEGMENT.custom1 / 255.0f, much = SEGMENT.custom2 / 255.0f;
+  const float breath = low + (1.0f - low) * (0.5f - 0.5f * cos_approx(TWO_PI * (x - floorf(x))));
+  for (unsigned i = 0; i < n; i++) {
+    float m = breath, place = (i + 0.5f) / n;
+    if (SEGMENT.check2) {
+      const float own = x * (0.6f + 0.8f * lsseq::hash(i, seed + 1)) + lsseq::hash(i, seed), s = sin_approx(PI * (own - floorf(own)));
+      const uint32_t no = (uint32_t)own * 2; // which time it is for this LED
+      m = lsseq::hash(i, no + 101) < much ? s * s * (0.35f + 0.65f * lsseq::hash(i, no + 102)) : 0.0f;
+      place = lsseq::hash(i, no + 103);
+    }
+    if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
+    SEGMENT.setPixelColor(i, color_fade(SEGMENT.check1 ? gradientAt(place, false) : color, (uint8_t)(m * 255.0f), true));
+  }
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -1113,6 +1139,7 @@ class LEDshiftUsermod : public Usermod {
       add(171, &mode_lssolid, _data_FX_MODE_LSSOLID);
       add(223, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // the first after WLED's own
       add(224, &mode_lssweep, _data_FX_MODE_LSSWEEP);
+      add(225, &mode_lsglow, _data_FX_MODE_LSGLOW);
     }
 
     void connected() override {

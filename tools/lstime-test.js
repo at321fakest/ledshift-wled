@@ -176,5 +176,17 @@ describe('Hearing the beat', () => {
 		const s = { bpm: 120, b0: 0 };
 		assert.ok(B.against(s, 10.02, 120.4).fits); assert.ok(!B.against(s, 10.25, 120).fits); assert.ok(!B.against(s, 10, 60).fits); assert.ok(B.against({ bpm: 0 }, 3, 99).fits);
 	});
+	it('changes where something new comes in, after 32 beats at the latest, not in the last half before the next part', () => {
+		assert.deepStrictEqual(T.marks([0, 64, 200], [80, 112], 'new', 260).map(m => m.b), [0, 32, 64, 80, 112, 144, 176, 200, 232]);
+		assert.deepStrictEqual(T.marks([0, 40], [], 16, 72).map(m => [m.b, m.k]), [[0, 0], [16, 1], [32, 2], [40, 0], [56, 1]]);
+		const m = T.marks([], [], 16, 64), q = { vary: { at: 16, do: ['col'] }, ev: [{ b: 20 }] };
+		assert.deepStrictEqual([20, 31, 32, 48, 63].map(b => T.changes(q, m, b)), [0, 0, 1, 2, 2]);
+		assert.equal(T.changes({ ev: q.ev }, m, 40), 0);
+	});
+	it('keeps only what it knows of a change', () => {
+		const w = { action: 'flash' }, ev = [{ b: 0, l: 1 }], of = vary => T.clean([{ w, ev, vary }])[0].vary;
+		assert.deepStrictEqual(of({ at: 'new', do: ['light', 'x', 'col'], pal: 'Hologram' }), { at: 'new', do: ['col', 'light'], pal: 'Hologram' });
+		assert.equal(of({ at: 16, do: [] }), undefined); assert.equal(of({ at: 0, do: ['col'] }), undefined);
+	});
 });
 // AI: end

@@ -189,6 +189,14 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   `DrumBands.kt`; the bars of a part are laid over each other, so what is always there stays). Patterns are 1, 2 or 4 bars long; fills are not
   found. For a file, or what was heard of a song. *Look for* sets how strong a hit has to be. A drum that is not found, or any other, can be
   a steady beat instead (every beat, 2 and 4, …), which leaves the quiet parts out and needs only a grid.
+- **Changes** (of a block, or *Change* under ⋯ › Song for all rows) lets a row change its color, action or light as the song goes on: where bass, drums,
+  melody or hats come in or go (`LSBeat.turns`: 4 bars before a place laid beside the 4 after it; at the latest every 32 beats), or every 8 to 64 beats. The blocks show
+  the colors they will have, and the part names over the grid what is new. It is `vary` of a row (lstime.js); the places are `nw` of a song.
+- **Kinds of actions** in + Add action and Replace: *Hits*, *Moments*, *Looks* and *Adjust*. Moments find their own places by the parts of the song:
+  a strobe that gets faster (or a slow wipe) on build-ups, dark before drops, a hit on drops, comets or breathing in quiet parts, a wipe where something new comes
+  in. In a song without a part named Build the 16 beats before each drop count.
+- **Breathe and Glimmer** run on the controller with the LEDshift Glow effect (number 225): a breath is as long as its block unless it has a speed;
+  in a glimmer each LED comes and goes at its own time.
 - **Presets** (below the grid) are versions of the timeline with a name, at most 12 for a song (`pre` in lssong.js). One of another song can be put on
   this one: it goes by the beats, what went on to the end of that song goes on to the end of this one (`LSTime.carried`).
 - **The bin** deletes all blocks of the song after asking; ↶ brings them back.
