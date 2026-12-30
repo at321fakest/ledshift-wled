@@ -25,6 +25,34 @@ describe('A song', () => {
 	});
 });
 
+describe('Presets of a song', () => {
+	const rows = () => [{ w: { id: 'a', action: 'flash' }, ev: [{ b: 4, l: 1, r: 2, e: 560 }, { b: 300, l: 1 }] }];
+	it('are kept with it, one per name, and none leaves no trace', () => {
+		const s = song({ bpm: 120, pre: [{ n: 'A', tl: rows() }, { n: 'A', tl: rows() }, { n: '', tl: rows() }, { n: 'B', tl: [] }, null] });
+		assert.deepStrictEqual(s.pre.map(p => p.n), ['A']);
+		assert.deepStrictEqual(S.clean(JSON.parse(JSON.stringify(s))), s);
+		assert.ok(!('pre' in song({ pre: [] })));
+	});
+	it('keep their time when the grid changes, also with an empty timeline', () => {
+		const s = song({ bpm: 120, b0: 0, pre: [{ n: 'A', tl: rows() }] });
+		const sec = () => S.timeOf(s, s.pre[0].tl[0].ev[1].b);
+		near(sec(), 150, 1e-3);
+		S.retempo(s, 60, 10); near(sec(), 150, 1e-3);
+		S.setOne(s, 1); near(sec(), 150, 1e-3);
+	});
+	it('are not dropped before songs with only a tempo', () => {
+		let l = [song({ t: 'mine', bpm: 120, pre: [{ n: 'A', tl: rows() }] })];
+		for (let i = 0; i < 70; i++) l = S.put(l, song({ t: 'x' + i, bpm: 100 }));
+		assert.ok(l.some(x => x.t === 'mine' && x.pre));
+	});
+	it('go to a song of another length', () => {
+		const T = require('../wled00/data/lsmap/lstime.js'), at = end => T.carried(S.clean({ t: 'x', tl: rows() }).tl, 560, end)[0].ev.map(v => [v.b, v.e]);
+		assert.deepStrictEqual(at(800), [[4, 800], [300, 0]]);
+		assert.deepStrictEqual(at(200), [[4, 200]]);
+		assert.deepStrictEqual(T.carried(S.clean({ t: 'x', tl: rows() }).tl, 560, 4), []);
+	});
+});
+
 describe('Tapping a song', () => {
 	const run = (was, bpm, b0, from, n, hand) => { // n taps from second `from` on; what the page makes of them
 		const tap = Q.tapper(), first = Math.ceil((from - b0) * bpm / 60);

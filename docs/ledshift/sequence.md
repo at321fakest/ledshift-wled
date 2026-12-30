@@ -184,6 +184,9 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Drums** (⋯) makes rows of the kick, snare and hi-hat of a song, for all of it or one part (`LSBeat.drums`: five bands,
   `DrumBands.kt`; the bars of a part are laid over each other, so what is always there stays). Patterns are 1, 2 or 4 bars long; fills are not
   found. For a file, or a song that was learned.
+- **Presets** (below the grid) are versions of the timeline with a name, at most 12 for a song (`pre` in lssong.js). One of another song can be put on
+  this one: it goes by the beats, what went on to the end of that song goes on to the end of this one (`LSTime.carried`).
+- **The bin** deletes all blocks of the song after asking; ↶ brings them back.
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.
