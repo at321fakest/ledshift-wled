@@ -564,7 +564,7 @@ static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine ti
 // Color 1 (or the gradient) runs over the layer once, for the Wipe and Comet keys of Play. Time is speed × 256 + intensity
 // in ms. check2 off: a wipe, which stays; on: a comet with a tail of custom1. custom3: forward, backward, both ways from
 // the start, both ways to it; its upper bits (0 to 7): how unevenly the tail fades. Color 2: the head of a comet, black =
-// as its tail. custom2: where the start is, 0 to 255 along the layer; past the end it goes on at the
+// as its tail; the red of color 3: how much of its light it loses on the way, 255 = all. custom2: where the start is, 0 to 255 along the layer; past the end it goes on at the
 // beginning, as on a ring. It starts when the segment is made. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
 static void mode_lssweep(void) {
   if (SEGENV.call == 0) { SEGENV.step = strip.now; SEGENV.aux1 = hw_random16(); }
@@ -574,6 +574,7 @@ static void mode_lssweep(void) {
   const float start = SEGMENT.custom2 / 255.0f;
   const float uneven = (SEGMENT.custom3 >> 2) / 7.0f * 0.85f, head = fmaxf(2.0f / n, tail * 0.15f); // how long the head is
   const uint32_t color = SEGCOLOR(0), headColor = SEGCOLOR(1);
+  const float dim = R(SEGCOLOR(2)) / 255.0f;
   for (unsigned i = 0; i < n; i++) {
     float u = (i + 0.5f) / n - start + (way > 1 ? 0.5f : 0.0f);
     u -= floorf(u);
@@ -583,6 +584,7 @@ static void mode_lssweep(void) {
       const float d = x * (1.0f + tail) - v, near = 1.0f - d / (uneven > 0.0f ? tail * (1.0f - uneven * lsseq::hash(i, SEGENV.aux1)) : tail); // d: how far behind the head
       if (headColor) lead = fmaxf(0.0f, fminf(1.0f, 2.0f - 2.0f * d / head));
       m = d < 0.0f ? fmaxf(0.0f, 1.0f + d / edge) : near > 0.0f ? near * near : 0.0f;
+      m *= 1.0f - dim * v; // an LED keeps what the head had when it came by
       place = fmaxf(0.0f, fminf(1.0f, near));
     } else m = fmaxf(0.0f, fminf(1.0f, (x * (1.0f + edge) - v) / edge));
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
