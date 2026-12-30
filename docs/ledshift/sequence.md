@@ -159,7 +159,9 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   in between stay where they are; a start that is typed moves them.
 - **Hold a block** for its menu (edit, copy, make a repeat its own block, leave one out, delete).
 - **Wipe and Comet** run once over a layer, as long as the block or in a time of their own, so hits can overlap: each is a temporary segment
-  with the LEDshift Sweep effect (number 224), up to 6 at once for a row.
+  with the LEDshift Sweep effect (number 224), up to 6 at once for a row. *Start %* is where it begins; past the end
+  it goes on at the beginning, as on a ring. A comet can have a head of its own color, a gradient as its tail, and *Var. decay* lets every LED of
+  the tail fade at its own rate (`LSSeq.sweep` and `mode_lssweep` draw the same).
 - **Several blocks**: hold a finger anywhere and draw a box, or tap *Select*; then tap others or draw more boxes (two fingers move the view). They move together,
   *Copy* puts them after the last one, and *Repeat all* repeats them as one pattern every so many beats. Copies of a repeating block can be
   picked one by one: they become blocks of their own.

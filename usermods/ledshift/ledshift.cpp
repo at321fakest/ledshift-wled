@@ -559,26 +559,36 @@ static void mode_lsstrobe(void) {
   SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK);
 }
 
-static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Comet,Way,Gradient;!;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0";
+static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Start,Way,Gradient,Comet;!,Head;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0,o2=1";
 
 // Color 1 (or the gradient) runs over the layer once, for the Wipe and Comet keys of Play. Time is speed × 256 + intensity
-// in ms. custom2 0: a wipe, which stays; else a comet with a tail of custom1. custom3: forward, backward, from the middle,
-// to the middle. It starts when the segment is made. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
+// in ms. check2 off: a wipe, which stays; on: a comet with a tail of custom1. custom3: forward, backward, both ways from
+// the start, both ways to it; its upper bits (0 to 7): how unevenly the tail fades. Color 2: the head of a comet, black =
+// as its tail. custom2: where the start is, 0 to 255 along the layer; past the end it goes on at the
+// beginning, as on a ring. It starts when the segment is made. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
 static void mode_lssweep(void) {
-  if (SEGENV.call == 0) SEGENV.step = strip.now;
+  if (SEGENV.call == 0) { SEGENV.step = strip.now; SEGENV.aux1 = hw_random16(); }
   const unsigned n = SEGLEN, way = SEGMENT.custom3 & 3;
   const float ms = max(1, (SEGMENT.speed << 8) | SEGMENT.intensity), x = fminf(1.0f, (strip.now - SEGENV.step) / ms);
   const float tail = 0.05f + 0.95f * SEGMENT.custom1 / 255.0f, edge = (way > 1 ? 3.0f : 1.5f) / n;
-  const uint32_t color = SEGCOLOR(0);
+  const float start = SEGMENT.custom2 / 255.0f;
+  const float uneven = (SEGMENT.custom3 >> 2) / 7.0f * 0.85f, head = fmaxf(2.0f / n, tail * 0.15f); // how long the head is
+  const uint32_t color = SEGCOLOR(0), headColor = SEGCOLOR(1);
   for (unsigned i = 0; i < n; i++) {
-    const float u = (i + 0.5f) / n, mid = fabsf(2.0f * u - 1.0f), v = way == 1 ? 1.0f - u : way == 2 ? mid : way == 3 ? 1.0f - mid : u;
-    float m, place = v;
-    if (SEGMENT.custom2) {
-      const float d = x * (1.0f + tail) - v, near = 1.0f - d / tail; // d: how far behind the head
+    float u = (i + 0.5f) / n - start + (way > 1 ? 0.5f : 0.0f);
+    u -= floorf(u);
+    const float mid = fabsf(2.0f * u - 1.0f), v = way == 1 ? 1.0f - u : way == 2 ? mid : way == 3 ? 1.0f - mid : u;
+    float m, place = v, lead = 0.0f;
+    if (SEGMENT.check2) {
+      const float d = x * (1.0f + tail) - v, near = 1.0f - d / (uneven > 0.0f ? tail * (1.0f - uneven * lsseq::hash(i, SEGENV.aux1)) : tail); // d: how far behind the head
+      if (headColor) lead = fmaxf(0.0f, fminf(1.0f, 2.0f - 2.0f * d / head));
       m = d < 0.0f ? fmaxf(0.0f, 1.0f + d / edge) : near > 0.0f ? near * near : 0.0f;
       place = fmaxf(0.0f, fminf(1.0f, near));
     } else m = fmaxf(0.0f, fminf(1.0f, (x * (1.0f + edge) - v) / edge));
-    SEGMENT.setPixelColor(i, m > 0.0f ? color_fade(SEGMENT.check1 ? gradientAt(place, false) : color, (uint8_t)(m * 255.0f), true) : BLACK);
+    if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
+    uint32_t c = SEGMENT.check1 ? gradientAt(place, false) : color;
+    if (lead > 0.0f) c = color_blend(c, headColor, (uint8_t)(lead * 255.0f));
+    SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
   }
 }
 

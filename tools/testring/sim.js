@@ -185,9 +185,9 @@ function start(HOST, KEY, SEED) {
 			return new Array(n).fill(fract((now() - r.t0) / 1000 * hz) < Math.max(g.c1 / 255, 0.024 * hz) ? g.col[0] : [0, 0, 0]);
 		}
 		if (name === 'LEDshift Sweep') { // mode_lssweep in ledshift.cpp
-			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; }
-			const at = self.LSSeq.sweep(!!g.c2, g.c3 & 3, 0.05 + 0.95 * g.c1 / 255, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
-			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i), c = lut ? lut[Math.round(p * 255)] : g.col[0]; return m > 0 ? c.map(v => Math.round(v * m)) : [0, 0, 0]; });
+			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; r.seed = Math.floor(Math.random() * 65536); }
+			const at = self.LSSeq.sweep({ comet: !!g.o2, way: g.c3 & 3, start: g.c2 / 255, tail: 0.05 + 0.95 * g.c1 / 255, va: (g.c3 >> 2) / 7, seed: r.seed }, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
+			return Array.from({ length: n }, (_, i) => { const [m, p, h] = at(i), tail = lut ? lut[Math.round(p * 255)] : g.col[0], top = g.col[1], c = Math.max(...top) ? tail.map((v, k) => v + (top[k] - v) * h) : tail; return m > 0 ? c.map(v => Math.round(v * m)) : [0, 0, 0]; });
 		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
