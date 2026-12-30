@@ -545,7 +545,7 @@ static void mode_lssolid(void) {
   SEGMENT.fill(gradientAt(Level()(u - floorf(u)), true));
 }
 
-static const char _data_FX_MODE_LSSTROBE[] PROGMEM = "LEDshift Strobe@Rate,Fine rate,Lit;!;;1;sx=31,ix=64,c1=128";
+static const char _data_FX_MODE_LSSTROBE[] PROGMEM = "LEDshift Strobe@Rate,Fine rate,Lit,,,Gradient;!;!;1;sx=31,ix=64,c1=128,o1=0";
 
 // Color 1 on and off, for the Strobe color key of Play. Rate is speed × 256 + intensity in thousandths
 // of a Hz, custom1 the lit part of each cycle (255 = all). It starts lit when the segment is made, and
@@ -556,7 +556,9 @@ static void mode_lsstrobe(void) {
   const uint32_t rate = (SEGMENT.speed << 8) | SEGMENT.intensity;
   const uint32_t at = ((uint64_t)(uint32_t)(strip.now - SEGENV.step) * rate) % CYCLE;
   const uint32_t lit = max((uint32_t)(SEGMENT.custom1 * (CYCLE / 255)), (uint32_t)(FRAMETIME * rate));
-  SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK);
+  if (at >= lit || !SEGMENT.check1) { SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK); return; }
+  const int len = SEGLEN;
+  for (int i = 0; i < len; i++) SEGMENT.setPixelColor(i, gradientAt((float)i / len, false)); // Gradient: along the LEDs, as Ramp has it
 }
 
 static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Start,Way,Gradient,Comet,Again;!,Head;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0,o2=1,o3=0";

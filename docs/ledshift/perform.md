@@ -126,6 +126,9 @@ other segments are added or removed. Once a controller has sections, they also s
 between flashes** instead of black. It runs on the controller (the LEDshift Strobe effect), so WiFi does
 not disturb the timing, and it starts lit when the key goes down.
 
+The swatch of any of these, and of Wipe and Comet, opens a choice of colors and gradients. A gradient lies along the
+layer and stands still in Solid color and Strobe color.
+
 In the picker of a button (*Where*, then *What*) they come first, under **Hit**, for a layer or for
 everything at once. The panel has the color, **Attack** (how long it rises) and **Decay** (how long
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it

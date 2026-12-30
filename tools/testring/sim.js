@@ -192,7 +192,8 @@ function start(HOST, KEY, SEED) {
 		if (name === 'LEDshift Strobe') {
 			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; }
 			const hz = (g.sx * 256 + g.ix) / 1000;
-			return new Array(n).fill(fract((now() - r.t0) / 1000 * hz) < Math.max(g.c1 / 255, 0.024 * hz) ? g.col[0] : [0, 0, 0]);
+			const on = fract((now() - r.t0) / 1000 * hz) < Math.max(g.c1 / 255, 0.024 * hz), lut = on && g.o1 ? lutOf(g.pal || 0, g.col) : null;
+			return lut ? Array.from({ length: n }, (_, i) => lut[Math.round(i / n * 255)]) : new Array(n).fill(on ? g.col[0] : [0, 0, 0]);
 		}
 		if (name === 'LEDshift Sweep') { // mode_lssweep in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.seed = Math.floor(Math.random() * 65536); }
