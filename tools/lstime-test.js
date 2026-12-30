@@ -121,6 +121,14 @@ describe('Hearing the beat', () => {
 		assert.deepStrictEqual(on(x.kick), [0, 0.5, 2.5, 4, 6.5]);
 		assert.deepStrictEqual(on(x.snare), [1, 3, 5, 7]);
 		assert.deepStrictEqual(x.hat, [{ b: 0, r: 0.5, e: 96 }]);
+		// the first third was not heard: the drums are found there all the same
+		const loud = new Float32Array(n).fill(0.5), part = five.slice();
+		loud.fill(0, 0, Math.floor(n * 0.34)); part.fill(0, 0, Math.floor(n * 0.34) * 5);
+		const y = B.drums({ five: part, loud, fps, first: 0 }, { bpm, b0: 0 }, d, []);
+		assert.deepStrictEqual([on(y.kick), on(y.snare)], [[0, 0.5, 2.5, 4, 6.5], [1, 3, 5, 7]]);
+		// the right grid fits better than one that is off or has another tempo
+		const f = (q, b0) => B.fit({ five, fps, first: 0 }, { bpm: q, b0 }, d);
+		assert.ok(f(bpm, 0) > 1.3 * f(bpm + 0.7, 0) && f(bpm, 0) > 1.3 * f(bpm, 0.1), [f(bpm, 0), f(bpm + 0.7, 0), f(bpm, 0.1)].join());
 	});
 	it('finds how late a speaker plays a file, and is not sure when it hears something else', () => {
 		let r = 7;

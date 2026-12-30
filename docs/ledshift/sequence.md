@@ -183,7 +183,8 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   with the timeline or Play open, and with *Make a show for each* gives it one.
 - **Drums** (⋯) makes rows of the kick, snare and hi-hat of a song, for all of it or one part (`LSBeat.drums`: five bands,
   `DrumBands.kt`; the bars of a part are laid over each other, so what is always there stays). Patterns are 1, 2 or 4 bars long; fills are not
-  found. For a file, or a song that was learned.
+  found. For a file, or what was heard of a song. *Look for* sets how strong a hit has to be. A drum that is not found, or any other, can be
+  a steady beat instead (every beat, 2 and 4, …), which leaves the quiet parts out and needs only a grid.
 - **Presets** (below the grid) are versions of the timeline with a name, at most 12 for a song (`pre` in lssong.js). One of another song can be put on
   this one: it goes by the beats, what went on to the end of that song goes on to the end of this one (`LSTime.carried`).
 - **The bin** deletes all blocks of the song after asking; ↶ brings them back.

@@ -38,7 +38,9 @@ describe('Presets of a song', () => {
 		const sec = () => S.timeOf(s, s.pre[0].tl[0].ev[1].b);
 		near(sec(), 150, 1e-3);
 		S.retempo(s, 60, 10); near(sec(), 150, 1e-3);
+		assert.ok(!('one' in s));
 		S.setOne(s, 1); near(sec(), 150, 1e-3);
+		assert.equal(S.clean(s).one, 1);
 	});
 	it('are not dropped before songs with only a tempo', () => {
 		let l = [song({ t: 'mine', bpm: 120, pre: [{ n: 'A', tl: rows() }] })];
