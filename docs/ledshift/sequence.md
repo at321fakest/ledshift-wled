@@ -177,6 +177,9 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   it, or give it a look. For a song in a music app *Learn it* listens while it plays once to its end, which also gives its
   tempo. The app sees the sound the phone itself plays (`InsideEars.kt`, Android's visualizer interface; not when it is cast), and uses the mic
   where that is blocked. Verse and chorus are not told apart. Checked on 11 house, techno and drum and bass songs.
+- **Use phone sound** (⋯, offered by itself when learning falls back to the mic; Android 10 and later) takes the sound of the music apps the way a
+  screen recorder does (`PhoneSound.kt`): Android asks for it once for each start of the app. No picture is made. It does not hear a song
+  that is cast, or an app that forbids it.
 - **Show** (⋯, or the button below a song that was learned) makes a light show from the parts and drums (`lsshow.js`: when what happens, `showRows()` in
   perform.htm: with which colors and lights). Its rows are marked `by: 1`; the next show replaces them, one that is changed by hand stays.
 - **Learn every song that plays** (⋯, only where the app can see the phone's own sound) learns each new song of a music app while it plays
