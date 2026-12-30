@@ -177,6 +177,9 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   it, or give it a look. For a song in a music app *Study the song* listens while it plays once to its end, which also gives its
   tempo. The app sees the sound the phone itself plays (`InsideEars.kt`, Android's visualizer interface; not when it is cast), and uses the mic
   where that is blocked. Verse and chorus are not told apart. Checked on 11 house, techno and drum and bass songs.
+- **Drums** (⋯) makes rows of the kick, snare and hi-hat of a song, for all of it or one part (`LSBeat.drums`: five bands,
+  `DrumBands.kt`; the bars of a part are laid over each other, so what is always there stays). Patterns are 1, 2 or 4 bars long; fills are not
+  found. For a file, or a song that was studied.
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.

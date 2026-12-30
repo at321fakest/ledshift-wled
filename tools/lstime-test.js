@@ -106,6 +106,22 @@ describe('Hearing the beat', () => {
 		w.loud.fill(0, 0, n >> 1);
 		assert.equal(B.sections(w, { bpm: 125, b0: 0 }, 128 * bar), null); // half of it is too little
 	});
+	it('finds the drums under a bass line, also when they only repeat after two bars', () => {
+		let r = 5; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, bpm = 172, fps = 86, bars = 24, d = bars * 240 / bpm, n = Math.ceil(d * fps), five = new Uint8Array(n * 5);
+		for (let i = 0; i < n * 5; i++) five[i] = rnd() * 12;
+		const hit = (b, v) => { const f = Math.round(b * 60 / bpm * fps); v.forEach((x, k) => { five[f * 5 + k] = Math.max(five[f * 5 + k], x * (0.85 + 0.3 * rnd())); }); };
+		for (let bar = 0; bar < bars; bar++) {
+			const o = bar * 4;
+			(bar % 2 ? [0, 2.5] : [0, 0.5, 2.5]).forEach(b => hit(o + b, [60, 95, 40, 35, 20]));
+			[1, 3].forEach(b => hit(o + b, [30, 40, 60, 90, 45]));
+			for (let b = 0; b < 4; b += 0.5) hit(o + b, [0, 0, 0, 15, 60]);
+			hit(o + Math.floor(rnd() * 16) / 4, [90, 60, 50, 10, 5]); // a bass note, somewhere else every time
+		}
+		const x = B.drums({ five, fps, first: 0 }, { bpm, b0: 0 }, d, []), on = l => { const o = []; for (let b = 0; b < 8; b += 0.25) if (l.some(v => b >= v.b - 1e-6 && Math.abs((b - v.b) / v.r - Math.round((b - v.b) / v.r)) < 1e-6)) o.push(b); return o; };
+		assert.deepStrictEqual(on(x.kick), [0, 0.5, 2.5, 4, 6.5]);
+		assert.deepStrictEqual(on(x.snare), [1, 3, 5, 7]);
+		assert.deepStrictEqual(x.hat, [{ b: 0, r: 0.5, e: 96 }]);
+	});
 	it('finds how late a speaker plays a file, and is not sure when it hears something else', () => {
 		let r = 7;
 		const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, fps = 86, fr = Array.from({ length: fps * 60 }, (_, i) => i % 43 < 2 ? [1, 0.5, rnd()] : [0.05 * rnd(), 0.2 * rnd(), rnd() > 0.93 ? 0.8 : 0.1]);

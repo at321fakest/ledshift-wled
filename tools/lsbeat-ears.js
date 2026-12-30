@@ -18,9 +18,20 @@ function fft(re, im) {
 		}
 	}
 }
-// samples at RATE, -1..1 -> [[low, middle, high, loudness, bass], ...]; the middle of frame i is at (i * HOP + N / 2) / RATE s
+// the five bands of the drums (DrumBands.kt): a function that takes an FFT and gives how much louder each got, 0..255
+const DRUM_FROM = [30, 110, 250, 1000, 5000], DRUM_TO = [110, 250, 1000, 4500, 11000];
+function five(rate, n) {
+	const bin = f => Math.max(1, Math.min(n / 2 - 1, Math.floor(f * n / rate + 0.5))), from = DRUM_FROM.map(bin), to = DRUM_TO.map((f, i) => Math.max(from[i] + 1, bin(f))), was = new Float32Array(n / 2);
+	let any = false;
+	return (re, im) => {
+		const v = from.map((a, b) => { let s = 0; for (let k = a; k < Math.min(to[b], n / 2); k++) { const m = Math.log1p(LOUD * Math.hypot(re[k], im[k]) / n * 4); if (any && m > was[k]) s += m - was[k]; was[k] = m; } return Math.min(255, Math.round(s / (to[b] - a) * 100)); });
+		any = true;
+		return v;
+	};
+}
+// samples at RATE, -1..1 -> [[low, middle, high, loudness, bass, and the five of the drums], ...]; the middle of frame i is at (i * HOP + N / 2) / RATE s
 function frames(x) {
-	const out = [], bins = EDGES.map(f => Math.max(1, Math.floor(f * N / RATE))), was = new Float32Array(N / 2);
+	const out = [], bins = EDGES.map(f => Math.max(1, Math.floor(f * N / RATE))), was = new Float32Array(N / 2), drum = five(RATE, N);
 	for (let p = 0; p + N <= x.length; p += HOP) {
 		const re = new Float32Array(N), im = new Float32Array(N), f = [0, 0, 0];
 		for (let i = 0; i < N; i++) re[i] = x[p + i] * win[i];
@@ -31,13 +42,13 @@ function frames(x) {
 		}
 		let all = 0, low = 0;
 		for (let k = 1; k < N / 2; k++) { const p2 = re[k] * re[k] + im[k] * im[k]; all += p2; if (k < bins[1]) low += p2; }
-		out.push(f.concat([all, low].map(p2 => 1.4 * Math.sqrt(2 * p2 / 0.375) / N)).map(v => Math.round(v * 1000) / 1000));
+		out.push(f.concat([all, low].map(p2 => 1.4 * Math.sqrt(2 * p2 / 0.375) / N)).map(v => Math.round(v * 1000) / 1000).concat(drum(re, im)));
 	}
 	return out;
 }
 // a whole file at its own rate, as bytes (LSBeat.unpack): longer frames at higher rates, so they last as long
 function pack(x, rate) {
-	const n = rate > 64000 ? 4096 : rate > 32000 ? 2048 : 1024, hop = n / 4, w = hann(n), bins = EDGES.map(f => Math.max(1, Math.floor(f * n / rate))), was = new Float32Array(n / 2), num = Math.max(0, Math.floor((x.length - n) / hop) + 1), out = Buffer.alloc(num * 8);
+	const n = rate > 64000 ? 4096 : rate > 32000 ? 2048 : 1024, hop = n / 4, w = hann(n), bins = EDGES.map(f => Math.max(1, Math.floor(f * n / rate))), was = new Float32Array(n / 2), num = Math.max(0, Math.floor((x.length - n) / hop) + 1), out = Buffer.alloc(num * 8), drums = Buffer.alloc(num * 5), drum = five(rate, n);
 	for (let i = 0; i < num; i++) {
 		const re = new Float32Array(n), im = new Float32Array(n);
 		let all = 0, low = 0;
@@ -49,9 +60,10 @@ function pack(x, rate) {
 			for (let k = bins[b]; k < bins[b + 1]; k++) { const m = Math.log1p(LOUD * Math.hypot(re[k], im[k]) / n * 4); if (i && m > was[k]) f += m - was[k]; was[k] = m; }
 			out.writeUInt16LE(Math.min(65535, Math.round(f / (bins[b + 1] - bins[b]) * 1000)), i * 8 + b * 2);
 		}
+		drum(re, im).forEach((v, k) => { drums[i * 5 + k] = v; });
 		[all, low].forEach((p, k) => out.writeUInt8(Math.min(255, Math.round(255 * 1.4 * Math.sqrt(2 * p / 0.375) / n)), i * 8 + 6 + k));
 	}
-	return { bytes: out, fps: rate / hop, first: n / 2 / rate };
+	return { bytes: out, drums, fps: rate / hop, first: n / 2 / rate };
 }
 module.exports = { pack, RATE, N, HOP, FPS: RATE / HOP, frames };
 // AI: end
