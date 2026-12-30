@@ -126,7 +126,8 @@ other segments are added or removed. Once a controller has sections, they also s
 between flashes** instead of black. It runs on the controller (the LEDshift Strobe effect), so WiFi does
 not disturb the timing, and it starts lit when the key goes down.
 
-The swatch of any of these, and of Wipe and Comet, opens a choice of colors and gradients. A gradient lies along the
+The swatch of any of these, and of Wipe and Comet, opens a choice of colors and gradients. **Colors from** fills the swatches and
+the slider below them with the colors of a gradient, also for the color a hit starts with. A gradient lies along the
 layer and stands still in Solid color and Strobe color.
 
 A Solid color has more in there. **Color**: the gradient as a **Ramp**, as **Noise**, as **Solid** (one color for all, moved on by **Phase per hit**)
