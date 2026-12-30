@@ -205,6 +205,12 @@ function start(HOST, KEY, SEED) {
 			const at = self.LSSeq.glow({ glimmer: !!g.o2, hz: (g.sx * 256 + g.ix) / 1000, low: g.c1 / 255, much: g.c2 / 255, seed: r.seed }, (now() - r.t0) / 1000, n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
 			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i); return (lut ? lut[Math.round(p * 255)] : g.col[0]).map(v => Math.round(v * m)); });
 		}
+		if (name === 'LEDshift Burst') { // mode_lsburst in ledshift.cpp
+			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.seed = Math.floor(Math.random() * 65536); }
+			const secs = v => Math.pow((v || 0) / 255, 2) * 5, lut = g.o2 ? lutOf(g.pal || 0, g.col) : null;
+			const at = self.LSSeq.burst({ size: g.sx / 255, num: g.ix & 127, at: g.ix & 128 ? g.c2 / 255 : null, spread: secs(g.c1), out: secs(g.col[2][0]), va: g.c3 / 31, sf: g.o1 ? secs(g.col[1][3]) : 0, thru: !!g.o2, seed: r.seed }, (now() - r.t0) / 1000, n);
+			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (lut ? lut[Math.round(p * 255)] : g.col[1]).slice(0, 3).map((v, k) => Math.round((v + (g.col[0][k] - v) * s) * m)); });
+		}
 		if (name === 'LEDshift Hit') { // mode_lshit in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.up = null; r.seed = Math.floor(Math.random() * 65536); }
 			if (g.o2 && r.up == null) r.up = now();

@@ -22,6 +22,7 @@ captured.effects[223] = 'LEDshift Strobe'; // newer than the capture
 captured.effects[224] = 'LEDshift Sweep';
 captured.effects[225] = 'LEDshift Glow';
 captured.effects[226] = 'LEDshift Hit';
+captured.effects[227] = 'LEDshift Burst';
 // the firmware has only some of WLED's effects built in (env:ledshift)
 const kept = /WLED_KEEP_FX=([\d,]+)/.exec(read(path.join(ROOT, 'platformio.ini')))[1].split(',').map(Number);
 captured.effects = captured.effects.map((n, i) => kept.includes(i) || /^LEDshift /.test(n) ? n : 'RSVD');

@@ -22,7 +22,7 @@ constexpr float EMBER_HZ = 25.0f, SPARK_HZ = 6.0f, SPARK_PART = 0.25f; // see ls
 constexpr int RATES = 16;          // different rates of decay, see lsseq.js
 constexpr uint32_t LAYER = 0x1000000; // color of a block that shows the layer's own effect
 constexpr uint32_t GRAD = 0x2000000;  // + a WLED palette id: a gradient
-enum Kind : uint8_t { Solid, Strobe, Own, Dark, Wipe, Comet, Fireball, Sparkle }; // from Wipe on they move
+enum Kind : uint8_t { Solid, Strobe, Own, Dark, Wipe, Comet, Fireball, Sparkle, Burst }; // from Wipe on they move
 enum Way : uint8_t { Forward, Backward, FromMiddle, ToMiddle };
 
 struct Block { uint16_t start, len; uint8_t kind, way, row; uint32_t color; }; // start and length in 1/16 of a beat; // color 0xRRGGBB, LAYER or GRAD + id
@@ -36,7 +36,8 @@ struct Seq {
   float strength = 0.5f; // of the color in 1 to 4
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   bool through = false;       // an LED goes through its gradient as it decays (fg)
-  int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none
+  int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
+  float burstSize = 0.2f; uint8_t bursts = 3; // width and number of explosions
   float startFade = 0.25f;    // seconds until that has become its own color
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
   uint8_t rows = 0;
@@ -145,7 +146,7 @@ struct Bank {
 
 // a block at work: how strong, how far across (0..1), its age in seconds
 // pal: palette id or -1; fade > 0: how far its decay is at the normal rate, every LED has its own; hit: the number for that
-struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; bool through, starts; };
+struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; bool through, starts; float spread; };
 struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing moves, no gradient and no fade of its own, every LED gets the same
 
 // how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
@@ -157,6 +158,41 @@ inline float hash(uint32_t i, uint32_t j) {
   return (h ^ (h >> 16)) / 4294967296.0f;
 }
 
+/*
+  Explosions, see burst() in lsseq.js. place < 0: at random places. at(): what the strongest one does to an LED; own: its share of
+  the decay, negative = from uneven.
+*/
+constexpr float STAGGER = 0.12f, BURST_PART = 0.3f;
+constexpr int MAX_BURST = 8;
+struct Boom {
+  float r, spread, out, toColor, uneven, centre[MAX_BURST], late[MAX_BURST];
+  int num, n;
+  bool through;
+  uint32_t seed;
+  Boom(int leds, float size, int many, float place, float spreadSec, float outSec, float toColorSec, float va, bool thru, uint32_t hit)
+    : r(fmaxf(1.5f / leds, size * 0.5f)), spread(spreadSec), out(outSec), toColor(toColorSec), uneven(va * 0.85f), num(many < 1 ? 1 : many > MAX_BURST ? MAX_BURST : many), n(leds), through(thru), seed(hit) {
+    for (int k = 0; k < num; k++) {
+      centre[k] = place >= 0.0f ? place + (float)k / num : r < 0.5f ? r + hash(seed + k, 901) * (1.0f - 2.0f * r) : 0.5f;
+      late[k] = place < 0.0f && k ? hash(seed + k, 902) * STAGGER : 0.0f;
+    }
+  }
+  void at(int i, float sec, float part, float &m, float &gone, float &lead) const {
+    const float u = (i + 0.5f) / n;
+    m = gone = lead = 0.0f;
+    if (out <= 0.0f) return;
+    for (int k = 0; k < num; k++) {
+      float d = fabsf(u - centre[k]); d -= floorf(d); d = fminf(d, 1.0f - d);
+      if (d >= r) continue;
+      const float x = d / r, age = sec - late[k] - spread * x * x;
+      if (age < 0.0f) continue;
+      const float own = (part < 0.0f ? 1.0f - uneven * hash(i, seed + k) : part) * (1.0f - 0.4f * x), g = age / (out * own);
+      if (g >= 1.0f) continue;
+      const float light = fadeLight(g, through) * fminf(1.0f, (r - d) * n);
+      if (light > m) { m = light; gone = g; lead = toColor > 0.0f ? fmaxf(0.0f, 1.0f - age / (toColor * own)) : 0.0f; }
+    }
+  }
+};
+
 // adds what block q does age beats after its start; the oldest goes when there are too many. loop: loops played before that start
 inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Stages &out) {
   const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
@@ -167,6 +203,8 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   if (flies)         e = 1.0f;
   else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
   else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay * (s.variance > 0.0f ? s.rate[0] : 1.0f)) : 0.0f; // of the slowest LED
+  const float spread = len * beat * BURST_PART;
+  if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
   if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
   if (e <= 0.0f) return;
   if (out.n == MAX_STAGES) { for (int k = 1; k < MAX_STAGES; k++) out.s[k - 1] = out.s[k]; out.n--; }
@@ -176,9 +214,10 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   const uint32_t c = q.kind == Dark || q.color >= LAYER ? 0 : q.color;
   for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
   g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
-  g.through = s.through && g.pal >= 0 && q.kind <= Wipe;
-  g.starts = s.startColor >= 0 && q.kind <= Strobe && !g.own && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade;
-  g.fade = !flies && (s.variance > 0.0f || g.through) && s.decay > 0.0f && t > hold ? (t - hold) / s.decay : 0.0f;
+  g.through = g.pal >= 0 && (q.kind == Burst || (s.through && q.kind <= Wipe));
+  g.spread = spread;
+  g.starts = !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
+  g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && s.decay > 0.0f && t > hold ? (t - hold) / s.decay : 0.0f;
   g.hit = loop * 256u + q.start;
   if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || (g.starts && s.variance > 0.0f)) out.still = false;
 }
@@ -261,9 +300,12 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
   for (int j = 0; j < st.n; j++) {
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
-    const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts) ? s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)] : 1.0f, gone = fminf(1.0f, q.fade * rate);
+    const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts || q.kind == Burst) ? s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)] : 1.0f;
+    float gone = fminf(1.0f, q.fade * rate), lead = q.starts ? 1.0f - q.t * rate / s.startFade : 0.0f;
     float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
-    if (q.kind >= Wipe) {
+    if (q.kind == Burst) {
+      Boom(n, s.burstSize, s.bursts, -1.0f, q.spread, s.decay, s.startFade, 0.0f, q.through, q.hit & 0xFFFF).at(i, q.t, 1.0f / rate, m, gone, lead);
+    } else if (q.kind >= Wipe) {
       const float mid = fabsf(2.0f * u - 1.0f), edge = (q.way >= FromMiddle ? 3.0f : 1.5f) / n;
       const float v = q.way == Backward ? 1.0f - u : q.way == FromMiddle ? mid : q.way == ToMiddle ? 1.0f - mid : u;
       if (q.kind == Wipe) { m *= fmaxf(0.0f, fminf(1.0f, (q.x * (1.0f + edge) - v) / edge)); place = v; }
@@ -289,8 +331,7 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
     }
     if (m <= 0.0f) continue;
     if (q.pal >= 0) grad(j, q.through ? gone : place, c);
-    const float lead = q.starts ? 1.0f - q.t * rate / s.startFade : 0.0f;
-    if (lead > 0.0f) for (int k = 0; k < 3; k++) c[k] += (float)((s.startColor >> (16 - 8 * k)) & 255) * lead - c[k] * lead;
+    if (lead > 0.0f && q.starts) for (int k = 0; k < 3; k++) c[k] += (float)(((s.startColor < 0 ? 0xFFFFFF : s.startColor) >> (16 - 8 * k)) & 255) * lead - c[k] * lead;
     g.a = g.a * (1.0f - m) + (q.own ? m : 0.0f);
     g.m = g.m * (1.0f - m) + (q.own ? 0.0f : m);
     for (int k = 0; k < 3; k++) g.b[k] = g.b[k] * (1.0f - m) + c[k] * m;

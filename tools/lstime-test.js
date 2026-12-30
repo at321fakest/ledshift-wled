@@ -188,5 +188,12 @@ describe('Hearing the beat', () => {
 		assert.deepStrictEqual(of({ at: 'new', do: ['light', 'x', 'col'], pal: 'Hologram' }), { at: 'new', do: ['col', 'light'], pal: 'Hologram' });
 		assert.equal(of({ at: 16, do: [] }), undefined); assert.equal(of({ at: 0, do: ['col'] }), undefined);
 	});
+	it('has the color of a hit go through the gradient and back with the beats', () => {
+		const f = T.flowed({ pal: 'Fire', per: 16, off: 0.25 });
+		assert.deepEqual([0, 8, 12, 20, 28, 32].map(b => T.flowAt(f, b)), [0.25, 0.75, 1, 0.5, 0, 0.25]);
+		assert.equal(T.flowed({ pal: '', per: 16 }), null);
+		assert.equal(T.flowed({ pal: 'Fire', per: 0 }), null);
+		assert.deepEqual(T.clean([{ w: { id: 'a', action: 'flash' }, flow: f, ev: [] }])[0].flow, f);
+	});
 });
 // AI: end

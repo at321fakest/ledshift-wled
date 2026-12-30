@@ -684,6 +684,31 @@ static void mode_lshit(void) {
   }
 }
 
+static const char _data_FX_MODE_LSBURST[] PROGMEM = "LEDshift Burst@Size,Number,Spread,Place,Uneven,Start color,Gradient,Again;!,!,!;!;1;sx=51,ix=3,c1=44,c2=0,c3=18,o1=1,o2=1,o3=0";
+
+// For the Explosion key of Play: spots that spread from a point and then fade LED by LED, through the gradient (check2) or as color 2. Speed: width as a
+// part of the layer; intensity: how many, + 128 = the first at custom2 and not at random places; custom1, the white of color 2 and the red of color 3:
+// seconds they spread, until color 1 (check1) is gone and of the decay, squared with 255 = 5 s; custom3: how unevenly. It runs
+// once from when the segment is made or check3 flips; black where nothing is, for the Lighten blend mode. The shapes are those of Boom in ls_seq.h.
+static void mode_lsburst(void) {
+  if (SEGENV.call == 0 || SEGENV.aux0 != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; SEGENV.aux1 = hw_random16(); }
+  const auto secs = [](uint8_t v) { const float x = v / 255.0f; return x * x * 5.0f; };
+  const uint32_t start = SEGCOLOR(0) & 0x00FFFFFF, color = SEGCOLOR(1) & 0x00FFFFFF;
+  const bool grad = SEGMENT.check2;
+  const int n = SEGLEN;
+  const float sec = (uint32_t)(strip.now - SEGENV.step) * 0.001f;
+  const lsseq::Boom boom(n, SEGMENT.speed / 255.0f, SEGMENT.intensity & 127, SEGMENT.intensity & 128 ? SEGMENT.custom2 / 255.0f : -1.0f,
+    secs(SEGMENT.custom1), secs(R(SEGCOLOR(2))), SEGMENT.check1 ? secs(W(SEGCOLOR(1))) : 0.0f, SEGMENT.custom3 / 31.0f, grad, SEGENV.aux1);
+  for (int i = 0; i < n; i++) {
+    float m, gone, lead;
+    boom.at(i, sec, -1.0f, m, gone, lead);
+    if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
+    uint32_t c = grad ? gradientAt(gone, false) : color;
+    if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
+    SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
+  }
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -826,10 +851,12 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; } // also those saved before there were these
+      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
       part(F("sf"), seq.startFade, 0.02f, 3);
+      part(F("bz"), seq.burstSize, 0.02f, 1);
+      seq.bursts = constrain(q[F("bc")] | (int)seq.bursts, 1, lsseq::MAX_BURST);
       float blend = whole ? 0.0f : seq.blend; // a whole sequence without it: Replace
       part(F("bl"), blend, 0, 4);
       seq.blend = blend;
@@ -871,10 +898,10 @@ class LEDshiftUsermod : public Usermod {
             const int v = r[j] | -1;
             if (v < 0) continue;
             const int start = ticks ? v & 255 : v * lsseq::TICKS, len = ticks ? (v >> 8) & 511 : (r[j + 1] | 1) * lsseq::TICKS, kind = ticks ? v >> 17 : r[j + 2] | 0;
-            if (start < end || start >= total || kind < 0 || kind > 31) continue;
+            if (start < end || start >= total || kind < 0 || kind > 63 || (kind > 31 && (kind & 7))) continue; // 32: the fourth bit of the kind
             lsseq::Block &b = seq.blocks[used++];
             b.row = n;
-            b.start = start; b.len = constrain(len, 1, total - start); b.kind = kind & 7; b.way = kind >> 3;
+            b.start = start; b.len = constrain(len, 1, total - start); b.kind = (kind & 7) + (kind >> 5) * 8; b.way = (kind >> 3) & 3;
             const uint32_t color = r[j + size - 1] | 0;
             b.color = color == lsseq::LAYER || (color >= lsseq::GRAD && color <= lsseq::GRAD + 255) ? color : color & 0xFFFFFF;
             end = start + b.len;
@@ -1208,6 +1235,7 @@ class LEDshiftUsermod : public Usermod {
       add(224, &mode_lssweep, _data_FX_MODE_LSSWEEP);
       add(225, &mode_lsglow, _data_FX_MODE_LSGLOW);
       add(226, &mode_lshit, _data_FX_MODE_LSHIT);
+      add(227, &mode_lsburst, _data_FX_MODE_LSBURST);
     }
 
     void connected() override {
@@ -1348,6 +1376,8 @@ class LEDshiftUsermod : public Usermod {
       q[F("fg")] = (int)seq.through;
       q[F("sc")] = seq.startColor;
       q[F("sf")] = seq.startFade;
+      q[F("bz")] = seq.burstSize;
+      q[F("bc")] = seq.bursts;
       q[F("am")] = seq.ambient;
       q[F("bl")] = seq.blend;
       q[F("bs")] = seq.strength;

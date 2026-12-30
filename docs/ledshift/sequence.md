@@ -215,5 +215,5 @@ it what `BeatEars.kt` does in the app: change both together.
 
 **Solid and Strobe start as** gives those blocks a color to begin with, which becomes their own within **To color** seconds.
 **Gradients › Through the fade**: the gradient of a Solid, Strobe or Wipe block does not lie along the light. Every LED starts at
-its beginning and goes through it as it decays, with Var. decay at its own speed. Both go for all blocks of the sequence
+its beginning and goes through it as it decays, with Var. decay at its own speed. An **Explosion** always does, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence
 (`sc`, `sf` and `fg` in lsseq.js) and need the firmware with them.

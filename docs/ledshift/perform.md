@@ -140,6 +140,14 @@ everything at once. The panel has the color, **Attack** (how long it rises) and 
 it falls after the key is let go). A quick tap still rises all the way, and a key hit again while it
 falls rises from there. The page fades the opacity of the temporary segment, 25 steps a second.
 
+**Explosion** sets off **How many** spots of **Size** (their width, part of the layer) at random places or always at the same one. They spread
+within **Spread** seconds, start white or as a color of their own, and then every LED fades through the gradient at its own speed
+(**Var. decay**). It is the LEDshift Burst effect (227).
+
+On the timeline, **⋯ › Song › Colors** (or *Colors through a gradient* in the menu of a block) gives every hit the color of its place in the
+song: through a gradient in so many beats and back, each row a bit further on. *Drums* and *Show* have it as **Drift**. The page works these
+colors out, so any firmware shows them.
+
 A held key puts a temporary segment (named `ls-hold`) over the LEDs it
 acts on, above every other segment, and deletes it after the decay (it stays at least 120 ms, so a tap
 still shows). The look underneath keeps running and is unchanged afterwards. The command carries

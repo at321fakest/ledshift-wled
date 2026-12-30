@@ -79,4 +79,23 @@ test('sequence: a gradient gone through in the decay, and a color to start with'
 	assert.deepEqual([seq({}).fg, seq({}).sc], [0, -1]);
 	assert.equal(Q.patched(Q.write(s), Q.write(seq({}))).fg, 0);
 });
+test('explosions: no wider than their size, the middle first, all dark at the end, others with each hit', () => {
+	const q = { size: 0.2, num: 1, at: 0.5, spread: 0.2, out: 0.5, va: 0.8, sf: 0.1, thru: true, seed: 5 }, n = 100, row = (o, t) => { const at = Q.burst(Object.assign({}, q, o), t, n); return Array.from({ length: n }, (_, i) => at(i)); };
+	const lit = r => r.map((x, i) => x[0] > 0 ? i : -1).filter(i => i >= 0);
+	assert.ok(lit(row({}, 0.01)).length < 8);
+	assert.ok(lit(row({}, 0.01)).every(i => Math.abs(i - 49.5) < 5));
+	[0.05, 0.1, 0.2, 0.3].forEach(t => assert.ok(lit(row({}, t)).every(i => i >= 40 && i < 60)));
+	assert.equal(lit(row({}, Q.burstMs(q) / 1000)).length, 0);
+	assert.ok(row({}, 0.01)[50][2] > 0.6 && row({}, 0.15)[50][2] === 0); // the start color, then the gradient
+	assert.ok(new Set(row({}, 0.3).filter(x => x[0] > 0).map(x => x[1].toFixed(2))).size > 3);
+	assert.notDeepEqual(row({ at: null, num: 3 }, 0.2), row({ at: null, num: 3, seed: 6 }, 0.2));
+	for (let k = 0; k < 200; k++) { const r = lit(row({ at: null, num: 8, seed: k * 256 }, 0.3)); assert.ok(r.length > 0); } // a random one is never cut off at the ends
+});
+test('an explosion in a sequence survives the way to the controller and back', () => {
+	const s = Q.read({ on: 1, n: 4, bpm: 120, de: 0.6, va: 0.5, sc: 0xFFFFFF, bz: 0.3, bc: 2, u: 16, r: [['A', 256 * 16 + 131072 * 32, Q.GRAD + 9, 32 + 256 * 16 + 131072 * (5 + 8), 0xFF0000]] });
+	assert.deepEqual(s.rows[0].b.map(x => [x.k, x.d]), [[8, 0], [5, 1]]);
+	assert.deepEqual(Q.write(Q.read(Q.write(s))).r, Q.write(s).r);
+	const st = Q.stages(s, s.rows[0].b, 0.3, () => p => [p * 255, 0, 255]), m = Array.from({ length: 60 }, (_, i) => Q.led(s, st, i, 60).m);
+	assert.ok(m.some(x => x > 0.5) && m.some(x => x === 0));
+});
 // AI: end
