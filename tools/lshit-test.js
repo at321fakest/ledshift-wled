@@ -38,4 +38,19 @@ test('noise: uneven, another one with each hit; the color can follow the brightn
 	assert.ok(a.some((x, i) => Math.abs(x[0] - b[i][0]) > 0.2));
 	assert.ok(a.every(x => x[0] === x[1]));
 });
+test('starts as a color at full brightness, then becomes the pattern; without one it does not', () => {
+	const l = { ...look('ramp', 'ramp'), f: { c: '#ffffff', t: 0.4, va: 0 } }, at = age => Q.hit(Q.hitBytes(l, 0, true, 0.5), 0, 16, noise3, age, null, 1)(2);
+	assert.deepEqual([at(0)[0], at(0)[2]], [1, 1]);
+	assert.ok(at(200)[2] > 0.4 && at(200)[2] < 0.6);
+	assert.deepEqual([at(500)[0], at(500)[2]], [0.125, 0]);
+	assert.equal(Q.hit(Q.hitBytes(look('ramp', 'ramp'), 0, true, 0.5), 0, 16, noise3, 0, null, 1)(2)[2], 0);
+});
+test('uneven decay: every LED at its own speed, all dark after the decay; an even one is left to the page', () => {
+	const row2 = (va, since, seed = 1) => { const at = Q.hit(Q.hitBytes({ f: { va } }, 0, true, 0.5), 0, 40, noise3, 1000 + since, since, seed); return Array.from({ length: 40 }, (_, i) => at(i)[0]); };
+	const a = row2(1, 200);
+	assert.ok(Math.max(...a) > 0.5 && Math.min(...a) === 0);
+	assert.notDeepEqual(a, row2(1, 200, 2));
+	assert.ok(row2(1, 520).every(v => v === 0));
+	assert.ok(row2(0, 520).every(v => v === 1));
+});
 // AI: end

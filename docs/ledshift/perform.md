@@ -131,7 +131,8 @@ layer and stands still in Solid color and Strobe color.
 
 A Solid color has more in there. **Color**: the gradient as a **Ramp**, as **Noise**, as **Solid** (one color for all, moved on by **Phase per hit**)
 or by **Brightness**. **Brightness**: **Solid**, **Ramp** or **Noise**, with contrast and offset. Both run with the clock, so short hits
-do not all look alike. This is the LEDshift Hit effect (226); older firmware shows the gradient standing still, or the plain color.
+do not all look alike. **Fade**: a color each hit starts with, at full brightness, before it becomes the gradient within **To gradient**
+seconds; the decay; and **Var. decay**, with which every LED fades at its own speed, none slower than the decay. This is the LEDshift Hit effect (226); older firmware shows the gradient standing still, or the plain color.
 
 In the picker of a button (*Where*, then *What*) they come first, under **Hit**, for a layer or for
 everything at once. The panel has the color, **Attack** (how long it rises) and **Decay** (how long

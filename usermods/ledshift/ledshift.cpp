@@ -623,7 +623,7 @@ static void mode_lsglow(void) {
   }
 }
 
-static const char _data_FX_MODE_LSHIT[] PROGMEM = "LEDshift Hit@Color amount,Color speed,Color phase,Amount,Mode;!,!,!;!;1;sx=8,ix=128,c1=0,c2=8,c3=1";
+static const char _data_FX_MODE_LSHIT[] PROGMEM = "LEDshift Hit@Color amount,Color speed,Color phase,Amount,Mode,Start color,Let go,Again;!,!,!;!;1;sx=8,ix=128,c1=0,c2=8,c3=1,o1=0,o2=0,o3=0";
 
 // One half of a hit, the place in the gradient or the brightness: a ramp (1), noise (2) or the same for all LEDs (3), 0..1
 struct HitHalf {
@@ -651,19 +651,36 @@ struct HitHalf {
 
 // For a Solid color key of Play with a pattern: color and brightness each by a ramp, noise or the same for all. The settings are
 // packed as hitBytes() in lsseq.js does: speed, intensity, custom1 = amount, speed and phase of the color; custom3 = its mode (0: color 1,
-// 4: by brightness) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind, offset,
-// value. It follows the clock and not the start of the segment, so short hits do not all look alike.
+// 4: by brightness) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
+// how unevenly it fades (0 to 15), offset, value. check1: it starts as color 1, at full brightness, and becomes the rest within the white of
+// color 2; without a gradient (mode 5) that is the color in speed, intensity and custom1. From check2 on it decays within the white of color 3.
+// Both times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
 static void mode_lshit(void) {
-  const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), color = SEGCOLOR(0);
+  const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), start = SEGCOLOR(0) & 0x00FFFFFF;
+  if (SEGENV.call == 0 || (SEGENV.aux0 & 1) != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; }
+  if (SEGMENT.check2 && !(SEGENV.aux0 & 2)) { // let go: aux1 = how long after the start; the start moves up when that is too long to hold
+    const uint32_t held = min((uint32_t)(strip.now - SEGENV.step), (uint32_t)65535);
+    SEGENV.step = strip.now - held; SEGENV.aux1 = held; SEGENV.aux0 |= 2;
+  }
+  const auto msOf = [](uint8_t v) { const float x = v / 255.0f; return x * x * 5000.0f; };
+  const float age = (uint32_t)(strip.now - SEGENV.step), startMs = SEGMENT.check1 ? msOf(W(p)) : 0.0f, outMs = SEGENV.aux0 & 2 ? msOf(W(q)) : 0.0f;
+  const float uneven = (R(q) >> 4) / 15.0f * 0.85f, since = age - SEGENV.aux1;
+  const uint32_t seed = strip.now - (uint32_t)age; // another one for every hit
   const unsigned cm = SEGMENT.custom3 & 7, bm = R(q) & 3;
+  const uint32_t color = cm == 5 ? RGBW32(SEGMENT.speed, SEGMENT.intensity, SEGMENT.custom1, 0) : start;
   const HitHalf place(cm, SEGMENT.speed, SEGMENT.intensity, SEGMENT.custom1, SEGMENT.custom3 >> 3, 3.5f);
   const HitHalf bright(bm, SEGMENT.custom2, R(p), G(p), (R(q) >> 2) & 3, 61.5f);
   const float contrast = B(p) / 40.0f, offset = 0.5f + (G(q) - 128) / 127.0f, value = B(q) / 255.0f;
   const int n = SEGLEN;
   for (int i = 0; i < n; i++) {
-    const float u = (float)i / n, m = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value;
+    const float own = uneven > 0.0f ? 1.0f - uneven * lsseq::hash(i, seed) : 1.0f, lead = startMs > 0.0f ? fmaxf(0.0f, 1.0f - age / (startMs * own)) : 0.0f;
+    const float left = outMs > 0.0f ? constrain(1.0f - since / (outMs * own), 0.0f, 1.0f) : 1.0f;
+    if (left <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
+    const float u = (float)i / n, pattern = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value, m = (pattern + (1.0f - pattern) * lead) * left;
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
-    SEGMENT.setPixelColor(i, color_fade(cm ? gradientAt(cm < 4 ? place.at(u) : m, cm == 3) : color, (uint8_t)(m * 255.0f), true));
+    uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : pattern, cm == 3) : color;
+    if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
+    SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
   }
 }
 

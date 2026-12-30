@@ -206,8 +206,11 @@ function start(HOST, KEY, SEED) {
 			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i); return (lut ? lut[Math.round(p * 255)] : g.col[0]).map(v => Math.round(v * m)); });
 		}
 		if (name === 'LEDshift Hit') { // mode_lshit in ledshift.cpp
-			const at = self.LSSeq.hit({ sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3), lut = lutOf(g.pal || 0, g.col);
-			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i); return (p == null ? g.col[0] : lut[Math.round(p * 255)]).map(v => Math.round(v * m)); });
+			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.up = null; r.seed = Math.floor(Math.random() * 65536); }
+			if (g.o2 && r.up == null) r.up = now();
+			const start = g.col[0], plain = (g.c3 & 7) === 5 ? [g.sx, g.ix, g.c1] : start;
+			const at = self.LSSeq.hit({ sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3, now() - r.t0, r.up == null ? null : now() - r.up, r.seed), lut = lutOf(g.pal || 0, g.col);
+			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (p == null ? plain : lut[Math.round(p * 255)]).map((v, k) => Math.round((v + (start[k] - v) * s) * m)); });
 		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
@@ -367,7 +370,7 @@ function start(HOST, KEY, SEED) {
 		['rev', 'mi', 'sel', 'frz', 'o1', 'o2', 'o3', 'on'].forEach(k => { if (q[k] != null) g[k] = q[k] === 't' ? !g[k] : !!q[k]; });
 		['grp', 'spc', 'of', 'cct', 'set'].forEach(k => { if (typeof q[k] === 'number') g[k] = q[k]; });
 		if (typeof q.n === 'string') g.n = q.n.slice(0, 32);
-		if (Array.isArray(q.col)) q.col.forEach((c, i) => { if (i > 2) return; if (typeof c === 'string') g.col[i] = hex(c); else if (Array.isArray(c) && c.length >= 3) g.col[i] = c.slice(0, 3); });
+		if (Array.isArray(q.col)) q.col.forEach((c, i) => { if (i > 2) return; if (typeof c === 'string') g.col[i] = hex(c); else if (Array.isArray(c) && c.length >= 3) g.col[i] = c.slice(0, 4); });
 		if (q.start != null) g.start = Math.max(0, Math.min(ledCount() - 1, q.start | 0));
 		if (q.stop != null) g.stop = Math.max(0, Math.min(ledCount(), q.stop | 0));
 		else if (q.len != null) g.stop = Math.min(ledCount(), g.start + (q.len | 0));
