@@ -172,6 +172,11 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Sound delay** is how late a Bluetooth or cast speaker plays; the lights wait that long. It is kept for each speaker by name
   (`out` of `songState()`). *Measure* listens for some seconds: when the song is here as a file it finds any delay up to 4 s
   (`LSBeat.lag`), else only the part of it within one beat.
+- **The map of a song** (⋯ › *Map the song*; made by itself for a file) marks its intro, grooves, breakdowns, builds, drops and outro as parts
+  over the grid (`LSBeat.sections`: loudness, bass and hits of each bar, cut at phrases of 4 bars). Tap one to go there, rename or move
+  it, or give it a look. For a song in a music app *Study the song* listens while it plays once to its end, which also gives its
+  tempo. The app sees the sound the phone itself plays (`InsideEars.kt`, Android's visualizer interface; not when it is cast), and uses the mic
+  where that is blocked. Verse and chorus are not told apart. Checked on 11 house, techno and drum and bass songs.
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.

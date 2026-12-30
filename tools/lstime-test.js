@@ -91,6 +91,21 @@ describe('The timeline of a song', () => {
 });
 
 describe('Hearing the beat', () => {
+	it('finds the parts of a song, also from a rough picture of it with holes', () => {
+		// bars, loudness, bass, hits
+		const plan = [[16, 0.3, 0.05, 0.1], [32, 0.7, 0.6, 0.5], [16, 0.25, 0.04, 0.1], [8, 0.4, 0.1, 0.6], [48, 0.8, 0.7, 0.6], [8, 0.2, 0.03, 0.1]], bar = 240 / 125, fps = 43;
+		const n = Math.ceil(128 * bar * fps), w = { loud: new Float32Array(n), bass: new Float32Array(n), hits: new Float32Array(n), fps, first: 0 };
+		let r = 3; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+		for (let i = 0; i < n; i++) {
+			let b = i / fps / bar, k = 0; while (k < plan.length - 1 && b >= plan[k][0]) b -= plan[k++][0];
+			if (rnd() < 0.2) continue; // not heard
+			[w.loud[i], w.bass[i], w.hits[i]] = plan[k].slice(1).map(v => v * (0.7 + 0.6 * rnd()));
+		}
+		const p = B.sections(w, { bpm: 125, b0: 0 }, 128 * bar);
+		assert.deepStrictEqual(p.map(x => [x.n, x.b / 4]), [['Intro', 0], ['Groove', 16], ['Breakdown', 48], ['Build', 64], ['Drop', 72], ['Outro', 120]]);
+		w.loud.fill(0, 0, n >> 1);
+		assert.equal(B.sections(w, { bpm: 125, b0: 0 }, 128 * bar), null); // half of it is too little
+	});
 	it('finds how late a speaker plays a file, and is not sure when it hears something else', () => {
 		let r = 7;
 		const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, fps = 86, fr = Array.from({ length: fps * 60 }, (_, i) => i % 43 < 2 ? [1, 0.5, rnd()] : [0.05 * rnd(), 0.2 * rnd(), rnd() > 0.93 ? 0.8 : 0.1]);

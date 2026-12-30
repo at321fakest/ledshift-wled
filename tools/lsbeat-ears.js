@@ -18,7 +18,7 @@ function fft(re, im) {
 		}
 	}
 }
-// samples at RATE, -1..1 -> [[low, middle, high], ...]; the middle of frame i is at (i * HOP + N / 2) / RATE s
+// samples at RATE, -1..1 -> [[low, middle, high, loudness, bass], ...]; the middle of frame i is at (i * HOP + N / 2) / RATE s
 function frames(x) {
 	const out = [], bins = EDGES.map(f => Math.max(1, Math.floor(f * N / RATE))), was = new Float32Array(N / 2);
 	for (let p = 0; p + N <= x.length; p += HOP) {
@@ -29,7 +29,9 @@ function frames(x) {
 			for (let k = bins[b]; k < bins[b + 1]; k++) { const m = Math.log1p(LOUD * Math.hypot(re[k], im[k]) / N * 4); if (p && m > was[k]) f[b] += m - was[k]; was[k] = m; }
 			f[b] /= bins[b + 1] - bins[b];
 		}
-		out.push(f.map(v => Math.round(v * 1000) / 1000));
+		let all = 0, low = 0;
+		for (let k = 1; k < N / 2; k++) { const p2 = re[k] * re[k] + im[k] * im[k]; all += p2; if (k < bins[1]) low += p2; }
+		out.push(f.concat([all, low].map(p2 => 1.4 * Math.sqrt(2 * p2 / 0.375) / N)).map(v => Math.round(v * 1000) / 1000));
 	}
 	return out;
 }
