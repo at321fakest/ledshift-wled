@@ -168,7 +168,8 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Offset** (a slider to 500 ms, a number for more) moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
   several at once, each a bit after the one before.
 - **The head** has the song (tap it for another source), play, the eye (layers on and off; the pin next to a layer leaves only pinned
-  ones among the strips) and ⋯ with tempo, grid, snap, zoom and sound delay. The small arrow folds the lights away.
+  ones among the strips) and ⋯ with the tools in three tabs: Beat (tempo, grid, snap, zoom), Song (learn, drums, show) and Delay. It only opens when tapped; how far
+  learning is stands at the bottom. The small arrow folds the lights away.
 - **Sound delay** is how late a Bluetooth or cast speaker plays; the lights wait that long. It is kept for each speaker by name
   (`out` of `songState()`). *Measure* listens for some seconds: when the song is here as a file it finds any delay up to 4 s
   (`LSBeat.lag`), else only the part of it within one beat.
