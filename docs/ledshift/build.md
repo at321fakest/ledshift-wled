@@ -14,7 +14,7 @@ library under `lib_ignore`) from `[env:ledshift]` in `platformio.ini`.
 Only the WLED effects in `WLED_KEEP_FX` (numbers from `wled00/FX.h`) are built in: Solid, Chase, Noise 1 and Sunrise. Add a
 number to get one back; particle effects, GIF images and the Pixel Forge page work the same way (`WLED_ENABLE_GIF`,
 `WLED_DISABLE_PIXELFORGE`). Effect numbers do not move: the others stay reserved, and LEDshift asks for its own numbers
-(142, 169 to 171, 223). A saved look with an effect that is not there plays LEDshift Ramp (`WLED_FX_REPLACEMENT`). The Test
+(142, 169 to 171, 223, 224). A saved look with an effect that is not there plays LEDshift Ramp (`WLED_FX_REPLACEMENT`). The Test
 controllers read the same list.
 
 ## Shared scripts

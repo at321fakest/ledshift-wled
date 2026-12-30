@@ -559,6 +559,29 @@ static void mode_lsstrobe(void) {
   SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK);
 }
 
+static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Comet,Way,Gradient;!;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0";
+
+// Color 1 (or the gradient) runs over the layer once, for the Wipe and Comet keys of Play. Time is speed × 256 + intensity
+// in ms. custom2 0: a wipe, which stays; else a comet with a tail of custom1. custom3: forward, backward, from the middle,
+// to the middle. It starts when the segment is made. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
+static void mode_lssweep(void) {
+  if (SEGENV.call == 0) SEGENV.step = strip.now;
+  const unsigned n = SEGLEN, way = SEGMENT.custom3 & 3;
+  const float ms = max(1, (SEGMENT.speed << 8) | SEGMENT.intensity), x = fminf(1.0f, (strip.now - SEGENV.step) / ms);
+  const float tail = 0.05f + 0.95f * SEGMENT.custom1 / 255.0f, edge = (way > 1 ? 3.0f : 1.5f) / n;
+  const uint32_t color = SEGCOLOR(0);
+  for (unsigned i = 0; i < n; i++) {
+    const float u = (i + 0.5f) / n, mid = fabsf(2.0f * u - 1.0f), v = way == 1 ? 1.0f - u : way == 2 ? mid : way == 3 ? 1.0f - mid : u;
+    float m, place = v;
+    if (SEGMENT.custom2) {
+      const float d = x * (1.0f + tail) - v, near = 1.0f - d / tail; // d: how far behind the head
+      m = d < 0.0f ? fmaxf(0.0f, 1.0f + d / edge) : near > 0.0f ? near * near : 0.0f;
+      place = fmaxf(0.0f, fminf(1.0f, near));
+    } else m = fmaxf(0.0f, fminf(1.0f, (x * (1.0f + edge) - v) / edge));
+    SEGMENT.setPixelColor(i, m > 0.0f ? color_fade(SEGMENT.check1 ? gradientAt(place, false) : color, (uint8_t)(m * 255.0f), true) : BLACK);
+  }
+}
+
 // Clock sync: WLED's UDP sync carries the sender's effect clock (strip.timebase) and followers
 // adopt it, but only when a notification is sent. The clock leader re-sends its state every
 // beatSec seconds so followers that drift or reboot catch up without anyone touching the lights.
@@ -1076,6 +1099,7 @@ class LEDshiftUsermod : public Usermod {
       add(170, &mode_lsnoise, _data_FX_MODE_LSNOISE);
       add(171, &mode_lssolid, _data_FX_MODE_LSSOLID);
       add(223, &mode_lsstrobe, _data_FX_MODE_LSSTROBE); // the first after WLED's own
+      add(224, &mode_lssweep, _data_FX_MODE_LSSWEEP);
     }
 
     void connected() override {

@@ -184,6 +184,11 @@ function start(HOST, KEY, SEED) {
 			const hz = (g.sx * 256 + g.ix) / 1000;
 			return new Array(n).fill(fract((now() - r.t0) / 1000 * hz) < Math.max(g.c1 / 255, 0.024 * hz) ? g.col[0] : [0, 0, 0]);
 		}
+		if (name === 'LEDshift Sweep') { // mode_lssweep in ledshift.cpp
+			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; }
+			const at = self.LSSeq.sweep(!!g.c2, g.c3 & 3, 0.05 + 0.95 * g.c1 / 255, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
+			return Array.from({ length: n }, (_, i) => { const [m, p] = at(i), c = lut ? lut[Math.round(p * 255)] : g.col[0]; return m > 0 ? c.map(v => Math.round(v * m)) : [0, 0, 0]; });
+		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
 		const e = rec && rec.fx[name];
