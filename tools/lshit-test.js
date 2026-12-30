@@ -53,4 +53,30 @@ test('uneven decay: every LED at its own speed, all dark after the decay; an eve
 	assert.ok(row2(1, 520).every(v => v === 0));
 	assert.ok(row2(0, 520).every(v => v === 1));
 });
+test('through the fade: each LED goes from the start of the gradient to its end, uneven ones at their own speed', () => {
+	const at = (va, since) => { const h = Q.hit(Q.hitBytes({ c: { m: 'fade' }, f: { va } }, 0, true, 0.5), 0, 40, noise3, 1000, since, 3); return Array.from({ length: 40 }, (_, i) => h(i)); };
+	assert.ok(at(0, null).every(([m, p]) => m === 1 && p === 0));
+	assert.ok(at(0, 250).every(([m, p]) => Math.abs(p - 0.5) < 0.02 && Math.abs(m - 0.75) < 0.02));
+	assert.ok(new Set(at(1, 200).map(x => x[1].toFixed(2))).size > 10);
+	assert.ok(at(1, 520).every(([m]) => m === 0));
+});
+test('sequence: a gradient gone through in the decay, and a color to start with', () => {
+	const seq = o => Q.read(Object.assign({ on: 1, n: 4, bpm: 60, ho: 0.5, de: 1, u: 16, r: [['A', 0 + 256 * 16, Q.GRAD + 9]] }, o)), grad = () => p => [p * 255, 0, 0];
+	const led = (s, t, i = 0) => Q.led(s, Q.stages(s, s.rows[0].b, t, grad), i, 40).b.map(Math.round);
+	const s = seq({ fg: 1 });
+	assert.deepEqual(led(s, 0.4), [0, 0, 0]);
+	assert.deepEqual(led(s, 1), [96, 0, 0]); // half way: half the gradient at 3/4 of the light
+	assert.equal(led(s, 1, 5)[0], led(s, 1, 30)[0]);
+	assert.ok(led(seq({}), 0.4, 30)[0] > led(seq({}), 0.4, 5)[0]); // without: along the light
+	const v = seq({ fg: 1, va: 1 });
+	assert.ok(new Set(Array.from({ length: 40 }, (_, i) => led(v, 0.8, i)[0])).size > 5);
+	const w = seq({ sc: 0xFFFFFF, sf: 0.4, r: [['A', 256 * 16, 0x0000FF]] });
+	assert.deepEqual(led(w, 0), [255, 255, 255]);
+	assert.deepEqual(led(w, 0.2), [128, 128, 255]);
+	assert.deepEqual(led(w, 0.45), [0, 0, 255]);
+	const again = Q.read(Q.write(seq({ fg: 1, sc: 0x123456, sf: 0.4 })));
+	assert.deepEqual([again.fg, again.sc, again.sf], [1, 0x123456, 0.4]);
+	assert.deepEqual([seq({}).fg, seq({}).sc], [0, -1]);
+	assert.equal(Q.patched(Q.write(s), Q.write(seq({}))).fg, 0);
+});
 // AI: end

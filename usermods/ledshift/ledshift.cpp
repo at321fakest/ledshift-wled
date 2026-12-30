@@ -651,7 +651,7 @@ struct HitHalf {
 
 // For a Solid color key of Play with a pattern: color and brightness each by a ramp, noise or the same for all. The settings are
 // packed as hitBytes() in lsseq.js does: speed, intensity, custom1 = amount, speed and phase of the color; custom3 = its mode (0: color 1,
-// 4: by brightness) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
+// 4: by brightness, 6: each LED goes through the gradient as it decays) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
 // how unevenly it fades (0 to 15), offset, value. check1: it starts as color 1, at full brightness, and becomes the rest within the white of
 // color 2; without a gradient (mode 5) that is the color in speed, intensity and custom1. From check2 on it decays within the white of color 3.
 // Both times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
@@ -674,11 +674,11 @@ static void mode_lshit(void) {
   const int n = SEGLEN;
   for (int i = 0; i < n; i++) {
     const float own = uneven > 0.0f ? 1.0f - uneven * lsseq::hash(i, seed) : 1.0f, lead = startMs > 0.0f ? fmaxf(0.0f, 1.0f - age / (startMs * own)) : 0.0f;
-    const float left = outMs > 0.0f ? constrain(1.0f - since / (outMs * own), 0.0f, 1.0f) : 1.0f;
+    const float gone = outMs > 0.0f ? constrain(since / (outMs * own), 0.0f, 1.0f) : 0.0f, left = lsseq::fadeLight(gone, cm == 6);
     if (left <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
     const float u = (float)i / n, pattern = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value, m = (pattern + (1.0f - pattern) * lead) * left;
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
-    uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : pattern, cm == 3) : color;
+    uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : cm == 6 ? gone : pattern, cm == 3) : color;
     if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
     SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
   }
@@ -826,6 +826,10 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
+      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; } // also those saved before there were these
+      seq.through = (q[F("fg")] | (int)seq.through) != 0;
+      seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
+      part(F("sf"), seq.startFade, 0.02f, 3);
       float blend = whole ? 0.0f : seq.blend; // a whole sequence without it: Replace
       part(F("bl"), blend, 0, 4);
       seq.blend = blend;
@@ -1341,6 +1345,9 @@ class LEDshiftUsermod : public Usermod {
       q[F("ho")] = seq.hold;
       q[F("de")] = seq.decay;
       q[F("va")] = seq.variance;
+      q[F("fg")] = (int)seq.through;
+      q[F("sc")] = seq.startColor;
+      q[F("sf")] = seq.startFade;
       q[F("am")] = seq.ambient;
       q[F("bl")] = seq.blend;
       q[F("bs")] = seq.strength;

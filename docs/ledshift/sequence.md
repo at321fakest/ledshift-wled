@@ -210,3 +210,10 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 
 `node --test tools/lstime-test.js` tests blocks, repeats and hearing the beat on made-up drums. `tools/lsbeat-ears.js` does for
 it what `BeatEars.kt` does in the app: change both together.
+
+## Fades
+
+**Solid and Strobe start as** gives those blocks a color to begin with, which becomes their own within **To color** seconds.
+**Gradients › Through the fade**: the gradient of a Solid, Strobe or Wipe block does not lie along the light. Every LED starts at
+its beginning and goes through it as it decays, with Var. decay at its own speed. Both go for all blocks of the sequence
+(`sc`, `sf` and `fg` in lsseq.js) and need the firmware with them.
