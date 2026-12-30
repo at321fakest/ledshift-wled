@@ -559,15 +559,16 @@ static void mode_lsstrobe(void) {
   SEGMENT.fill(at < lit ? SEGCOLOR(0) : BLACK);
 }
 
-static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Start,Way,Gradient,Comet;!,Head;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0,o2=1";
+static const char _data_FX_MODE_LSSWEEP[] PROGMEM = "LEDshift Sweep@Time,Fine time,Tail,Start,Way,Gradient,Comet,Again;!,Head;!;1;sx=2,ix=88,c1=80,c2=0,c3=0,o1=0,o2=1,o3=0";
 
 // Color 1 (or the gradient) runs over the layer once, for the Wipe and Comet keys of Play. Time is speed × 256 + intensity
 // in ms. check2 off: a wipe, which stays; on: a comet with a tail of custom1. custom3: forward, backward, both ways from
 // the start, both ways to it; its upper bits (0 to 7): how unevenly the tail fades. Color 2: the head of a comet, black =
 // as its tail; the red of color 3: how much of its light it loses on the way, 255 = all. custom2: where the start is, 0 to 255 along the layer; past the end it goes on at the
-// beginning, as on a ring. It starts when the segment is made. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
+// beginning, as on a ring. It starts when the segment is made
+// and whenever check3 flips. What it does not cover is black, for the Stencil and Lighten blend modes. The shapes are those of the sequence (ls_seq.h).
 static void mode_lssweep(void) {
-  if (SEGENV.call == 0) { SEGENV.step = strip.now; SEGENV.aux1 = hw_random16(); }
+  if (SEGENV.call == 0 || SEGENV.aux0 != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; SEGENV.aux1 = hw_random16(); }
   const unsigned n = SEGLEN, way = SEGMENT.custom3 & 3;
   const float ms = max(1, (SEGMENT.speed << 8) | SEGMENT.intensity), x = fminf(1.0f, (strip.now - SEGENV.step) / ms);
   const float tail = 0.05f + 0.95f * SEGMENT.custom1 / 255.0f, edge = (way > 1 ? 3.0f : 1.5f) / n;

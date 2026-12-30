@@ -157,7 +157,7 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Start and End** (bar.beat, 49.2.5 = bar 49, beat 2 and a half) are numbers that slide by the *Snap* grid, or are typed after a tap. The white
   handles around the selected block do the same. The other end stays. A repeating block is cropped by whole copies, so the hits
   in between stay where they are; a start that is typed moves them.
-- **Hold a block** for its menu (edit, copy, make a repeat its own block, leave one out, delete).
+- **Hold a block** for its menu (replace its action, alone or for the whole row, edit, copy, make a repeat its own block, leave one out, delete).
 - **Wipe and Comet** run once over a layer, as long as the block or in a time of their own, so hits can overlap: each is a temporary segment
   with the LEDshift Sweep effect (number 224), up to 6 at once for a row. *Start %* is where it begins; past the end
   it goes on at the beginning, as on a ring. A comet can have a head of its own color, a gradient as its tail, and *Var. decay* lets every LED of
@@ -174,12 +174,16 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   (`LSBeat.lag`), else only the part of it within one beat.
 - **The map of a song** (⋯ › *Map the song*; made by itself for a file) marks its intro, grooves, breakdowns, builds, drops and outro as parts
   over the grid (`LSBeat.sections`: loudness, bass and hits of each bar, cut at phrases of 4 bars). Tap one to go there, rename or move
-  it, or give it a look. For a song in a music app *Study the song* listens while it plays once to its end, which also gives its
+  it, or give it a look. For a song in a music app *Learn it* listens while it plays once to its end, which also gives its
   tempo. The app sees the sound the phone itself plays (`InsideEars.kt`, Android's visualizer interface; not when it is cast), and uses the mic
   where that is blocked. Verse and chorus are not told apart. Checked on 11 house, techno and drum and bass songs.
+- **Show** (⋯, or the button below a song that was learned) makes a light show from the parts and drums (`lsshow.js`: when what happens, `showRows()` in
+  perform.htm: with which colors and lights). Its rows are marked `by: 1`; the next show replaces them, one that is changed by hand stays.
+- **Learn every song that plays** (⋯, only where the app can see the phone's own sound) learns each new song of a music app while it plays
+  with the timeline or Play open, and with *Make a show for each* gives it one.
 - **Drums** (⋯) makes rows of the kick, snare and hi-hat of a song, for all of it or one part (`LSBeat.drums`: five bands,
   `DrumBands.kt`; the bars of a part are laid over each other, so what is always there stays). Patterns are 1, 2 or 4 bars long; fills are not
-  found. For a file, or a song that was studied.
+  found. For a file, or a song that was learned.
 - **Free loop** plays 1 to 32 bars without a song. Heard music keeps its grid in step.
 - Held actions (Solid color, Strobe, Blackout), values, sequences and layer looks last as long as their block; the others
   happen at its start. After a jump in the song the look that belongs there is played.
