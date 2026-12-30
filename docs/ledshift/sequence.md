@@ -157,7 +157,7 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Start and End** (bar.beat, 49.2.5 = bar 49, beat 2 and a half) are numbers that slide by the *Snap* grid, or are typed after a tap. The white
   handles around the selected block do the same. The other end stays. A repeating block is cropped by whole copies, so the hits
   in between stay where they are; a start that is typed moves them.
-- **Several blocks**: hold a block, or tap *Select*; then tap others or draw a box (two fingers move the view). They move together,
+- **Several blocks**: hold a finger anywhere (going on draws a box), or tap *Select*; then tap others or draw a box (two fingers move the view). They move together,
   *Copy* puts them after the last one, and *Repeat all* repeats them as one pattern every so many beats. Copies of a repeating block can be
   picked one by one: they become blocks of their own.
 - **Offset** (a slider to 500 ms, a number for more) moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
