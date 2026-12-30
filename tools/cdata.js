@@ -160,7 +160,9 @@ const LS_DIR = "wled00/data/lsmap/";
 const LS_SCRIPTS = ["lsui.js", "lsmap.js", "lsplace.js", "lslive.js", "lsfx.js", "lsgraph.js", "lsstack.js", "lsseq.js", "lstime.js", "lssong.js", "lsbeat.js", "lsshow.js", "lsplay.js"];
 const LS_MARK = "<!--ls.js-->";
 // a busy controller may drop the request; without its scripts the page is dead, so load it again
-const LS_TAG = '<script src="ls.js" onerror="setTimeout(function(){location.reload()},1500)"></script>';
+// In the LEDshift app, Nanoleaf panels are controllers that live in the page (tools/testring/sim.js); the app has the script for it
+const NANO_TAG = '<script>try{var n=window.LSApp&&LSApp.nanoList?JSON.parse(LSApp.nanoList()):[];if(n.length)document.write(\'<script src="http://\'+n[0].host+\'/testring.js"><\'+\'/script>\')}catch(e){}</script>';
+const LS_TAG = NANO_TAG + '<script src="ls.js" onerror="setTimeout(function(){location.reload()},1500)"></script>';
 
 // Takes the shared script tags out of a LEDshift page and marks the place of the first one for LS_TAG
 function shareScripts(html) {

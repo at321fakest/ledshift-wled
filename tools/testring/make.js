@@ -72,10 +72,14 @@ put(31, 'Left Wall stack', [step('noise', { scale: 5, speed: 0.3 }), step('level
 put(30, 'Right Wall stack', [step('ramp', { repeat: 4, speed: 0.25 }), step('colour', { repeat: 1 }, { wrap: 1 })]);
 files['presets.json'] = JSON.stringify({ 0: {} });
 const testwall = seed(1, 'Test Wall', 300, [ring(0, 'Left Wall', 0, 150, 220, HOLOGRAM, 31), ring(1, 'Right Wall', 150, 300, 220, PASTEL, 30)]);
+// Nanoleaf panels, as they start; sim.js gives them as many LEDs as there are panels
+put(31, 'Panels stack', [step('noise', { scale: 2.5, speed: 0.35 }), step('level', { contrast: 1.5 }), step('colour', { speed: 0.05 })]);
+files['presets.json'] = JSON.stringify({ 0: {} });
+const nanoleaf = seed(1, 'Nanoleaf', 9, [ring(0, 'Panels', 0, 9, 255, HOLOGRAM, 31)]);
 const shared = { ver: JSON.parse(read(path.join(ROOT, 'package.json'))).version, effects: captured.effects, fxdata, palNames: captured.palNames, palettes: captured.palettes };
 
 // ---------- the pages ----------
-fs.writeFileSync(path.join(out, 'testring.js'), `{ const all = ${JSON.stringify(shared)};\nself.TEST_SEEDS = { testring: Object.assign(${JSON.stringify(testring)}, all), testwall: Object.assign(${JSON.stringify(testwall)}, all) }; }\n` + read(path.join(PAGES, 'lsgraph.js')) + '\n' + read(path.join(PAGES, 'lsseq.js')) + '\n' + read(path.join(__dirname, 'sim.js')));
+fs.writeFileSync(path.join(out, 'testring.js'), `{ const all = ${JSON.stringify(shared)};\nself.TEST_SEEDS = { testring: Object.assign(${JSON.stringify(testring)}, all), testwall: Object.assign(${JSON.stringify(testwall)}, all) };\nself.NANO_SEED = Object.assign(${JSON.stringify(nanoleaf)}, all); }\n` + read(path.join(PAGES, 'lsgraph.js')) + '\n' + read(path.join(PAGES, 'lsseq.js')) + '\n' + read(path.join(__dirname, 'sim.js')));
 fs.readdirSync(PAGES).filter(f => f.endsWith('.js')).forEach(f => fs.copyFileSync(path.join(PAGES, f), path.join(out, f)));
 fs.copyFileSync(path.join(ROOT, 'wled00/data/common.js'), path.join(out, 'common.js'));
 const HEAD = /<head>/i;

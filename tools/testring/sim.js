@@ -12,11 +12,15 @@
 	  - WLED's own effects play their recording (lsfx.bin), tinted with the layer's gradient. Speed
 	    works, their other sliders do not;
 	  - the sound is the phone's mic when it is on in the app, else a made-up beat.
+	Nanoleaf panels are controllers of this kind as well, one LED a panel: the app says which there are (LSApp.nanoList) and
+	gets their colors (nanoFrame), which it streams to the panels. They are also there in the page of a real controller,
+	which loads this script from the app for that (NANO_TAG in tools/cdata.js).
 	TEST_SEEDS (made by make.js) is what each starts as. Not here: Schedule running, playlists,
 	outputs, the classic WLED pages, sync with other controllers.
 */
 (function () {
 	'use strict';
+	if (self.LSSim) return; // it is in the page already
 	const sims = {}; // address -> test controller
 	const G = self.LSGraph, SEEDS = self.TEST_SEEDS, realFetch = self.fetch.bind(self), RealWS = self.WebSocket;
 	const app = self.LSApp && self.LSApp.testLoad ? self.LSApp : null;
@@ -32,6 +36,12 @@ function start(HOST, KEY, SEED) {
 	let db = null;
 	try { db = JSON.parse(app ? app.testLoad(KEY) : localStorage.getItem(KEY)); } catch (e) {}
 	if (!db || db.seed !== SEED.v) db = { seed: SEED.v, state: copy(SEED.state), cfg: copy(SEED.cfg), files: {}, boot: Date.now() };
+	if (SEED.leds && db.cfg.hw.led.total !== SEED.leds) { // panels were added or taken away
+		const was = db.cfg.hw.led.total;
+		db.cfg.hw.led.total = SEED.leds; db.cfg.hw.led.ins[0].len = SEED.leds;
+		db.state.seg = db.state.seg.filter(g => g.start < SEED.leds);
+		db.state.seg.forEach(g => { if (g.stop > SEED.leds || g.stop === was) g.stop = SEED.leds; g.len = g.stop - g.start; });
+	}
 	let saveTimer = 0;
 	function save() { clearTimeout(saveTimer); saveTimer = 0; try { keep(JSON.stringify(db)); } catch (e) {} }
 	let gone = false; // the page is closing: what it still asks for is saved at once
@@ -530,8 +540,28 @@ function start(HOST, KEY, SEED) {
 
 	// ---------- both of them, and the way to them ----------
 	// testring, testwall; on a computer testring.localhost:8790 and so on (serve.js)
-	const names = Object.keys(SEEDS), own = names.find(n => location.host.startsWith(n)) || names[0], tail = location.host.startsWith(own) ? location.host.slice(own.length) : null;
-	names.forEach(n => { const h = n === own ? location.host : tail == null ? '' : n + tail; if (h) sims[h] = start(h, n, SEEDS[n]); });
+	const names = Object.keys(SEEDS), own = names.find(n => location.host.startsWith(n)), tail = own ? location.host.slice(own.length) : '';
+	let nanos = [];
+	try { nanos = JSON.parse(self.LSApp && LSApp.nanoList ? LSApp.nanoList() : '[]'); } catch (e) {}
+	if (own || nanos.some(q => q.host === location.host)) names.forEach(n => { const h = n + tail; sims[h] = start(h, n, SEEDS[n]); }); // not in the page of a real controller
+	const NANO_MS = 50;
+	self.LSSpots = {}; // address -> where its LEDs are, [[x, y], ...], for the previews
+	nanos.forEach(q => {
+		const seed = JSON.parse(JSON.stringify(self.NANO_SEED));
+		seed.leds = q.n; seed.cfg.id.name = q.name;
+		const s = sims[q.host] = start(q.host, q.host, seed);
+		self.LSSpots[q.host] = q.spots;
+		// one page gives the colors: that on the screen, or on the start screen of the app the small one of these panels
+		if (!LSApp.nanoFrame || (self !== top && location.host !== q.host)) return;
+		let last = '', t = 0;
+		setInterval(() => {
+			if (document.hidden) return;
+			const b = s.frame(), text = btoa(String.fromCharCode(...b.subarray(2))), now = performance.now();
+			if (text === last && now - t < 1000) return;
+			last = text; t = now;
+			LSApp.nanoFrame(q.host, text);
+		}, NANO_MS);
+	});
 	self.fetch = async function (input, opt) {
 		const u = new URL(typeof input === 'string' ? input : input.url, location.href), sim = sims[u.host];
 		if (!sim) return realFetch(input, opt);
