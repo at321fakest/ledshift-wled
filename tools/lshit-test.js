@@ -92,6 +92,19 @@ test('speed through the fade: the gradient ends sooner, then holds, repeats or m
 	assert.deepEqual([again.gs, again.ge, seq({}).gs, seq({}).ge], [3, 2, 1, 0]);
 	assert.equal(Q.patched(Q.write(seq({ gs: 3 })), { gs: 5 }).gs, 5);
 });
+test('start hold: the color it starts with stays, then everything goes on as without it', () => {
+	const at = (h, age, since) => Q.hit(Q.hitBytes({ c: { m: 'fade' }, f: { c: '#ffffff', h, t: 0.2 } }, 0, true, 0.5), 0, 40, noise3, age, since, 3)(5);
+	assert.equal(at(0.5, 480, null)[2], 1); assert.ok(at(0, 180, null)[2] < 0.2);
+	assert.ok(Math.abs(at(0.5, 600, null)[2] - at(0, 100, null)[2]) < 0.04);
+	for (let h = 0; h < 256; h++) assert.deepEqual(Q.unmark(Q.mark([255, 0, 255], h)), [[255, 0, 255], h]);
+	const seq = o => Q.read(Object.assign({ on: 1, n: 4, bpm: 60, ho: 0.5, de: 1, fg: 1, sc: 0xFFFFFF, sf: 0.2, u: 16, r: [['A', 256 * 16, Q.GRAD + 9]] }, o)), led = (s, t) => { const g = Q.led(s, Q.stages(s, s.rows[0].b, t, () => p => [p * 255, 0, 0]), 5, 40); return [g.m, ...g.b].map(v => +v.toFixed(3)); };
+	[0.05, 0.3, 0.8, 1.2].forEach(t => assert.deepEqual(led(seq({ sh: 0.7 }), t + 0.7), led(seq({}), t)));
+	assert.deepEqual(led(seq({ sh: 0.7 }), 0.6), [1, 255, 255, 255]);
+	assert.deepEqual(led(seq({ sh: 0.7, sc: -1 }), 0.9), led(seq({ sc: -1 }), 0.9)); // no color to start with: no longer
+	const boom = (sh, t) => Q.burst({ size: 0.4, num: 1, at: 0.5, spread: 0.1, out: 1, va: 0, sf: 0.2, sh, thru: true, seed: 1 }, t, 101)(50).map(v => +v.toFixed(4));
+	assert.deepEqual(boom(0.5, 0.6), boom(0, 0.1)); assert.equal(boom(0.5, 0.45)[2], 1);
+	assert.equal(Q.read(Q.write(seq({ sh: 0.7 }))).sh, 0.7);
+});
 test('explosions: no wider than their size, the middle first, all dark at the end, others with each hit', () => {
 	const q = { size: 0.2, num: 1, at: 0.5, spread: 0.2, out: 0.5, va: 0.8, sf: 0.1, thru: true, seed: 5 }, n = 100, row = (o, t) => { const at = Q.burst(Object.assign({}, q, o), t, n); return Array.from({ length: n }, (_, i) => at(i)); };
 	const lit = r => r.map((x, i) => x[0] > 0 ? i : -1).filter(i => i >= 0);

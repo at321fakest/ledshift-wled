@@ -42,6 +42,7 @@ struct Seq {
   float sparkHz = 1.5f, sparkPart = 0.25f; // twinkles a second and how many LEDs at a time
   float burstSize = 0.2f; uint8_t bursts = 3; // width and number of explosions
   float startFade = 0.25f;    // seconds until that has become its own color
+  float startHold = 0.0f;     // seconds it stays that color before, which a Solid and an explosion last longer (sh)
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
   uint8_t rows = 0;
   Row row[MAX_ROWS];
@@ -177,12 +178,12 @@ inline float hash(uint32_t i, uint32_t j) {
 constexpr float STAGGER = 0.12f, BURST_PART = 0.3f;
 constexpr int MAX_BURST = 8;
 struct Boom {
-  float r, spread, out, toColor, uneven, centre[MAX_BURST], late[MAX_BURST];
+  float r, spread, out, toColor, stays, uneven, centre[MAX_BURST], late[MAX_BURST];
   int num, n;
   bool through;
   uint32_t seed;
-  Boom(int leds, float size, int many, float place, float spreadSec, float outSec, float toColorSec, float va, bool thru, uint32_t hit)
-    : r(fmaxf(1.5f / leds, size * 0.5f)), spread(spreadSec), out(outSec), toColor(toColorSec), uneven(va * 0.85f), num(many < 1 ? 1 : many > MAX_BURST ? MAX_BURST : many), n(leds), through(thru), seed(hit) {
+  Boom(int leds, float size, int many, float place, float spreadSec, float outSec, float toColorSec, float staySec, float va, bool thru, uint32_t hit)
+    : r(fmaxf(1.5f / leds, size * 0.5f)), spread(spreadSec), out(outSec), toColor(toColorSec), stays(staySec), uneven(va * 0.85f), num(many < 1 ? 1 : many > MAX_BURST ? MAX_BURST : many), n(leds), through(thru), seed(hit) {
     for (int k = 0; k < num; k++) {
       centre[k] = place >= 0.0f ? place + (float)k / num : r < 0.5f ? r + hash(seed + k, 901) * (1.0f - 2.0f * r) : 0.5f;
       late[k] = place < 0.0f && k ? hash(seed + k, 902) * STAGGER : 0.0f;
@@ -197,10 +198,10 @@ struct Boom {
       if (d >= r) continue;
       const float x = d / r, age = sec - late[k] - spread * x * x;
       if (age < 0.0f) continue;
-      const float own = (part < 0.0f ? 1.0f - uneven * hash(i, seed + k) : part) * (1.0f - 0.4f * x), g = age / (out * own);
+      const float own = (part < 0.0f ? 1.0f - uneven * hash(i, seed + k) : part) * (1.0f - 0.4f * x), past = fmaxf(0.0f, age - stays), g = past / (out * own);
       if (g >= 1.0f) continue;
       const float light = fadeLight(g, through) * fminf(1.0f, (r - d) * n);
-      if (light > m) { m = light; gone = g; lead = toColor > 0.0f ? fmaxf(0.0f, 1.0f - age / (toColor * own)) : 0.0f; }
+      if (light > m) { m = light; gone = g; lead = toColor > 0.0f ? fmaxf(0.0f, 1.0f - past / (toColor * own)) : 0.0f; }
     }
   }
 };
@@ -213,7 +214,8 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
   const bool flies = q.kind == Comet || q.kind == Fireball;
   if ((flies || q.kind == Strobe) && age >= len) return; // out at the far end, tail and all; a strobe would flash on into the next blocks
-  const float hold = fmaxf(fmaxf(s.attack, MIN_HOLD), (q.kind >= Wipe ? len : len - fminf(len, 1.0f) * (1.0f - s.hold)) * beat);
+  const bool starts = q.color != LAYER && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe));
+  const float hold = fmaxf(fmaxf(s.attack, MIN_HOLD), (q.kind >= Wipe ? len : len - fminf(len, 1.0f) * (1.0f - s.hold)) * beat) + (starts && q.kind == Solid ? s.startHold : 0.0f);
   const float decay = q.kind == Strobe ? fminf(s.decay, len * beat - hold) : s.decay;
   float e;
   if (flies)         e = 1.0f;
@@ -222,7 +224,7 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   const bool rising = !flies && q.kind != Burst && s.attackVary > 0.0f && t < s.attack; // each LED by itself: led()
   if (rising) e = 1.0f;
   const float spread = len * beat * BURST_PART;
-  if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
+  if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.startHold + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
   const bool gap = q.kind == Strobe && ((int)(age * rate * 2.0f) & 1);
   if (gap && s.blend) e = 0.0f; // else it is black: the layer in between would mix with the color
   if (e <= 0.0f) return;
@@ -236,7 +238,7 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   g.through = g.pal >= 0 && (q.kind == Burst || (s.through && q.kind <= Wipe));
   g.spread = spread;
   g.rise = rising ? t / s.attack : 1.0f;
-  g.starts = !gap && !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
+  g.starts = !gap && starts && (q.kind == Burst || ((t - s.startHold) * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
   g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && decay > 0.0f && t > hold ? (t - hold) / decay : 0.0f;
   g.hit = loop * 256u + q.start;
   if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || rising || (g.starts && s.variance > 0.0f)) out.still = false;
@@ -321,10 +323,10 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
     const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts || q.kind == Burst) ? s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)] : 1.0f;
-    float gone = fminf(1.0f, q.fade * rate), lead = q.starts ? 1.0f - q.t * rate / s.startFade : 0.0f;
+    float gone = fminf(1.0f, q.fade * rate), lead = q.starts ? fminf(1.0f, 1.0f - (q.t - s.startHold) * rate / s.startFade) : 0.0f;
     float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.rise < 1.0f ? fminf(1.0f, q.rise / riseOf(s.attackVary, i, q.hit)) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
     if (q.kind == Burst) {
-      Boom(n, s.burstSize, s.bursts, -1.0f, q.spread, s.decay, s.startFade, 0.0f, q.through, q.hit & 0xFFFF).at(i, q.t, 1.0f / rate, m, gone, lead);
+      Boom(n, s.burstSize, s.bursts, -1.0f, q.spread, s.decay, s.startFade, s.startHold, 0.0f, q.through, q.hit & 0xFFFF).at(i, q.t, 1.0f / rate, m, gone, lead);
     } else if (q.kind >= Wipe) {
       const float mid = fabsf(2.0f * u - 1.0f), edge = (q.way >= FromMiddle ? 3.0f : 1.5f) / n;
       const float v = q.way == Backward ? 1.0f - u : q.way == FromMiddle ? mid : q.way == ToMiddle ? 1.0f - mid : u;

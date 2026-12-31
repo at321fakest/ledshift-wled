@@ -213,7 +213,7 @@ it what `BeatEars.kt` does in the app: change both together.
 
 ## Fades
 
-**Solid and Strobe start as** gives those blocks a color to begin with, which becomes their own within **To color** seconds.
+**Solid and Strobe start as** gives those blocks a color to begin with, which they keep for **Start hold** seconds (`sh`) and which becomes their own within **Start fade** seconds. A Solid or Explosion lasts that hold longer, a Strobe still ends with its square.
 **Gradients › Through the fade**: the gradient of a Solid, Strobe or Wipe block does not lie along the light. Every LED starts at
 its beginning and goes through it as it decays, with Var. decay at its own speed. **Gradient speed** (`gs`) is how often it goes through all the colors within
 the decay: at 4 it is through after a quarter of it. **Gradient ends** (`ge`): it then holds the last color, repeats or goes back and forth. The light fades as before. An **Explosion** always goes through its gradient, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence

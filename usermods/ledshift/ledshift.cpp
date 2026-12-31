@@ -656,14 +656,17 @@ struct HitHalf {
 // color 2; without a gradient (mode 5) that is the color in speed, intensity and custom1. From check2 on it decays within the white of color 3.
 // Within the white of color 1 the LEDs come up, unevenly by the contrast (brightness mode 0) or the value (the others). The times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
 static void mode_lshit(void) {
-  const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), start = SEGCOLOR(0) & 0x00FFFFFF;
+  const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), c0 = SEGCOLOR(0) & 0x00FFFFFF;
+  // the lowest bits of a color to start with are how long it stays (mark() in lsseq.js); its highest ones take their place
+  const uint32_t start = SEGMENT.check1 ? (c0 & 0xF8F8FC) | ((c0 >> 5) & 0x070700) | ((c0 >> 6) & 3) : c0;
+  const uint8_t stay = SEGMENT.check1 ? ((R(c0) & 7) << 5) | ((G(c0) & 7) << 2) | (B(c0) & 3) : 0;
   if (SEGENV.call == 0 || (SEGENV.aux0 & 1) != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; }
   if (SEGMENT.check2 && !(SEGENV.aux0 & 2)) { // let go: aux1 = how long after the start; the start moves up when that is too long to hold
     const uint32_t held = min((uint32_t)(strip.now - SEGENV.step), (uint32_t)65535);
     SEGENV.step = strip.now - held; SEGENV.aux1 = held; SEGENV.aux0 |= 2;
   }
   const auto msOf = [](uint8_t v) { const float x = v / 255.0f; return x * x * 5000.0f; };
-  const float age = (uint32_t)(strip.now - SEGENV.step), startMs = SEGMENT.check1 ? msOf(W(p)) : 0.0f, outMs = SEGENV.aux0 & 2 ? msOf(W(q)) : 0.0f;
+  const float age = (uint32_t)(strip.now - SEGENV.step), startMs = SEGMENT.check1 ? msOf(W(p)) : 0.0f, stayed = fmaxf(0.0f, age - msOf(stay)), outMs = SEGENV.aux0 & 2 ? msOf(W(q)) : 0.0f;
   const float uneven = (R(q) >> 4) / 15.0f * 0.85f, since = age - SEGENV.aux1;
   const uint32_t seed = strip.now - (uint32_t)age; // another one for every hit
   const unsigned cm = SEGMENT.custom3 & 7, bm = R(q) & 3;
@@ -674,7 +677,7 @@ static void mode_lshit(void) {
   const float contrast = B(p) / 40.0f, offset = 0.5f + (G(q) - 128) / 127.0f, value = B(q) / 255.0f;
   const int n = SEGLEN;
   for (int i = 0; i < n; i++) {
-    const float own = uneven > 0.0f ? 1.0f - uneven * lsseq::hash(i, seed) : 1.0f, lead = startMs > 0.0f ? fmaxf(0.0f, 1.0f - age / (startMs * own)) : 0.0f;
+    const float own = uneven > 0.0f ? 1.0f - uneven * lsseq::hash(i, seed) : 1.0f, lead = startMs > 0.0f ? fmaxf(0.0f, 1.0f - stayed / (startMs * own)) : 0.0f;
     const float gone = outMs > 0.0f ? constrain(since / (outMs * own), 0.0f, 1.0f) : 0.0f, left = lsseq::fadeLight(gone, cm == 6);
     if (left <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
     const float rise = riseMs > 0.0f ? fminf(1.0f, age / (riseMs * lsseq::riseOf(riseVary, i, seed))) : 1.0f;
@@ -690,18 +693,18 @@ static const char _data_FX_MODE_LSBURST[] PROGMEM = "LEDshift Burst@Size,Number,
 
 // For the Explosion key of Play: spots that spread from a point and then fade LED by LED, through the gradient (check2) or as color 2. Speed: width as a
 // part of the layer; intensity: how many, + 128 = the first at custom2 and not at random places; custom1, the white of color 2 and the red of color 3:
-// seconds they spread, until color 1 (check1) is gone and of the decay, squared with 255 = 5 s; custom3: how unevenly. Green of color 3: 8 × how often it goes through the gradient (0 = once), blue: along() of ls_seq.h. It runs
+// seconds they spread, until color 1 (check1) is gone and of the decay, squared with 255 = 5 s; custom3: how unevenly. Green of color 3: 8 × how often it goes through the gradient (0 = once), blue: along() of ls_seq.h, white: seconds it stays color 1 before it fades, squared as the others. It runs
 // once from when the segment is made or check3 flips; black where nothing is, for the Lighten blend mode. The shapes are those of Boom in ls_seq.h.
 static void mode_lsburst(void) {
   if (SEGENV.call == 0 || SEGENV.aux0 != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; SEGENV.aux1 = hw_random16(); }
   const auto secs = [](uint8_t v) { const float x = v / 255.0f; return x * x * 5.0f; };
-  const uint32_t start = SEGCOLOR(0) & 0x00FFFFFF, color = SEGCOLOR(1) & 0x00FFFFFF;
+  const uint32_t start = SEGCOLOR(0) & 0x00FFFFFF, color = SEGCOLOR(1) & 0x00FFFFFF, q3 = SEGCOLOR(2);
   const bool grad = SEGMENT.check2;
   const float gradSpeed = G(SEGCOLOR(2)) ? G(SEGCOLOR(2)) / 8.0f : 1.0f;
   const int n = SEGLEN;
   const float sec = (uint32_t)(strip.now - SEGENV.step) * 0.001f;
   const lsseq::Boom boom(n, SEGMENT.speed / 255.0f, SEGMENT.intensity & 127, SEGMENT.intensity & 128 ? SEGMENT.custom2 / 255.0f : -1.0f,
-    secs(SEGMENT.custom1), secs(R(SEGCOLOR(2))), SEGMENT.check1 ? secs(W(SEGCOLOR(1))) : 0.0f, SEGMENT.custom3 / 31.0f, grad, SEGENV.aux1);
+    secs(SEGMENT.custom1), secs(R(SEGCOLOR(2))), SEGMENT.check1 ? secs(W(SEGCOLOR(1))) : 0.0f, SEGMENT.check1 ? secs(W(q3)) : 0.0f, SEGMENT.custom3 / 31.0f, grad, SEGENV.aux1);
   for (int i = 0; i < n; i++) {
     float m, gone, lead;
     boom.at(i, sec, -1.0f, m, gone, lead);
@@ -854,13 +857,14 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.attackVary = 0.0f; seq.through = false; seq.gradSpeed = 1.0f; seq.gradEnd = 0; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
+      if (whole) { seq.attackVary = 0.0f; seq.through = false; seq.gradSpeed = 1.0f; seq.gradEnd = 0; seq.startColor = -1; seq.startFade = 0.25f; seq.startHold = 0.0f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
       part(F("gs"), seq.gradSpeed, 0.25f, 8);
       seq.gradEnd = constrain(q[F("ge")] | (int)seq.gradEnd, 0, 2);
       part(F("vt"), seq.attackVary, 0, 1);
       part(F("sf"), seq.startFade, 0.02f, 3);
+      part(F("sh"), seq.startHold, 0, 3);
       part(F("ks"), seq.sparkHz, 0.2f, 10);
       part(F("ka"), seq.sparkPart, 0.02f, 1);
       part(F("bz"), seq.burstSize, 0.02f, 1);
@@ -1489,6 +1493,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("ge")] = seq.gradEnd;
       q[F("sc")] = seq.startColor;
       q[F("sf")] = seq.startFade;
+      q[F("sh")] = seq.startHold;
       q[F("ks")] = seq.sparkHz;
       q[F("ka")] = seq.sparkPart;
       q[F("bz")] = seq.burstSize;
