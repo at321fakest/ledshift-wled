@@ -238,3 +238,6 @@ when the picking began.
 
 **Var. attack** (`vt`) lets every LED come up at its own speed, all of them within **Attack**; **Var. decay** does the same for going out. Both are also in
 the **Fade** tab of a Solid color hit, whatever its brightness mode.
+
+The app's start screen (Home) has the same under the controller that was open last: `tools/testring/eye.htm`, a page the app serves under the address of the
+controller. The arrow in a row unfolds another one.

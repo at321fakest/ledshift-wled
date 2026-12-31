@@ -91,6 +91,6 @@ Object.entries({ 'ls.htm': 'home.htm', 'perform.htm': 'perform.htm', 'nodes.htm'
 	if (!HEAD.test(h)) throw new Error('no <head> in ' + from);
 	fs.writeFileSync(path.join(out, to), h.replace(HEAD, m => m + '\n<script src="/testring.js"></script>').replace(/\.\.\/common\.js/g, '/common.js'));
 });
-['strip.htm', 'index.htm'].forEach(f => fs.copyFileSync(path.join(__dirname, f), path.join(out, f)));
+['strip.htm', 'eye.htm', 'index.htm'].forEach(f => fs.copyFileSync(path.join(__dirname, f), path.join(out, f)));
 console.log('Test controllers:', fs.readdirSync(out).map(f => f + ' ' + Math.round(fs.statSync(path.join(out, f)).size / 1024) + 'K').join(', '), '| effects without a description:', captured.effects.filter(n => !(n in meta)).join() || 'none');
 // AI: end
