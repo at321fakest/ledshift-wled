@@ -197,3 +197,11 @@ controller back to how it was when the page opened (`putBack()` in perform.htm s
 back to, and *Keep changes* turns this off. When the app is killed there is no going back.
 
 The eye opens a list of all layers to turn them on and off.
+
+## What the previews show
+
+The preview in the sheets that choose an action shows that action and nothing else (`pickView`): hits on the beat, saved sequences and looks from their
+start (`savedPic`, `LSPlay.picture`; effects that only the controller has are shown as their gradient). What only changes the lights (a fader, Next effect,
+Blackout) shows the lights it is for.
+
+The rings at the top of Play show what Play makes: held hits and paint, and the sequence, look or layer look of a button that is on (`playShows`, `LSLive.also`).
