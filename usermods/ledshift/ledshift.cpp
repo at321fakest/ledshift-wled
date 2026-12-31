@@ -1241,6 +1241,7 @@ class LEDshiftUsermod : public Usermod {
 
   public:
     void setup() override {
+      wsLivePart = partOf;
       // saved looks hold these numbers, so each effect asks for its own; a number that is taken gives any free one
       auto add = [](uint8_t id, void (*fn)(), const char *data) { const uint8_t at = strip.addEffect(id, fn, data); return at == 255 ? strip.addEffect(255, fn, data) : at; };
       graphMode = add(142, &mode_lsgraph, _data_FX_MODE_LSGRAPH);
@@ -1268,6 +1269,63 @@ class LEDshiftUsermod : public Usermod {
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
       drawMix();
       drawPaint(dt); // over everything else
+      drawParts(now);
+    }
+
+    /*
+      Pictures of the parts by themselves, for the pages: each shows what is made there, and only the preview at its top the whole
+      (ws.cpp asks for them while somebody looks). In the order of MIX_PLAIN: the layers as they are before the eye leaves any out, what
+      Play holds with the paint, the Timeline, the sequences. Drawn on black after the frame, which is put back.
+    */
+    static constexpr unsigned PART_MS = 40;
+    static uint32_t* partPic[WS_LIVE_PARTS];
+    static unsigned partSize;
+    static uint8_t partReady; // a bit for each that has a picture
+    unsigned long partMs = 0;
+    bool partDue = false, partAlone = false; // partAlone: a sequence is drawn with nothing below it
+    static const uint32_t* partOf(unsigned i) { return i < WS_LIVE_PARTS && (partReady & (1 << i)) && partSize == strip.getLengthTotal() ? partPic[i] : nullptr; }
+    // memory for the parts that are asked for, and none for the others; loop() calls it
+    void readyParts() {
+      const uint8_t want = wsLiveParts;
+      const unsigned total = strip.getLengthTotal();
+      if (total != partSize) { for (auto &p : partPic) { p_free(p); p = nullptr; } partReady = 0; partSize = total; partTried = 0; }
+      bool fresh = false;
+      for (unsigned i = 0; i < WS_LIVE_PARTS; i++) {
+        if ((want & (1 << i)) && !partPic[i]) {
+          if (partTried == want) continue; // no memory: not again and again
+          partPic[i] = static_cast<uint32_t*>(p_malloc(total * sizeof(uint32_t)));
+          fresh |= partPic[i] != nullptr;
+        } else if (!(want & (1 << i)) && partPic[i]) { p_free(partPic[i]); partPic[i] = nullptr; partReady &= ~(1 << i); }
+      }
+      partTried = want;
+      heldApart();
+      if (fresh) strip.trigger();
+    }
+    uint8_t partTried = 0;
+    // are the held segments drawn here instead of by WLED: for another order, or for a picture of the layers without them
+    void heldApart() { Segment::leftOut = mixPlain() && !partPic[0] ? nullptr : isHeld; }
+    void grabPart(unsigned i) {
+      for (unsigned k = 0; k < partSize; k++) partPic[i][k] = strip.getPixelColor(k);
+      partReady |= 1 << i;
+    }
+    void drawParts(unsigned long now) {
+      if (!partDue || partSize != strip.getLengthTotal()) return;
+      partDue = false;
+      partMs = now;
+      if (!partPic[1] && !partPic[2] && !partPic[3]) return;
+      uint32_t* whole = static_cast<uint32_t*>(p_malloc(partSize * sizeof(uint32_t)));
+      if (!whole) return;
+      for (unsigned k = 0; k < partSize; k++) whole[k] = strip.getPixelColor(k);
+      for (unsigned i = 1; i < WS_LIVE_PARTS; i++) {
+        if (!partPic[i]) continue;
+        for (unsigned k = 0; k < partSize; k++) strip.setPixelColor(k, BLACK);
+        if (i == 3) { partAlone = true; drawSequence(); partAlone = false; }
+        else drawHeld(i == 2);
+        if (i == 1) drawPaint(0.0f);
+        grabPart(i);
+      }
+      for (unsigned k = 0; k < partSize; k++) strip.setPixelColor(k, whole[k]);
+      p_free(whole);
     }
 
     // the sequence over the finished picture: every segment with the name of a row, masks included
@@ -1325,7 +1383,7 @@ class LEDshiftUsermod : public Usermod {
         for (JsonVariant v : lay) if (n < MIX_LAYERS && v.is<const char*>()) strlcpy(mixLayers[n++], v.as<const char*>(), lsseq::NAME_LEN);
         mixCount = n;
       }
-      Segment::leftOut = mixPlain() ? nullptr : isHeld;
+      heldApart();
       strip.trigger();
     }
     void loadMix() { // the order outlives a restart, what was left out does not
@@ -1360,7 +1418,9 @@ class LEDshiftUsermod : public Usermod {
       }
     }
     void drawMix() {
-      if (mixPlain()) { drawSequence(); return; }
+      partDue = millis() - partMs >= PART_MS;
+      if (!Segment::leftOut) { drawSequence(); return; }
+      if (partDue && partPic[0] && partSize == strip.getLengthTotal()) { grabPart(0); }
       const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
       if (strchr(mixOff, 'l')) for (unsigned i = 0; i < total; i++) strip.setPixelColor(i, BLACK);
       else if (mixCount) for (unsigned j = 0; j < strip.getSegmentsNum(); j++) {
@@ -1427,7 +1487,7 @@ class LEDshiftUsermod : public Usermod {
             if (at >= total) break;
             if (!st.still) g = lsseq::led(seq, st, x - s.start, s.stop - s.start, grad); // on a matrix they move along the rows
             const uint32_t c = strip.getPixelColor(at);
-            if (seq.blend) {
+            if (seq.blend && !(partAlone && seq.blend == 4)) { // Multiply shows nothing on black: by itself it has its own colors
               const auto ch = [&seq, &g, level](int k, uint8_t v) { return (uint8_t)(lsseq::onto(seq, g, k, v, level) + 0.5f); };
               strip.setPixelColor(at, RGBW32(ch(0, R(c)), ch(1, G(c)), ch(2, B(c)), (uint8_t)min(255.0f, W(c) * (g.a + g.m))));
               continue;
@@ -1524,6 +1584,7 @@ class LEDshiftUsermod : public Usermod {
     }
 
     void loop() override {
+      if (wsLiveParts != partTried || (partSize != strip.getLengthTotal() && !strip.isUpdating())) readyParts();
       if (seqPending && !strip.isUpdating()) loadSequence();
       if (mixPending && !strip.isUpdating()) loadMix();
       if (paintSave && millis() - paintSetMs > 3000) { paintSave = false; configNeedsWrite = true; }
@@ -1682,6 +1743,9 @@ class LEDshiftUsermod : public Usermod {
 };
 
 const char LEDshiftUsermod::_name[] PROGMEM = "LEDshift";
+uint32_t* LEDshiftUsermod::partPic[WS_LIVE_PARTS] = {nullptr};
+unsigned LEDshiftUsermod::partSize = 0;
+uint8_t LEDshiftUsermod::partReady = 0;
 
 static LEDshiftUsermod ledshift;
 REGISTER_USERMOD(ledshift);

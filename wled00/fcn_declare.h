@@ -670,6 +670,9 @@ void serveSettingsJS(AsyncWebServerRequest* request);
 void handleWs();
 void wsEvent(AsyncWebSocket * server, AsyncWebSocketClient * client, AwsEventType type, void * arg, uint8_t *data, size_t len);
 void sendDataWs(AsyncWebSocketClient * client = nullptr);
+constexpr unsigned WS_LIVE_PARTS = 4;
+extern volatile uint8_t wsLiveParts;                // LEDshift: parts of the picture the live viewer asked for, a bit for each
+extern const uint32_t* (*wsLivePart)(unsigned part); // LEDshift: getLengthTotal() colors of one of them, nullptr while there is no picture
 
 //xml.cpp
 void XML_response(Print& dest);

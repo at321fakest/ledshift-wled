@@ -24,6 +24,11 @@ the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perf
 
 ### Painting
 
+The preview at the top of Layers, Sequence, Play and Timeline shows everything that is on the lights. The previews below it show only
+what that page makes: the layers, the sequences, what Play holds (with the paint) or the Timeline, also while the eye leaves it out.
+The controller sends those parts as frames of their own (`{"lv":true,"part":"ls"}`, `wled00/ws.cpp` and `drawParts()` in
+`usermods/ledshift/ledshift.cpp`); with older firmware the lower previews show the whole picture too.
+
 A finger on the pinned preview or on a layer's strip turns the LEDs under it white (on a layer's strip
 a tap or a sideways stroke; up and down scrolls). The brush next to the pinned preview has the settings
 and makes it large: the preview grows (two to four pieces without a
