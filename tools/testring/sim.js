@@ -197,7 +197,7 @@ function start(HOST, KEY, SEED) {
 		}
 		if (name === 'LEDshift Sweep') { // mode_lssweep in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.seed = Math.floor(Math.random() * 65536); }
-			const at = self.LSSeq.sweep({ comet: !!g.o2, way: g.c3 & 3, start: g.c2 / 255, tail: 0.05 + 0.95 * g.c1 / 255, va: (g.c3 >> 2) / 7, dim: g.col[2][0] / 255, seed: r.seed }, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
+			const at = self.LSSeq.sweep({ comet: !!g.o2, way: g.c3 & 3, start: g.c2 / 255, tail: 0.05 + 0.95 * g.c1 / 255, va: (g.c3 >> 2) / 7, ...self.LSSeq.noiseOf(g.nz), dim: g.col[2][0] / 255, seed: r.seed }, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
 			return Array.from({ length: n }, (_, i) => { const [m, p, h] = at(i), tail = lut ? lut[Math.round(p * 255)] : g.col[0], top = g.col[1], c = Math.max(...top) ? tail.map((v, k) => v + (top[k] - v) * h) : tail; return m > 0 ? c.map(v => Math.round(v * m)) : [0, 0, 0]; });
 		}
 		if (name === 'LEDshift Glow') { // mode_lsglow in ledshift.cpp
@@ -208,14 +208,14 @@ function start(HOST, KEY, SEED) {
 		if (name === 'LEDshift Burst') { // mode_lsburst in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.seed = Math.floor(Math.random() * 65536); }
 			const secs = v => Math.pow((v || 0) / 255, 2) * 5, lut = g.o2 ? lutOf(g.pal || 0, g.col) : null;
-			const at = self.LSSeq.burst({ size: g.sx / 255, num: g.ix & 127, at: g.ix & 128 ? g.c2 / 255 : null, spread: secs(g.c1), out: secs(g.col[2][0]), va: g.c3 / 31, sf: g.o1 ? secs(g.col[1][3]) : 0, thru: !!g.o2, gs: (g.col[2][1] || 8) / 8, ge: g.col[2][2], sh: g.o1 ? secs(g.col[2][3]) : 0, seed: r.seed }, (now() - r.t0) / 1000, n);
+			const at = self.LSSeq.burst({ size: g.sx / 255, num: g.ix & 127, at: g.ix & 128 ? g.c2 / 255 : null, spread: secs(g.c1), out: secs(g.col[2][0]), va: g.c3 / 31, ...self.LSSeq.noiseOf(g.nz), sf: g.o1 ? secs(g.col[1][3]) : 0, thru: !!g.o2, gs: (g.col[2][1] || 8) / 8, ge: g.col[2][2], sh: g.o1 ? secs(g.col[2][3]) : 0, seed: r.seed }, (now() - r.t0) / 1000, n);
 			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (lut ? lut[Math.round(p * 255)] : g.col[1]).slice(0, 3).map((v, k) => Math.round((v + (g.col[0][k] - v) * s) * m)); });
 		}
 		if (name === 'LEDshift Hit') { // mode_lshit in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.up = null; r.seed = Math.floor(Math.random() * 65536); }
 			if (g.o2 && r.up == null) r.up = now();
 			const [start, stays] = g.o1 ? self.LSSeq.unmark(g.col[0]) : [g.col[0], 0], plain = (g.c3 & 7) === 5 ? [g.sx, g.ix, g.c1] : start;
-			const at = self.LSSeq.hit({ a: g.col[0][3], h: stays, sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3, now() - r.t0, r.up == null ? null : now() - r.up, r.seed), lut = lutOf(g.pal || 0, g.col);
+			const at = self.LSSeq.hit({ nz: g.nz, a: g.col[0][3], h: stays, sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3, now() - r.t0, r.up == null ? null : now() - r.up, r.seed), lut = lutOf(g.pal || 0, g.col);
 			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (p == null ? plain.slice(0, 3) : lut[Math.round(p * 255)]).map((v, k) => Math.round((v + (start[k] - v) * s) * m)); });
 		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
@@ -360,8 +360,8 @@ function start(HOST, KEY, SEED) {
 	}
 
 	// ---------- the JSON API ----------
-	const NEW_SEG = { grp: 1, spc: 0, of: 0, on: true, frz: false, bri: 255, cct: 127, set: 0, lc: 1, n: '', col: [[255, 160, 0], [0, 0, 0], [0, 0, 0]], fx: 0, sx: 128, ix: 128, pal: 0, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, o1: false, o2: false, o3: false, si: 0, m12: 0, bm: 0, tm: 0 };
-	const LIMIT = { bri: 255, sx: 255, ix: 255, c1: 255, c2: 255, c3: 31, tm: 255, bm: 16, si: 3, m12: 7 };
+	const NEW_SEG = { grp: 1, spc: 0, of: 0, on: true, frz: false, bri: 255, cct: 127, set: 0, lc: 1, n: '', col: [[255, 160, 0], [0, 0, 0], [0, 0, 0]], fx: 0, sx: 128, ix: 128, pal: 0, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, o1: false, o2: false, o3: false, si: 0, m12: 0, bm: 0, tm: 0, nz: 0 };
+	const LIMIT = { bri: 255, sx: 255, ix: 255, c1: 255, c2: 255, c3: 31, tm: 255, nz: 65535, bm: 16, si: 3, m12: 7 };
 	// a number, or WLED's "~10" (add), "~-", "~" (step) and "r" (random)
 	function num(v, old, top) {
 		if (typeof v !== 'string') return Math.max(0, Math.min(top, v | 0));

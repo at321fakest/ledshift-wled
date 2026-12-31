@@ -237,7 +237,9 @@ A long press on a square starts picking; then tap or drag over more, also empty 
 them, each by itself: a new color leaves the kinds as they are. Empty squares get a block. **All** picks every block, **Undo** goes back to how it was
 when the picking began.
 
-**Var. attack** (`vt`) lets every LED come up at its own speed, all of them within **Attack**; **Var. decay** does the same for going out. Both are also in
+**Var. attack** (`vt`) lets every LED come up at its own speed, all of them within **Attack**; **Var. decay** does the same for going out. The speeds come from a noise:
+**Noise scale (LEDs)** (`ns`, 1 to 100) is how many LEDs wide its patches are, 1 = every LED by itself, and **Noise contrast** (`nc`, 0 to 6) how far apart fast and slow
+are, 1 = as it comes, high = only fast and slow ones. They show while one of the variances is above 0. All of them are also in
 the **Fade** tab of a Solid color hit, whatever its brightness mode.
 
 The app's start screen (Home) has the same under the controller that was open last: `tools/testring/eye.htm`, a page the app serves under the address of the

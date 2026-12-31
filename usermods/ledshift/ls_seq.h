@@ -36,6 +36,7 @@ struct Seq {
   float strength = 0.5f; // of the color in 1 to 4
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   float attackVary = 0.0f;    // every LED comes up at a rate of its own (vt)
+  float noiseScale = 1.0f, noiseContrast = 1.0f; // of the rates of both (ns, nc): Uneven
   bool through = false;       // an LED goes through its gradient as it decays (fg)
   float gradSpeed = 1.0f; uint8_t gradEnd = 0; // how fast, and what comes after its end (gs, ge): along()
   int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
@@ -172,6 +173,27 @@ inline float hash(uint32_t i, uint32_t j) {
 }
 
 /*
+  The noise of the variances at LED i of hit j, 0..1, see uneven() in lsseq.js: a point every scale LEDs, or every LED by itself;
+  then the contrast. The second constructor takes the 16 bits of a segment: scale and 40 x contrast, 0 = 1 and 1.
+*/
+struct Uneven {
+  float scale, contrast;
+  Uneven(float s, float c) : scale(s), contrast(c) {}
+  explicit Uneven(uint16_t bits) : scale(bits ? bits >> 8 : 1), contrast(bits ? (bits & 255) / 40.0f : 1.0f) {}
+  float at(uint32_t i, uint32_t j) const {
+    float v;
+    if (scale <= 1.0f) v = hash(i, j);
+    else {
+      const float x = i / scale + hash(j, 77);
+      const uint32_t a = (uint32_t)x;
+      const float f = x - a, from = hash(a, j);
+      v = from + (hash(a + 1, j) - from) * f * f * (3.0f - 2.0f * f);
+    }
+    return fmaxf(0.0f, fminf(1.0f, 0.5f + (v - 0.5f) * contrast));
+  }
+};
+
+/*
   Explosions, see burst() in lsseq.js. place < 0: at random places. at(): what the strongest one does to an LED; own: its share of
   the decay, negative = from uneven.
 */
@@ -182,8 +204,9 @@ struct Boom {
   int num, n;
   bool through;
   uint32_t seed;
-  Boom(int leds, float size, int many, float place, float spreadSec, float outSec, float toColorSec, float staySec, float va, bool thru, uint32_t hit)
-    : r(fmaxf(1.5f / leds, size * 0.5f)), spread(spreadSec), out(outSec), toColor(toColorSec), stays(staySec), uneven(va * 0.85f), num(many < 1 ? 1 : many > MAX_BURST ? MAX_BURST : many), n(leds), through(thru), seed(hit) {
+  Uneven noise;
+  Boom(int leds, float size, int many, float place, float spreadSec, float outSec, float toColorSec, float staySec, float va, bool thru, uint32_t hit, Uneven grain = Uneven(1.0f, 1.0f))
+    : r(fmaxf(1.5f / leds, size * 0.5f)), spread(spreadSec), out(outSec), toColor(toColorSec), stays(staySec), uneven(va * 0.85f), num(many < 1 ? 1 : many > MAX_BURST ? MAX_BURST : many), n(leds), through(thru), seed(hit), noise(grain) {
     for (int k = 0; k < num; k++) {
       centre[k] = place >= 0.0f ? place + (float)k / num : r < 0.5f ? r + hash(seed + k, 901) * (1.0f - 2.0f * r) : 0.5f;
       late[k] = place < 0.0f && k ? hash(seed + k, 902) * STAGGER : 0.0f;
@@ -198,7 +221,7 @@ struct Boom {
       if (d >= r) continue;
       const float x = d / r, age = sec - late[k] - spread * x * x;
       if (age < 0.0f) continue;
-      const float own = (part < 0.0f ? 1.0f - uneven * hash(i, seed + k) : part) * (1.0f - 0.4f * x), past = fmaxf(0.0f, age - stays), g = past / (out * own);
+      const float own = (part < 0.0f ? 1.0f - uneven * noise.at(i, seed + k) : part) * (1.0f - 0.4f * x), past = fmaxf(0.0f, age - stays), g = past / (out * own);
       if (g >= 1.0f) continue;
       const float light = fadeLight(g, through) * fminf(1.0f, (r - d) * n);
       if (light > m) { m = light; gone = g; lead = toColor > 0.0f ? fmaxf(0.0f, 1.0f - past / (toColor * own)) : 0.0f; }
@@ -207,7 +230,7 @@ struct Boom {
 };
 
 // how much of the attack an LED needs, 1 = all of it; another one than for the decay
-inline float riseOf(float vary, uint32_t i, uint32_t hit) { return 1.0f - vary * 0.85f * hash(i, hit + 50021u); }
+inline float riseOf(float vary, uint32_t i, uint32_t hit, const Uneven &noise) { return 1.0f - vary * 0.85f * noise.at(i, hit + 50021u); }
 
 // adds what block q does age beats after its start; the oldest goes when there are too many. loop: loops played before that start
 inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Stages &out) {
@@ -319,12 +342,13 @@ struct Gain { float a, b[3], m; }; // m: how much of it is covered with color, w
 // of the gradient of stage j
 template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int n, F grad) {
   Gain g{s.base(), {0.0f, 0.0f, 0.0f}, 0.0f};
+  const Uneven noise(s.noiseScale, s.noiseContrast);
   for (int j = 0; j < st.n; j++) {
     const Stage &q = st.s[j];
     const float u = (i + 0.5f) / n;
-    const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts || q.kind == Burst) ? s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)] : 1.0f;
+    const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts || q.kind == Burst) ? s.rate[(int)fminf(noise.at(i, q.hit) * RATES, RATES - 1)] : 1.0f;
     float gone = fminf(1.0f, q.fade * rate), lead = q.starts ? fminf(1.0f, 1.0f - (q.t - s.startHold) * rate / s.startFade) : 0.0f;
-    float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.rise < 1.0f ? fminf(1.0f, q.rise / riseOf(s.attackVary, i, q.hit)) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
+    float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.rise < 1.0f ? fminf(1.0f, q.rise / riseOf(s.attackVary, i, q.hit, noise)) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
     if (q.kind == Burst) {
       Boom(n, s.burstSize, s.bursts, -1.0f, q.spread, s.decay, s.startFade, s.startHold, 0.0f, q.through, q.hit & 0xFFFF).at(i, q.t, 1.0f / rate, m, gone, lead);
     } else if (q.kind >= Wipe) {

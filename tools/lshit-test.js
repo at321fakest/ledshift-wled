@@ -138,4 +138,22 @@ test('uneven attack: every LED comes up at its own speed, all are there at its e
 	assert.equal(new Set(at(0.15).map(v => v.toFixed(2))).size > 8, true);
 	assert.equal(Q.read(Q.write(s)).vt, 1);
 });
+test('noise of the variances: as before without scale and contrast, patches with a scale, two groups with a high contrast', () => {
+	const n = 200, seq = o => { const s = Q.read({ on: 1, n: 4, bpm: 60, ho: 0.5, de: 1, va: 1, u: 16, r: [['A', 256 * 16, 0xFFFFFF]], ...o }), st = Q.stages(s, s.rows[0].b, 0.8); return Array.from({ length: n }, (_, i) => Q.led(s, st, i, n).m); };
+	const hit = f => { const at = Q.hit(Q.hitBytes({ f: { va: 1, ...f } }, 0, true, 1), 0, n, noise3, 900, 300, 7); return Array.from({ length: n }, (_, i) => at(i)[0]); };
+	const comet = q => { const at = Q.sweep({ comet: true, tail: 1, va: 1, seed: 7, ...q }, 0.5, n); return Array.from({ length: n / 2 }, (_, i) => at(i)[0]); };
+	const boom = q => { const at = Q.burst({ size: 1, num: 1, at: 0.5, spread: 0, out: 1, va: 1, sf: 0, thru: true, seed: 5, ...q }, 0.3, n); return Array.from({ length: n / 2 }, (_, i) => at(i + n / 4)[0]); };
+	const rough = v => v.slice(1).reduce((s, x, i) => s + Math.abs(x - v[i]), 0) / v.length;
+	[seq, hit, comet, boom].forEach(f => {
+		assert.deepEqual(f({ ns: 1, nc: 1 }), f({}));
+		assert.ok(rough(f({ ns: 20 })) < rough(f({})) * 0.4);
+		assert.ok(rough(f({ nc: 0 })) < rough(f({})) * 0.2);
+		assert.notDeepEqual(f({ nc: 6 }), f({}));
+	});
+	const sharp = seq({ nc: 6 }), all = seq({}), mid = v => v.filter(x => x > 0.05 && x < 0.8).length;
+	assert.ok(mid(sharp) < mid(all) * 0.6);
+	assert.deepEqual([Q.noiseBits(), Q.noiseBits(1, 1), Q.noiseOf(Q.noiseBits(25, 2.5)), Q.noiseOf(Q.noiseBits(100, 0))], [0, 0, { ns: 25, nc: 2.5 }, { ns: 100, nc: 0 }]);
+	const s = Q.read(Q.write(Q.read({ on: 1, n: 4, bpm: 60, ns: 12, nc: 3, r: [] })));
+	assert.deepEqual([s.ns, s.nc], [12, 3]);
+});
 // AI: end
