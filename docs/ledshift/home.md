@@ -26,6 +26,7 @@ the preview. The preview is `wled00/data/lsmap/lslive.js`, also used by the perf
 
 The preview at the top of Layers, Sequence, Play and Timeline shows everything that is on the lights. The previews below it show only
 what that page makes: the layers, the sequences, what Play holds (with the paint) or the Timeline, also while the eye leaves it out.
+Each row of the eye has a small strip of its part as well, one for each controller (up to 3).
 The controller sends those parts as frames of their own (`{"lv":true,"part":"ls"}`, `wled00/ws.cpp` and `drawParts()` in
 `usermods/ledshift/ledshift.cpp`); with older firmware the lower previews show the whole picture too.
 
