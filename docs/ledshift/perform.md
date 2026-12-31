@@ -198,6 +198,12 @@ back to, and *Keep changes* turns this off. When the app is killed there is no g
 
 The eye opens a list of all layers to turn them on and off.
 
+## Several lights at once
+
+The sheets that choose an action (Play, Add actions and Replace on the Timeline) have the lights as a list with check boxes: the strips of their preview, under one
+box for each controller (`wherePick`, `LSEye.view` with `pick`). An action keeps them in `part`, `host` and `also` (`aimsOf`); what moves a value becomes one entry
+in `maps` for each light. With several ticked there is only what all of them have (`itemsAt`); saved sequences, looks and the settings of everything come with all of them.
+
 ## What the previews show
 
 The preview in the sheets that choose an action shows that action and nothing else (`pickView`): hits on the beat, saved sequences and looks from their
