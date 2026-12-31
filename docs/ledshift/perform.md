@@ -131,7 +131,7 @@ the slider below them with the colors of a gradient, also for the color a hit st
 layer and stands still in Solid color and Strobe color.
 
 A Solid color has more in there. **Color**: the gradient as a **Ramp**, as **Noise**, as **Solid** (one color for all, moved on by **Phase per hit**)
-by **Level** (its brightness) or by **Fade**: every LED goes through the gradient as it decays, with Var. decay at its own speed. **Brightness**: **Solid**, **Ramp** or **Noise**, with contrast and offset. Both run with the clock, so short hits
+by **Level** (its brightness) or by **Fade**: every LED goes through the gradient as it decays, with Var. decay at its own speed; **Gradient speed** is how often within the decay, and **Ends** whether it then holds the last color, repeats or mirrors (an Explosion has both too). **Brightness**: **Solid**, **Ramp** or **Noise**, with contrast and offset. Both run with the clock, so short hits
 do not all look alike. **Fade**: a color each hit starts with, at full brightness, before it becomes the gradient within **To gradient**
 seconds; the decay; and **Var. decay**, with which every LED fades at its own speed, none slower than the decay. This is the LEDshift Hit effect (226); older firmware shows the gradient standing still, or the plain color.
 

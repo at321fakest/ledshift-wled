@@ -651,7 +651,7 @@ struct HitHalf {
 
 // For a Solid color key of Play with a pattern: color and brightness each by a ramp, noise or the same for all. The settings are
 // packed as hitBytes() in lsseq.js does: speed, intensity, custom1 = amount, speed and phase of the color; custom3 = its mode (0: color 1,
-// 4: by brightness, 6: each LED goes through the gradient as it decays) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
+// 4: by brightness, 6: each LED goes through the gradient as it decays, speed / 8 times, kind = along() of ls_seq.h) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
 // how unevenly it fades (0 to 15), offset, value. check1: it starts as color 1, at full brightness, and becomes the rest within the white of
 // color 2; without a gradient (mode 5) that is the color in speed, intensity and custom1. From check2 on it decays within the white of color 3.
 // Within the white of color 1 the LEDs come up, unevenly by the contrast (brightness mode 0) or the value (the others). The times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
@@ -680,7 +680,7 @@ static void mode_lshit(void) {
     const float rise = riseMs > 0.0f ? fminf(1.0f, age / (riseMs * lsseq::riseOf(riseVary, i, seed))) : 1.0f;
     const float u = (float)i / n, pattern = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value, m = (pattern + (1.0f - pattern) * lead) * left * rise;
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
-    uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : cm == 6 ? gone : pattern, cm == 3) : color;
+    uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : cm == 6 ? lsseq::along(gone, SEGMENT.speed / 8.0f, SEGMENT.custom3 >> 3) : pattern, cm == 3) : color;
     if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
     SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
   }
@@ -690,13 +690,14 @@ static const char _data_FX_MODE_LSBURST[] PROGMEM = "LEDshift Burst@Size,Number,
 
 // For the Explosion key of Play: spots that spread from a point and then fade LED by LED, through the gradient (check2) or as color 2. Speed: width as a
 // part of the layer; intensity: how many, + 128 = the first at custom2 and not at random places; custom1, the white of color 2 and the red of color 3:
-// seconds they spread, until color 1 (check1) is gone and of the decay, squared with 255 = 5 s; custom3: how unevenly. It runs
+// seconds they spread, until color 1 (check1) is gone and of the decay, squared with 255 = 5 s; custom3: how unevenly. Green of color 3: 8 × how often it goes through the gradient (0 = once), blue: along() of ls_seq.h. It runs
 // once from when the segment is made or check3 flips; black where nothing is, for the Lighten blend mode. The shapes are those of Boom in ls_seq.h.
 static void mode_lsburst(void) {
   if (SEGENV.call == 0 || SEGENV.aux0 != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; SEGENV.aux1 = hw_random16(); }
   const auto secs = [](uint8_t v) { const float x = v / 255.0f; return x * x * 5.0f; };
   const uint32_t start = SEGCOLOR(0) & 0x00FFFFFF, color = SEGCOLOR(1) & 0x00FFFFFF;
   const bool grad = SEGMENT.check2;
+  const float gradSpeed = G(SEGCOLOR(2)) ? G(SEGCOLOR(2)) / 8.0f : 1.0f;
   const int n = SEGLEN;
   const float sec = (uint32_t)(strip.now - SEGENV.step) * 0.001f;
   const lsseq::Boom boom(n, SEGMENT.speed / 255.0f, SEGMENT.intensity & 127, SEGMENT.intensity & 128 ? SEGMENT.custom2 / 255.0f : -1.0f,
@@ -705,7 +706,7 @@ static void mode_lsburst(void) {
     float m, gone, lead;
     boom.at(i, sec, -1.0f, m, gone, lead);
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
-    uint32_t c = grad ? gradientAt(gone, false) : color;
+    uint32_t c = grad ? gradientAt(lsseq::along(gone, gradSpeed, B(SEGCOLOR(2))), false) : color;
     if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
     SEGMENT.setPixelColor(i, color_fade(c, (uint8_t)(m * 255.0f), true));
   }
@@ -853,9 +854,11 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.attackVary = 0.0f; seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
+      if (whole) { seq.attackVary = 0.0f; seq.through = false; seq.gradSpeed = 1.0f; seq.gradEnd = 0; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
+      part(F("gs"), seq.gradSpeed, 0.25f, 8);
+      seq.gradEnd = constrain(q[F("ge")] | (int)seq.gradEnd, 0, 2);
       part(F("vt"), seq.attackVary, 0, 1);
       part(F("sf"), seq.startFade, 0.02f, 3);
       part(F("ks"), seq.sparkHz, 0.2f, 10);
@@ -1482,6 +1485,8 @@ class LEDshiftUsermod : public Usermod {
       q[F("va")] = seq.variance;
       q[F("vt")] = seq.attackVary;
       q[F("fg")] = (int)seq.through;
+      q[F("gs")] = seq.gradSpeed;
+      q[F("ge")] = seq.gradEnd;
       q[F("sc")] = seq.startColor;
       q[F("sf")] = seq.startFade;
       q[F("ks")] = seq.sparkHz;

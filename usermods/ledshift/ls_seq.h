@@ -37,6 +37,7 @@ struct Seq {
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   float attackVary = 0.0f;    // every LED comes up at a rate of its own (vt)
   bool through = false;       // an LED goes through its gradient as it decays (fg)
+  float gradSpeed = 1.0f; uint8_t gradEnd = 0; // how fast, and what comes after its end (gs, ge): along()
   int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
   float sparkHz = 1.5f, sparkPart = 0.25f; // twinkles a second and how many LEDs at a time
   float burstSize = 0.2f; uint8_t bursts = 3; // width and number of explosions
@@ -153,6 +154,12 @@ struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing mov
 
 // how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
 inline float fadeLight(float gone, bool through) { return through ? 1.0f - gone * gone : 1.0f - gone; }
+
+// place in the gradient of an LED that is so far (0..1) in its decay; end: 0 holds the last color, 1 starts over, 2 goes back and forth
+inline float along(float gone, float speed, unsigned end) {
+  const float x = gone * speed, f = floorf(x);
+  return end == 0 ? fminf(1.0f, x) : end == 2 && ((int)f & 1) ? 1.0f - (x - f) : x - f;
+}
 
 // how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
 inline float spark(float x) { const float f = x < 0.2f ? x / 0.2f : 1.0f - (x - 0.2f) / 0.8f; return f * f * (x < 0.2f ? 3.0f - 2.0f * f : 1.0f); }
@@ -342,7 +349,7 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
       }
     }
     if (m <= 0.0f) continue;
-    if (q.pal >= 0) grad(j, q.through ? gone : place, c);
+    if (q.pal >= 0) grad(j, q.through ? along(gone, s.gradSpeed, s.gradEnd) : place, c);
     if (lead > 0.0f && q.starts) for (int k = 0; k < 3; k++) c[k] += (float)(((s.startColor < 0 ? 0xFFFFFF : s.startColor) >> (16 - 8 * k)) & 255) * lead - c[k] * lead;
     g.a = g.a * (1.0f - m) + (q.own ? m : 0.0f);
     g.m = g.m * (1.0f - m) + (q.own ? 0.0f : m);

@@ -12,7 +12,7 @@ test('without a look: full brightness, the gradient once along the light', () =>
 	assert.ok(row(null, 0, 0, false).every(([m, p]) => m === 1 && p === null));
 });
 test('every setting fits a byte and the mode fits custom3', () => {
-	['ramp', 'noise', 'solid', 'bright'].forEach(c => ['solid', 'ramp', 'noise'].forEach(b => [-1e9, 0, 1e9, NaN].forEach(v => {
+	['ramp', 'noise', 'solid', 'bright', 'fade'].forEach(c => ['solid', 'ramp', 'noise'].forEach(b => [-1e9, 0, 1e9, NaN].forEach(v => {
 		const l = look(c, b);
 		['c', 'b'].forEach(k => Object.keys(l[k]).forEach(x => { if (x !== 'm') l[k][x] = v; }));
 		const q = Q.hitBytes(l, 7, true);
@@ -78,6 +78,19 @@ test('sequence: a gradient gone through in the decay, and a color to start with'
 	assert.deepEqual([again.fg, again.sc, again.sf], [1, 0x123456, 0.4]);
 	assert.deepEqual([seq({}).fg, seq({}).sc], [0, -1]);
 	assert.equal(Q.patched(Q.write(s), Q.write(seq({}))).fg, 0);
+});
+test('speed through the fade: the gradient ends sooner, then holds, repeats or mirrors; the light stays as it was', () => {
+	const at = (o, since) => Q.hit(Q.hitBytes({ c: Object.assign({ m: 'fade' }, o) }, 0, true, 0.5), 0, 40, noise3, 1000, since, 3)(5), near = (a, b) => assert.ok(Math.abs(a - b) < 0.03, a + ' ' + b);
+	near(at({ gs: 4 }, 62.5)[1], 0.5); near(at({ gs: 4 }, 200)[1], 1); near(at({ gs: 4, ge: 1 }, 187.5)[1], 0.5); near(at({ gs: 4, ge: 2 }, 225)[1], 0.2); near(at({ gs: 4, ge: 1 }, 225)[1], 0.8);
+	assert.deepEqual(at({}, 200), at({ gs: 1, ge: 0 }, 200));
+	assert.equal(at({ gs: 8, ge: 2 }, 200)[0], at({}, 200)[0]);
+	const seq = o => Q.read(Object.assign({ on: 1, n: 4, bpm: 60, ho: 0.5, de: 1, fg: 1, u: 16, r: [['A', 256 * 16, Q.GRAD + 9], ['B', 256 * 16 + 131072 * 32, Q.GRAD + 9]] }, o)), place = (s, r, t) => { let p = -1; Q.led(s, Q.stages(s, s.rows[r].b, t, () => x => { p = x; return [255, 0, 0]; }), 20, 40); return p; };
+	near(place(seq({ gs: 2 }), 0, 0.75), 0.5); near(place(seq({ gs: 2 }), 0, 1.1), 1); near(place(seq({ gs: 2, ge: 2 }), 0, 1.25), 0.5);
+	const boom = o => Q.burst(Object.assign({ size: 0.4, num: 1, at: 0.5, spread: 0.1, out: 1, va: 0, sf: 0, thru: true, seed: 1 }, o), 0.25, 101)(50)[1];
+	near(boom({ gs: 3 }), 3 * boom({}));
+	const again = Q.read(Q.write(seq({ gs: 3, ge: 2 })));
+	assert.deepEqual([again.gs, again.ge, seq({}).gs, seq({}).ge], [3, 2, 1, 0]);
+	assert.equal(Q.patched(Q.write(seq({ gs: 3 })), { gs: 5 }).gs, 5);
 });
 test('explosions: no wider than their size, the middle first, all dark at the end, others with each hit', () => {
 	const q = { size: 0.2, num: 1, at: 0.5, spread: 0.2, out: 0.5, va: 0.8, sf: 0.1, thru: true, seed: 5 }, n = 100, row = (o, t) => { const at = Q.burst(Object.assign({}, q, o), t, n); return Array.from({ length: n }, (_, i) => at(i)); };
