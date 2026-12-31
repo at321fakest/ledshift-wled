@@ -31,7 +31,7 @@ struct Row { char name[NAME_LEN]; uint16_t first, count; };   // its blocks: blo
 struct Seq {
   bool on = false, random = false, noRepeat = true, muted = false;
   char title[NAME_LEN] = ""; // its name, for the pages
-  uint8_t beats = 3, flashes = 4;
+  uint8_t beats = 3, flashes = 2;
   uint8_t blend = 0;     // BLENDS in lsseq.js: 0 Replace, 1 Over, 2 Add, 3 Lighten, 4 Multiply
   float strength = 0.5f; // of the color in 1 to 4
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
@@ -201,12 +201,13 @@ struct Boom {
 inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Stages &out) {
   const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
   const bool flies = q.kind == Comet || q.kind == Fireball;
-  if (flies && age >= len) return; // out at the far end, tail and all
+  if ((flies || q.kind == Strobe) && age >= len) return; // out at the far end, tail and all; a strobe would flash on into the next blocks
   const float hold = fmaxf(fmaxf(s.attack, MIN_HOLD), (q.kind >= Wipe ? len : len - fminf(len, 1.0f) * (1.0f - s.hold)) * beat);
+  const float decay = q.kind == Strobe ? fminf(s.decay, len * beat - hold) : s.decay;
   float e;
   if (flies)         e = 1.0f;
   else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
-  else               e = s.decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / s.decay * (s.variance > 0.0f ? s.rate[0] : 1.0f)) : 0.0f; // of the slowest LED
+  else               e = decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / decay * (s.variance > 0.0f ? s.rate[0] : 1.0f)) : 0.0f; // of the slowest LED
   const float spread = len * beat * BURST_PART;
   if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
   if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
@@ -221,7 +222,7 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   g.through = g.pal >= 0 && (q.kind == Burst || (s.through && q.kind <= Wipe));
   g.spread = spread;
   g.starts = !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
-  g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && s.decay > 0.0f && t > hold ? (t - hold) / s.decay : 0.0f;
+  g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && decay > 0.0f && t > hold ? (t - hold) / decay : 0.0f;
   g.hit = loop * 256u + q.start;
   if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || (g.starts && s.variance > 0.0f)) out.still = false;
 }
