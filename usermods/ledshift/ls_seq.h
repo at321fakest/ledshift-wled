@@ -216,19 +216,20 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   if (rising) e = 1.0f;
   const float spread = len * beat * BURST_PART;
   if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
-  if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
+  const bool gap = q.kind == Strobe && ((int)(age * rate * 2.0f) & 1);
+  if (gap && s.blend) e = 0.0f; // else it is black: the layer in between would mix with the color
   if (e <= 0.0f) return;
   if (out.n == MAX_STAGES) { for (int k = 1; k < MAX_STAGES; k++) out.s[k - 1] = out.s[k]; out.n--; }
   Stage &g = out.s[out.n++];
-  g.kind = q.kind; g.way = q.way; g.own = q.kind == Own || q.color == LAYER;
-  g.pal = q.kind != Own && q.kind != Dark && q.color >= GRAD ? q.color & 255 : -1;
-  const uint32_t c = q.kind == Dark || q.color >= LAYER ? 0 : q.color;
+  g.kind = q.kind; g.way = q.way; g.own = !gap && (q.kind == Own || q.color == LAYER);
+  g.pal = !gap && q.kind != Own && q.kind != Dark && q.color >= GRAD ? q.color & 255 : -1;
+  const uint32_t c = gap || q.kind == Dark || q.color >= LAYER ? 0 : q.color;
   for (int k = 0; k < 3; k++) g.c[k] = (c >> (16 - 8 * k)) & 255;
   g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
   g.through = g.pal >= 0 && (q.kind == Burst || (s.through && q.kind <= Wipe));
   g.spread = spread;
   g.rise = rising ? t / s.attack : 1.0f;
-  g.starts = !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
+  g.starts = !gap && !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
   g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && decay > 0.0f && t > hold ? (t - hold) / decay : 0.0f;
   g.hit = loop * 256u + q.start;
   if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || rising || (g.starts && s.variance > 0.0f)) out.still = false;

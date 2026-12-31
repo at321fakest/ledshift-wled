@@ -38,4 +38,10 @@ test('a strobe stops with its block, whatever the decay, so only one layer flash
 		}
 	});
 });
+test('between its flashes a strobe is black with Replace, and lets what is below through with the other blends', () => {
+	const at = (bl, b) => { const s = Q.read({ on: 1, n: 1, bpm: 120, u: 16, sr: 2, ho: 1, bl, bs: 1, r: [['A', 256 * 16 + 131072, 0xFF0000]] }), g = Q.led(s, Q.stages(s, s.rows[0].b, 1 + b, null, 1), 3, 20); return Q.onto(s, g, [0, 200, 100], 1).map(Math.round); };
+	assert.deepEqual(at(0, 0.1), [255, 0, 0]);
+	assert.deepEqual(at(0, 0.35), [0, 0, 0]);
+	[1, 2, 3, 4].forEach(bl => assert.deepEqual(at(bl, 0.35), [0, 200, 100]));
+});
 // AI: end
