@@ -229,3 +229,9 @@ that part; hold it again to go back. What is switched off here is not stopped: a
 The controller puts the picture together (`{"ls": {"mix": {"o": "lpts", "off": "", "lay": []}}}`, see lseye.js), so all phones and pages show the
 same. The order is kept in `/lsmix.json`; what was switched off is on again after a restart. Layers on top of others let through what is below
 their dark colors. Older firmware has no order, and there a layer that is off takes its sequence with it.
+
+## Several squares at once
+
+A long press on a square starts picking; then tap or drag over more, also empty ones. The kind, the way and the color chosen below go for all of
+them, each by itself: a new color leaves the kinds as they are. Empty squares get a block. **All** picks every block, **Undo** goes back to how it was
+when the picking began.
