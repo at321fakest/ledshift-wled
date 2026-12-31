@@ -68,17 +68,19 @@ twice that time.
 Paint lies over the layers and the sequence and fades in **Fade** seconds (0: it stays until it is
 erased; 10 at most). **Decay** is the shape of that fade: 0% even, 100% a quick drop and a long faint
 glow. **Var. decay** lets every LED fade at its own speed, at 100% from 4 times slower to 4 times faster than
-Fade, drawn anew each time it is painted. **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
+Fade, drawn anew each time it is painted. **Attack** (0 to 5 seconds) lets paint come up instead of being there at once, and it starts to fade when it is up;
+**Var. attack** lets some LEDs be there up to 85% sooner. **Noise scale (LEDs)** is how wide the patches of LEDs with the same speed are (1 = each by itself), **Noise contrast** how far
+apart slow and fast ones are; both are for both variances, show while one of them does something, and go for new paint. **Spread** lets it drift to the neighboring LEDs meanwhile, like smoke, up to the
 ends of its layer. **Closed rings** (for layers that are rings) lets it flow on from a ring's last LED
 to its first. A finger held still
 keeps its LEDs white. **Var. bright** lights every LED at its own brightness, new each time it is painted: at 100% anything from
-full down to black. Fade, Decay, Var. decay, Var. bright, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
+full down to black. Fade, Attack, Decay, their variances, the noise, Var. bright, Spread, Cycle speed, White and Falloff can also be put on a Play control (Everything > Paint); the
 controller saves all of them 3 seconds after the last change. The paint itself is held in memory only and is
 not part of a look.
 
 `{"ls":{"pt":{"clr":1,"on":[first LED,count,...],"off":[first LED,count,...],"fa":2,"de":0.5,"va":0,"vb":0,"sp":0.3,"lp":1,"pa":-1,"rv":0,"wh":0.3,"wf":0.5,"cy":0.25}}}`, every part optional,
-LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `de` (decay), `va` (its variance), `vb` (variance of the brightness), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
-firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
+LEDs numbered as in the live stream. `state.ls.pt` has `fa`, `sp`, `lp`, `pa` (palette id, -1 white), `rv` (flipped), `de` (decay), `va` (its variance), `vb` (variance of the brightness), `at` (attack), `vt` (its variance), `ns` and `nc` (noise scale and contrast), `wh` (white, 0 = none), `wf` (falloff), `cy` (cycle) and `n`, how many LEDs have paint; `info.ls.pt` is 1 when the
+firmware can paint. Code: `LSLive.paint()` in `lslive.js`, `setPaint()`, `raisePaint()`, `movePaint()` and `drawPaint()` in `ledshift.cpp`.
 
 ## Groups
 

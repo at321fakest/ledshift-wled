@@ -738,10 +738,17 @@ class LEDshiftUsermod : public Usermod {
     uint16_t* paint = nullptr; // how white each LED is painted by hand; made when the first is painted
     unsigned paintSize = 0, paintCount = 0; // its LEDs, and how many had paint in the last frame
     volatile bool paintLit = false; // there may be paint
-    uint8_t* paintRate = nullptr;   // which of them each LED has, drawn anew whenever it is painted
+    uint8_t* paintRate = nullptr;   // which of them each LED has (low half: decay, high half: attack), drawn anew whenever it is painted
     float paintFade = 2.0f, paintSpread = 0.3f;
     float paintDecay = 0.5f;        // 0 an even fade, 1 a quick drop with a long glow
     float paintVary = 0.0f;         // how different the LEDs fade: at 1 from 4 times slower to 4 times faster
+    // paint comes up in paintAttack seconds (0: at once), paintAttackVary: how much sooner some LEDs are there; the noise of both variances as in a sequence (lsseq::Uneven)
+    float paintAttack = 0.0f, paintAttackVary = 0.0f, paintNoiseScale = 1.0f, paintNoiseContrast = 1.0f;
+    static constexpr float PAINT_ATTACK_MAX = 5.0f;
+    static constexpr unsigned PAINT_STROKE_MS = 400; // paint that comes later than this after the last has another noise
+    uint16_t* paintUp = nullptr;  // how far each LED has come up
+    uint32_t paintStroke = 1;     // seed of that noise
+    unsigned long paintStrokeMs = 0;
     float paintVaryBri = 0.0f;      // how much darker an LED can be painted than the others: at 1 anything down to black
     int16_t paintPal = -1;        // gradient (palette id) the paint runs through as it fades, -1 white
     // the ripple mode; the pages draw the ripples (LSLive.paint), these are only kept here for them
@@ -976,6 +983,7 @@ class LEDshiftUsermod : public Usermod {
     // {"clr":1,"on":[first LED, count, ...],"off":[...],"fa":2,"sp":0.3,"lp":1,"pa":-1,"rv":0}: LEDs
     // "to":[first LED, count, percent, ...] paints LEDs at least that strongly; rp, rn, rs and rr are for the pages.
     // painted, or no longer, numbered as in the live stream (before the ledmap); fa, sp, lp, de (decay), va (its variance) and vb (that of the brightness) see
+    // movePaint(); at (attack) and vt (its variance) raisePaint(); ns and nc are the noise of va and vt, for new paint. See
     // movePaint(), pa (gradient, -1 white), rv (flipped), wh (white), wf (its falloff) and cy (cycle) drawPaint().
     void setPaint(JsonObject p) {
       const auto part = [&p, this](const __FlashStringHelper* key, float &v, float hi) {
@@ -990,6 +998,10 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), paintDecay, 1.0f);
       part(F("va"), paintVary, 1.0f);
       part(F("vb"), paintVaryBri, 1.0f);
+      part(F("at"), paintAttack, PAINT_ATTACK_MAX);
+      part(F("vt"), paintAttackVary, 1.0f);
+      part(F("ns"), paintNoiseScale, 100.0f);
+      part(F("nc"), paintNoiseContrast, 6.0f);
       part(F("wh"), paintWhite, 1.0f);
       part(F("rn"), paintRings, PAINT_RINGS_MAX);
       part(F("rs"), paintRipSpeed, PAINT_RIP_SPEED_MAX);
@@ -1004,20 +1016,38 @@ class LEDshiftUsermod : public Usermod {
         paintSave = true;
       }
       if (paint && (p[F("clr")] | 0)) memset(paint, 0, paintSize * sizeof(uint16_t));
-      const auto runs = [this](JsonArray r, uint16_t level, bool levels = false) { // levels: each run brings its own
+      if (!p["on"].isNull() || !p["to"].isNull()) {
+        if (millis() - paintStrokeMs > PAINT_STROKE_MS) paintStroke++;
+        paintStrokeMs = millis();
+      }
+      const lsseq::Uneven noise(paintNoiseScale, paintNoiseContrast);
+      const auto rateAt = [this, &noise](unsigned i) {
+        const auto step = [](float v) { return min((unsigned)(v * PAINT_RATES), PAINT_RATES - 1); };
+        return (uint8_t)(step(noise.at(i, paintStroke)) | step(noise.at(i, paintStroke + 50021u)) << 4);
+      };
+      // LED i gets that much paint; it comes up from what is seen of it already
+      const auto lay = [this, &rateAt](unsigned i, uint16_t level) {
+        const unsigned now = paintAttack > 0.0f ? paintSeen(level) : 0, was = now ? paintSeen(paint[i]) : 0;
+        if (now) paintUp[i] = min((unsigned)PAINT_FULL, paintUp[i] * was / now);
+        paint[i] = level;
+        paintRate[i] = rateAt(i);
+      };
+      const auto runs = [this, &rateAt, &lay](JsonArray r, uint16_t level, bool levels = false) { // levels: each run brings its own
         if (r.isNull() || (!paint && !level)) return;
         const unsigned total = strip.getLengthTotal();
         if (total > paintSize && level) { // the first paint, or the strip has grown
           uint16_t* wider = static_cast<uint16_t*>(d_calloc(total, sizeof(uint16_t)));
           uint8_t* rates = static_cast<uint8_t*>(d_calloc(total, 1));
-          if (!wider || !rates) { d_free(wider); d_free(rates); errorFlag = ERR_LOW_MEM; return; }
-          for (unsigned i = 0; i < total; i++) rates[i] = hw_random8(PAINT_RATES); // paint also spreads to LEDs no finger touched
+          uint16_t* ups = static_cast<uint16_t*>(d_calloc(total, sizeof(uint16_t)));
+          if (!wider || !rates || !ups) { d_free(wider); d_free(rates); d_free(ups); errorFlag = ERR_LOW_MEM; return; }
+          for (unsigned i = 0; i < total; i++) rates[i] = rateAt(i); // paint also spreads to LEDs no finger touched
           strip.suspend();
           strip.waitForIt(); // the frame being drawn reads the old one
-          if (paint) memcpy(wider, paint, paintSize * sizeof(uint16_t));
+          if (paint) { memcpy(wider, paint, paintSize * sizeof(uint16_t)); memcpy(ups, paintUp, paintSize * sizeof(uint16_t)); }
           d_free(paint);
           d_free(paintRate);
-          paint = wider; paintRate = rates; paintSize = total;
+          d_free(paintUp);
+          paint = wider; paintRate = rates; paintUp = ups; paintSize = total;
           strip.resume();
         }
         const int size = min(total, paintSize);
@@ -1028,11 +1058,11 @@ class LEDshiftUsermod : public Usermod {
           const int n = min(count, size - first);
           if (levels) {
             const uint16_t least = constrain(r[j + 2] | 0, 0, 100) * PAINT_FULL / 100;
-            for (int i = first; i < first + n; i++) if (paint[i] < least) { paint[i] = least; paintRate[i] = hw_random8(PAINT_RATES); }
+            for (int i = first; i < first + n; i++) if (paint[i] < least) lay(i, least);
             continue;
           }
-          std::fill_n(paint + first, n, level);
-          if (level) for (int i = 0; i < n; i++) paintRate[first + i] = hw_random8(PAINT_RATES);
+          if (level) for (int i = first; i < first + n; i++) lay(i, level);
+          else std::fill_n(paint + first, n, 0);
         }
         if (level) paintLit = true;
       };
@@ -1047,6 +1077,18 @@ class LEDshiftUsermod : public Usermod {
       cross the ends of a layer, so it cannot run from one ring into the next; with paintLoop it goes on
       at the layer's other end. paintDecay bends the fade, paintVary gives each LED its own time for it.
     */
+    // how much paint of that level covers, 0..255; for a gradient about as drawPaint() has it
+    unsigned paintSeen(uint16_t level) const {
+      if (paintPal < 0) return level >> 8;
+      const float rest = 1.0f / (expf(PAINT_DECAY) - 1.0f), old = level ? constrain(-logf((level / (float)PAINT_FULL + rest) / (1.0f + rest)) / PAINT_DECAY, 0.0f, 1.0f) : 1.0f;
+      return 255.0f * (1.0f - old * old);
+    }
+    // painted LEDs come up, each in its own time: with paintAttackVary up to 85% sooner, as in a sequence (lsseq::riseOf)
+    void raisePaint(float dt, unsigned size) {
+      uint32_t by[PAINT_RATES];
+      for (unsigned r = 0; r < PAINT_RATES; r++) by[r] = paintAttack > 0.0f ? min(dt / (paintAttack * (1.0f - paintAttackVary * 0.85f * r / (PAINT_RATES - 1))), 1.0f) * PAINT_FULL : PAINT_FULL;
+      for (unsigned i = 0; i < size; i++) paintUp[i] = paint[i] ? min(paintUp[i] + by[paintRate[i] >> 4], (uint32_t)PAINT_FULL) : 0;
+    }
     void movePaint(float dt, unsigned size) {
       if (paintFade <= 0.0f) return;
       const float amount = paintSpread * paintSpread * PAINT_SPREAD_MAX * dt;
@@ -1089,7 +1131,8 @@ class LEDshiftUsermod : public Usermod {
         less[r] = 1 + PAINT_FULL * part * even;
       }
       for (unsigned i = 0; i < size; i++) {
-        const unsigned r = paintRate[i];
+        if (paintUp[i] < PAINT_FULL) continue; // it fades when it is up
+        const unsigned r = paintRate[i] & 15;
         const uint32_t level = (paint[i] * keep[r]) >> 16;
         paint[i] = level > less[r] ? level - less[r] : 0;
       }
@@ -1109,7 +1152,7 @@ class LEDshiftUsermod : public Usermod {
       paintLit = false; // a stroke arriving meanwhile sets it again
       const unsigned size = min((unsigned)strip.getLengthTotal(), paintSize);
       unsigned n = 0;
-      movePaint(dt, size);
+      if (dt > 0.0f) { raisePaint(dt, size); movePaint(dt, size); } // 0: the same picture once more
       const bool grad = paintPal >= 0;
       static uint8_t age[256] = {0}; // time passed for each level (its high byte), 255 = all of it
       static uint8_t whiteAt[256] = {0}, gradAt[256] = {0}; // for each of those times: how white, and where in the gradient
@@ -1144,11 +1187,12 @@ class LEDshiftUsermod : public Usermod {
           if (at > 255) at = 511 - at; // on the way back
           uint32_t c = (uint32_t)CRGBW(ColorFromPalette(seqPal[0], paintFlip ? at : 255 - at, 255, LINEARBLEND_NOWRAP)) & 0xFFFFFF;
           if (whiteAt[old]) c = color_blend(c, RGBW32(255, 255, 255, 0), whiteAt[old]);
-          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), dimmed(i, c), (uint8_t)(255 - old * old / 255)));
+          strip.setPixelColor(i, color_blend(strip.getPixelColor(i), dimmed(i, c), (uint8_t)((255 - old * old / 255) * paintUp[i] / PAINT_FULL)));
           continue;
         }
         const uint32_t white = dimmed(i, RGBW32(255, 255, 255, 0));
-        strip.setPixelColor(i, level == 255 ? white : color_blend(strip.getPixelColor(i), white, level));
+        const uint8_t seen = level * paintUp[i] / PAINT_FULL;
+        strip.setPixelColor(i, seen == 255 ? white : color_blend(strip.getPixelColor(i), white, seen));
       }
       paintCount = n;
       if (n) paintLit = true;
@@ -1511,6 +1555,10 @@ class LEDshiftUsermod : public Usermod {
       pt[F("de")] = paintDecay;
       pt[F("va")] = paintVary;
       pt[F("vb")] = paintVaryBri;
+      pt[F("at")] = paintAttack;
+      pt[F("vt")] = paintAttackVary;
+      pt[F("ns")] = max(1.0f, paintNoiseScale);
+      pt[F("nc")] = paintNoiseContrast;
       pt[F("wh")] = paintWhite;
       pt[F("rp")] = paintRipple ? 1 : 0;
       pt[F("rn")] = paintRings;
@@ -1634,6 +1682,10 @@ class LEDshiftUsermod : public Usermod {
       top[F("paintDecay")] = paintDecay;
       top[F("paintVariance")] = paintVary;
       top[F("paintBriVariance")] = paintVaryBri;
+      top[F("paintAttack")] = paintAttack;
+      top[F("paintAttackVariance")] = paintAttackVary;
+      top[F("paintNoiseScale")] = paintNoiseScale;
+      top[F("paintNoiseContrast")] = paintNoiseContrast;
       top[F("paintWhite")] = paintWhite;
       top[F("paintRipple")] = paintRipple;
       top[F("paintRippleRings")] = paintRings;
@@ -1665,6 +1717,14 @@ class LEDshiftUsermod : public Usermod {
       paintVary = constrain(paintVary, 0.0f, 1.0f);
       configComplete &= getJsonValue(top[F("paintBriVariance")], paintVaryBri, 0.0f);
       paintVaryBri = constrain(paintVaryBri, 0.0f, 1.0f);
+      getJsonValue(top[F("paintAttack")], paintAttack, 0.0f);
+      getJsonValue(top[F("paintAttackVariance")], paintAttackVary, 0.0f);
+      getJsonValue(top[F("paintNoiseScale")], paintNoiseScale, 1.0f);
+      getJsonValue(top[F("paintNoiseContrast")], paintNoiseContrast, 1.0f);
+      paintAttack = constrain(paintAttack, 0.0f, PAINT_ATTACK_MAX);
+      paintAttackVary = constrain(paintAttackVary, 0.0f, 1.0f);
+      paintNoiseScale = constrain(paintNoiseScale, 1.0f, 100.0f);
+      paintNoiseContrast = constrain(paintNoiseContrast, 0.0f, 6.0f);
       configComplete &= getJsonValue(top[F("paintRipple")], paintRipple, false);
       configComplete &= getJsonValue(top[F("paintRippleRings")], paintRings, 3.0f);
       configComplete &= getJsonValue(top[F("paintRippleSpeed")], paintRipSpeed, 0.8f);
