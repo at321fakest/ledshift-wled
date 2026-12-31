@@ -493,6 +493,7 @@ class Segment {
     // AI: end
     byte     *data; // effect data pointer
 
+    static bool (*leftOut)(const Segment&); // LEDshift: segments that are not blended into the picture, as an overlay draws them; null = none
     static uint16_t maxWidth, maxHeight;  // these define matrix width & height (max. segment dimensions)
 
   private:

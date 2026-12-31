@@ -53,7 +53,7 @@ over all layers of one controller, on top of whatever they play.
 
 ## Several on top of each other
 
-**+ Add a sequence** in the Sequences card of Layers puts up to 4 on top of each other. Each has its own name (tap it on its
+**+ Add a sequence** on the Sequence page puts up to 4 on top of each other. Each has its own name (tap it on its
 screen), beats, blend, opacity and switch. They share BPM, start and beat, so loops of 3 and 4 beats meet
 again every 12. The blend works on whatever lies below: the layer and the lower sequences.
 
@@ -217,3 +217,15 @@ it what `BeatEars.kt` does in the app: change both together.
 **Gradients › Through the fade**: the gradient of a Solid, Strobe or Wipe block does not lie along the light. Every LED starts at
 its beginning and goes through it as it decays, with Var. decay at its own speed. An **Explosion** always does, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence
 (`sc`, `sf` and `fg` in lsseq.js) and need the firmware with them.
+
+A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle amount** (how many LEDs at a time): `ks` and `ka`.
+
+## The eye
+
+The eye button on Layers, Sequence, Play and Timeline opens the four parts of the picture, the topmost first: Layers, Play, Timeline and
+Sequence. Each has a switch, and the handle moves it up or down. Layers and sequences unfold, to leave out single ones. Hold a name to see only
+that part; hold it again to go back. What is switched off here is not stopped: a sequence stays on its beat.
+
+The controller puts the picture together (`{"ls": {"mix": {"o": "lpts", "off": "", "lay": []}}}`, see lseye.js), so all phones and pages show the
+same. The order is kept in `/lsmix.json`; what was switched off is on again after a restart. Layers on top of others let through what is below
+their dark colors. Older firmware has no order, and there a layer that is off takes its sequence with it.

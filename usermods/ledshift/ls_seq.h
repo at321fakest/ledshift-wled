@@ -18,7 +18,7 @@ constexpr int MAX_STAGES = 8;      // blocks of a layer that still show at once:
 constexpr float MIN_HOLD = 0.025f; // a flash lasts at least one frame
 constexpr int NAME_LEN = 33;       // a segment name (WLED_MAX_SEGNAME_LEN) and its end
 constexpr float MAX_HZ = 15.0f;    // fastest strobe the frame rate shows cleanly
-constexpr float EMBER_HZ = 25.0f, SPARK_HZ = 6.0f, SPARK_PART = 0.25f; // see lsseq.js
+constexpr float EMBER_HZ = 25.0f; // see lsseq.js
 constexpr int RATES = 16;          // different rates of decay, see lsseq.js
 constexpr uint32_t LAYER = 0x1000000; // color of a block that shows the layer's own effect
 constexpr uint32_t GRAD = 0x2000000;  // + a WLED palette id: a gradient
@@ -37,6 +37,7 @@ struct Seq {
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
   bool through = false;       // an LED goes through its gradient as it decays (fg)
   int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
+  float sparkHz = 1.5f, sparkPart = 0.25f; // twinkles a second and how many LEDs at a time
   float burstSize = 0.2f; uint8_t bursts = 3; // width and number of explosions
   float startFade = 0.25f;    // seconds until that has become its own color
   float rate[RATES] = {}; // times the decay goes faster, slowest first; only used with variance
@@ -151,6 +152,9 @@ struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing mov
 
 // how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
 inline float fadeLight(float gone, bool through) { return through ? 1.0f - gone * gone : 1.0f - gone; }
+
+// how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
+inline float spark(float x) { const float f = x < 0.2f ? x / 0.2f : 1.0f - (x - 0.2f) / 0.8f; return f * f * (x < 0.2f ? 3.0f - 2.0f * f : 1.0f); }
 
 inline float hash(uint32_t i, uint32_t j) {
   uint32_t h = i * 374761393u + j * 668265263u;
@@ -310,10 +314,9 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
       const float v = q.way == Backward ? 1.0f - u : q.way == FromMiddle ? mid : q.way == ToMiddle ? 1.0f - mid : u;
       if (q.kind == Wipe) { m *= fmaxf(0.0f, fminf(1.0f, (q.x * (1.0f + edge) - v) / edge)); place = v; }
       else if (q.kind == Sparkle) {
-        const float p = q.t * SPARK_HZ + hash(i, 7);
+        const float p = q.t * s.sparkHz + hash(i, 7);
         const int cell = (int)p;
-        const float f = 1.0f - (p - cell);
-        m *= hash(i, cell + 100) < SPARK_PART ? f * f : 0.0f;
+        m *= hash(i, cell + 100) < s.sparkPart ? spark(p - cell) : 0.0f;
         place = hash(i, 11);
       } else {
         const float d = q.x * (1.0f + s.tail) - v, near = 1.0f - d / s.tail; // behind the head

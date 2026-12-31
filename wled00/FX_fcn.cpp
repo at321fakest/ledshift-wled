@@ -37,6 +37,7 @@ static_assert(MAX_NUM_SEGMENTS >= WLED_MAX_BUSSES, "Max segments must be at leas
 ///////////////////////////////////////////////////////////////////////////////
 unsigned      Segment::_usedSegmentData   = 0U; // amount of RAM all segments use for their data[]
 uint16_t      Segment::maxWidth           = DEFAULT_LED_COUNT;
+bool          (*Segment::leftOut)(const Segment&) = nullptr;
 uint16_t      Segment::maxHeight          = 1;
 unsigned      Segment::_vLength           = 0;
 unsigned      Segment::_vWidth            = 0;
@@ -1956,14 +1957,14 @@ void WS2812FX::show() {
     // Per-pixel CCT tracking is not supported; CCT is set per-segment in blendSegment().
     if (cctFromRgb) BusManager::setSegmentCCT(-1); // set once; blendSegment skips CCT if cctFromRgb
     BusManager::clearPixels(totalLen);
-    for (Segment &seg : _segments) if (seg.isActive() && (seg.on || seg.isInTransition())) {
+    for (Segment &seg : _segments) if (seg.isActive() && (seg.on || seg.isInTransition()) && !(Segment::leftOut && Segment::leftOut(seg))) {
       blendSegment(seg);
     }
     #else
     // clear frame buffer
     memset(_pixels, 0, sizeof(uint32_t) * totalLen);
     // blend all segments into (cleared) buffer
-    for (Segment &seg : _segments) if (seg.isActive() && (seg.on || seg.isInTransition())) {
+    for (Segment &seg : _segments) if (seg.isActive() && (seg.on || seg.isInTransition()) && !(Segment::leftOut && Segment::leftOut(seg))) {
       blendSegment(seg);              // blend segment's buffer into frame buffer
     }
     #endif

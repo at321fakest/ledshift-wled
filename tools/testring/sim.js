@@ -263,7 +263,7 @@ function start(HOST, KEY, SEED) {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
 		leds = Array.from({ length: n }, () => [0, 0, 0]);
-		const pics = [];
+		const pics = [], holds = [], held = g => String(g.n || '').startsWith('ls-hold'), mixIs = (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, plain = mixIs.o === 'lpts' && !mixIs.off && !(mixIs.lay || []).length;
 		S.seg.forEach(g => {
 			const len = Math.min(g.stop, n) - g.start;
 			if (len < 1) return;
@@ -273,6 +273,7 @@ function start(HOST, KEY, SEED) {
 			pics.push({ g, pic });
 			if (!g.on) return;
 			const o = g.bri / 255, mix = BLEND[g.bm];
+			if (!plain && held(g)) { holds.push({ g, pic, o, mix }); return; } // drawn below
 			for (let i = 0; i < len; i++) {
 				let c = pic[i];
 				if (g.mi) c = pic[i < len / 2 ? Math.min(len - 1, i * 2) : Math.max(0, (len - 1 - i) * 2)];
@@ -282,7 +283,7 @@ function start(HOST, KEY, SEED) {
 			}
 		});
 		seqTick();
-		const sq = S.ls && S.ls.sq;
+		const drawSeq = () => { const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
 			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, at = self.LSSeq.frame(q, seqPos, seqSeed, grad), done = {};
@@ -292,6 +293,22 @@ function start(HOST, KEY, SEED) {
 				done[key] = 1;
 				const lv = self.LSSeq.level(g, S.seg);
 				if (lv > 0) at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i], lv); });
+			});
+		} };
+		if (plain) drawSeq();
+		else { // as drawMix()
+			const off = mixIs.off, gone = mixIs.lay || [];
+			S.seg.filter(g => !held(g) && (off.includes('l') || gone.includes(g.n || 'Layer ' + (g.id + 1)))).forEach(g => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = [0, 0, 0]; });
+			const copy = mixIs.o[0] !== 'l' && !off.includes('l') ? leds.slice() : null;
+			if (copy) for (let i = 0; i < n; i++) leds[i] = [0, 0, 0];
+			mixIs.o.split('').filter(k => !off.includes(k)).forEach(k => {
+				if (k === 's') drawSeq();
+				else if (k === 'l') { if (copy) copy.forEach((c, i) => { const rest = 1 - Math.max(...c) / 255; leds[i] = c.map((v, j) => Math.min(255, v + leds[i][j] * rest)); }); }
+				else holds.filter(h => /~$/.test(h.g.n) === (k === 't')).forEach(h => h.pic.forEach((c, i) => {
+					const at = h.g.start + i;
+					if (at >= n || (h.g.bm === 16 && !(c[0] || c[1] || c[2]))) return;
+					leds[at] = leds[at].map((v, j) => v + ((h.mix ? h.mix(c[j], v) : c[j]) - v) * h.o);
+				}));
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
@@ -422,8 +439,12 @@ function start(HOST, KEY, SEED) {
 				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.n && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
 				if (q.on && !was.on) { seqPos = 0; seqSeed = Math.floor(Math.random() * 1e9); }
 				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
-				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
+				S.ls = { mix: S.ls && S.ls.mix, sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
+			}
+			if (o.ls.mix) {
+				const m = o.ls.mix, was = (S.ls && S.ls.mix) || { o: 'lpts', off: '' };
+				S.ls = Object.assign({}, S.ls, { mix: { o: /^(?!.*(.).*\1)[lpts]{4}$/.test(m.o) ? m.o : was.o, off: typeof m.off === 'string' ? m.off : was.off, lay: Array.isArray(m.lay) ? m.lay.slice(0, 16) : was.lay } });
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
@@ -459,7 +480,7 @@ function start(HOST, KEY, SEED) {
 		}
 		saveSoon();
 	}
-	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && !self.LSSeq.isEmpty(S.ls.sq) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
+	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { mix: (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && !self.LSSeq.isEmpty(S.ls.sq) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {

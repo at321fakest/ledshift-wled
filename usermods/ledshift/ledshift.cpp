@@ -851,10 +851,12 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; } // also those saved before there were these
+      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
       part(F("sf"), seq.startFade, 0.02f, 3);
+      part(F("ks"), seq.sparkHz, 0.2f, 10);
+      part(F("ka"), seq.sparkPart, 0.02f, 1);
       part(F("bz"), seq.burstSize, 0.02f, 1);
       seq.bursts = constrain(q[F("bc")] | (int)seq.bursts, 1, lsseq::MAX_BURST);
       float blend = whole ? 0.0f : seq.blend; // a whole sequence without it: Replace
@@ -1248,18 +1250,21 @@ class LEDshiftUsermod : public Usermod {
       const unsigned long now = millis();
       const float dt = min(now - seqMs, 1000UL) * 0.001f;
       seqMs = now;
-      drawSequence(dt);
+      moveSequence(dt);
       if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
+      drawMix();
       drawPaint(dt); // over everything else
     }
 
     // the sequence over the finished picture: every segment with the name of a row, masks included
-    void drawSequence(float dt) {
+    // moves the sequences on, seen or not
+    void moveSequence(float dt) {
       if (!seq.on || !bank.any()) return;
       seq.advance(dt);
-      if (bank.busy) return;
-      bank.follow();
-      if (realtimeMode != REALTIME_MODE_INACTIVE && !useMainSegmentOnly && realtimeOverride == REALTIME_OVERRIDE_NONE) return;
+      if (!bank.busy) bank.follow();
+    }
+    void drawSequence() {
+      if (!seq.on || !bank.any() || bank.busy) return;
       // what lies lowest on its layer first; layers can have another order
       for (int pass = 0; pass < bank.count; pass++) for (int i = 0; i < bank.count; i++) if (!bank.s[i].muted && (bank.orders || i == pass)) drawRows(i, pass);
     }
@@ -1273,6 +1278,101 @@ class LEDshiftUsermod : public Usermod {
         if (t.isActive() && !t.blendMode && t.start == s.start && t.stop == s.stop && t.startY == s.startY && strcmp(t.name ? t.name : "", name) == 0) return t.currentBri() / 255.0f;
       }
       return s.currentBri() / 255.0f;
+    }
+
+    /*
+      The picture is made of four parts: the layers (l), what Play holds (p), the Timeline (t) and the sequences (s). mixOrder: from the lowest to
+      the topmost; mixOff: those that are left out; mixLayers: layers that are left out by themselves. Left out is not off: a sequence follows
+      the brightness of its layer all the same. With MIX_PLAIN and nothing left out WLED blends the held segments as ever; else they are kept
+      out of its picture (Segment::leftOut) and drawn here. A held segment is one named "ls-hold ...", for the Timeline with a ~ at its end.
+    */
+    static constexpr const char* MIX_PLAIN = "lpts";
+    static constexpr int MIX_LAYERS = 16;
+    char mixOrder[5] = "lpts", mixOff[5] = "";
+    char mixLayers[MIX_LAYERS][lsseq::NAME_LEN];
+    uint8_t mixCount = 0;
+    bool mixPending = true; // read /lsmix.json once the strip runs
+    static bool isHeld(const Segment &s) { return s.name && strncmp(s.name, "ls-hold", 7) == 0; }
+    static bool isTimeline(const Segment &s) { const size_t n = strlen(s.name); return n && s.name[n - 1] == '~'; }
+    bool mixPlain() const { return !mixOff[0] && !mixCount && strcmp(mixOrder, MIX_PLAIN) == 0; }
+
+    void setMix(JsonObject m) {
+      const char* o = m["o"] | "";
+      if (strlen(o) == 4 && strchr(o, 'l') && strchr(o, 'p') && strchr(o, 't') && strchr(o, 's')) strlcpy(mixOrder, o, sizeof(mixOrder));
+      if (m[F("off")].is<const char*>()) {
+        const char* off = m[F("off")];
+        int n = 0;
+        for (const char* c = MIX_PLAIN; *c; c++) if (strchr(off, *c)) mixOff[n++] = *c;
+        mixOff[n] = 0;
+      }
+      JsonArray lay = m[F("lay")];
+      if (!lay.isNull()) {
+        int n = 0;
+        for (JsonVariant v : lay) if (n < MIX_LAYERS && v.is<const char*>()) strlcpy(mixLayers[n++], v.as<const char*>(), lsseq::NAME_LEN);
+        mixCount = n;
+      }
+      Segment::leftOut = mixPlain() ? nullptr : isHeld;
+      strip.trigger();
+    }
+    void loadMix() { // the order outlives a restart, what was left out does not
+      mixPending = false;
+      if (!WLED_FS.exists(F("/lsmix.json"))) return;
+      StaticJsonDocument<128> doc;
+      File f = WLED_FS.open(F("/lsmix.json"), "r");
+      if (!f) return;
+      const bool ok = !deserializeJson(doc, f);
+      f.close();
+      doc.remove(F("off")); doc.remove(F("lay"));
+      if (ok) setMix(doc.as<JsonObject>());
+    }
+    // what a key of Play or the Timeline holds, over what is there
+    void drawHeld(bool timeline) {
+      const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
+      for (unsigned j = 0; j < strip.getSegmentsNum(); j++) {
+        const Segment &s = strip.getSegment(j);
+        if (!s.isActive() || !isHeld(s) || isTimeline(s) != timeline) continue;
+        const uint8_t bri = s.currentBri(), mode = s.blendMode;
+        if (!bri) continue;
+        unsigned i = 0;
+        for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++, i++) {
+          const unsigned at = y * width + x;
+          if (at >= total) break;
+          uint32_t c = s.drawnPixel(i);
+          if (mode == 16 && !c) continue; // Stencil: black is see-through
+          const uint32_t was = strip.getPixelColor(at);
+          if (mode == 8) c = RGBW32(max(R(c), R(was)), max(G(c), G(was)), max(B(c), B(was)), max(W(c), W(was))); // Lighten
+          strip.setPixelColor(at, bri == 255 ? c : color_blend(was, c, bri));
+        }
+      }
+    }
+    void drawMix() {
+      if (mixPlain()) { drawSequence(); return; }
+      const unsigned width = Segment::maxWidth, total = strip.getLengthTotal();
+      if (strchr(mixOff, 'l')) for (unsigned i = 0; i < total; i++) strip.setPixelColor(i, BLACK);
+      else if (mixCount) for (unsigned j = 0; j < strip.getSegmentsNum(); j++) {
+        const Segment &s = strip.getSegment(j);
+        if (!s.isActive() || isHeld(s)) continue;
+        char unnamed[16];
+        const char* name = s.name;
+        if (!name || !*name) { snprintf_P(unnamed, sizeof(unnamed), PSTR("Layer %u"), j + 1); name = unnamed; }
+        bool out = false;
+        for (int k = 0; k < mixCount && !out; k++) out = strncmp(name, mixLayers[k], lsseq::NAME_LEN - 1) == 0;
+        if (out) for (unsigned y = s.startY; y < max((unsigned)s.stopY, s.startY + 1U); y++) for (unsigned x = s.start; x < s.stop; x++) if (y * width + x < total) strip.setPixelColor(y * width + x, BLACK);
+      }
+      // layers that lie over something wait in a copy; without the memory for it they stay at the bottom
+      uint32_t* copy = mixOrder[0] != 'l' && !strchr(mixOff, 'l') ? static_cast<uint32_t*>(p_malloc(total * sizeof(uint32_t))) : nullptr;
+      if (copy) for (unsigned i = 0; i < total; i++) { copy[i] = strip.getPixelColor(i); strip.setPixelColor(i, BLACK); }
+      for (const char* part = mixOrder; *part; part++) {
+        if (strchr(mixOff, *part)) continue;
+        if (*part == 's') drawSequence();
+        else if (*part == 'p' || *part == 't') drawHeld(*part == 't');
+        else if (copy) for (unsigned i = 0; i < total; i++) { // the darker a color, the less it covers, as with Over in a sequence
+          const uint32_t c = copy[i], was = strip.getPixelColor(i);
+          const unsigned rest = 255 - max(max(R(c), G(c)), max(B(c), W(c)));
+          strip.setPixelColor(i, RGBW32(min(255U, R(c) + R(was) * rest / 255), min(255U, G(c) + G(was) * rest / 255), min(255U, B(c) + B(was) * rest / 255), min(255U, W(c) + W(was) * rest / 255)));
+        }
+      }
+      p_free(copy);
     }
 
     // the rows of sequence number that are the pass'th from below on their layer
@@ -1344,6 +1444,10 @@ class LEDshiftUsermod : public Usermod {
       pt[F("rr")] = paintRipReach;
       pt[F("wf")] = paintFalloff;
       pt[F("cy")] = paintCycle;
+      JsonObject mix = ls.createNestedObject(F("mix"));
+      mix["o"] = (const char*)mixOrder;
+      mix[F("off")] = (const char*)mixOff;
+      if (mixCount) { JsonArray lay = mix.createNestedArray(F("lay")); for (int k = 0; k < mixCount; k++) lay.add((const char*)mixLayers[k]); }
       if (!bank.any()) return;
       JsonObject q = ls.createNestedObject(F("sq"));
       q["on"] = seq.on ? 1 : 0;
@@ -1376,6 +1480,8 @@ class LEDshiftUsermod : public Usermod {
       q[F("fg")] = (int)seq.through;
       q[F("sc")] = seq.startColor;
       q[F("sf")] = seq.startFade;
+      q[F("ks")] = seq.sparkHz;
+      q[F("ka")] = seq.sparkPart;
       q[F("bz")] = seq.burstSize;
       q[F("bc")] = seq.bursts;
       q[F("am")] = seq.ambient;
@@ -1399,6 +1505,7 @@ class LEDshiftUsermod : public Usermod {
 
     void loop() override {
       if (seqPending && !strip.isUpdating()) loadSequence();
+      if (mixPending && !strip.isUpdating()) loadMix();
       if (paintSave && millis() - paintSetMs > 3000) { paintSave = false; configNeedsWrite = true; }
       if (phoneUdpOn) readPhoneAudio();
       syncSequence();
@@ -1520,6 +1627,8 @@ class LEDshiftUsermod : public Usermod {
       }
       JsonObject sq = ls[F("sq")];
       if (!sq.isNull()) setSequence(sq);
+      JsonObject mix = ls[F("mix")]; // {"ls":{"mix":{"o":"lpts","off":"","lay":["Outer Ring"]}}}
+      if (!mix.isNull()) setMix(mix);
       JsonObject pt = ls[F("pt")];
       if (!pt.isNull()) setPaint(pt);
       if (ls[F("groups")] | false) groupsPending = true; // {"ls":{"groups":true}} re-applies /lsgroups.json
