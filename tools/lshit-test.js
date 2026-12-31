@@ -92,6 +92,20 @@ test('speed through the fade: the gradient ends sooner, then holds, repeats or m
 	assert.deepEqual([again.gs, again.ge, seq({}).gs, seq({}).ge], [3, 2, 1, 0]);
 	assert.equal(Q.patched(Q.write(seq({ gs: 3 })), { gs: 5 }).gs, 5);
 });
+test('offset speed: the gradient moves on by itself, there and back, whatever the hits do', () => {
+	const near = (a, b) => assert.ok(Math.abs(a - b) < 0.02, a + ' ' + b);
+	[[0.3, 0, 0.3], [0.3, 0.5, 0.8], [0.3, 1, 0.7], [0.3, 1.9, 0.2], [0.3, -0.5, 0.2], [1, 2, 1]].forEach(([x, by, to]) => near(Q.slide(x, by), to));
+	const seq = o => Q.read(Object.assign({ on: 1, n: 1, bpm: 60, ho: 0.5, de: 0.3, u: 16, r: [['A', 256 * 16, Q.GRAD + 9]] }, o));
+	const place = (s, beats, i) => { let p = -1; const { pos, loop } = Q.place(beats, s.n), st = s.rn ? Q.randomStages(s, pos, loop, 1, () => x => { p = x; return [255, 0, 0]; })[0] : Q.stages(s, s.rows[0].b, pos, () => x => { p = x; return [255, 0, 0]; }, loop); Q.led(s, st, i, 40); return p; };
+	const u = 20.5 / 40;
+	near(place(seq({}), 7.1, 20), u); near(place(seq({ go: 0.1 }), 7.1, 20), 2 - (u + 0.71)); near(place(seq({ go: -0.1 }), 2.1, 20), u - 0.21); // along the light
+	near(place(seq({ go: 0.1, rn: 1 }), 7.1, 20), 2 - (u + 0.71));
+	near(place(seq({ go: 0.25, fg: 1 }), 0.1, 3), 0.025); near(place(seq({ go: 0.25, fg: 1 }), 3.1, 3), 0.775); // every hit starts further on
+	assert.deepEqual([seq({}).go, Q.read(Q.write(seq({ go: -1.5 }))).go, Q.patched(Q.write(seq({ go: 1 })), Q.write(seq({}))).go], [0, -1.5, 0]);
+	const hit = (spd, ms) => Q.hit(Q.hitBytes({ c: { m: 'fade', spd } }, 0, true, 0.5), ms, 40, noise3, 100, null, 3)(5)[1];
+	assert.equal(hit(0, 900), 0); near(hit(1, 400), 0.4); near(hit(1, 1400), 0.6); near(hit(-1, 400), 0.4);
+	near(Q.burst({ size: 0.4, num: 1, at: 0.5, spread: 0.1, out: 1, va: 0, sf: 0, thru: true, seed: 1, off: 0.5 }, 0.1, 101)(50)[1], 0.6);
+});
 test('start hold: the color it starts with stays, then everything goes on as without it', () => {
 	const at = (h, age, since) => Q.hit(Q.hitBytes({ c: { m: 'fade' }, f: { c: '#ffffff', h, t: 0.2 } }, 0, true, 0.5), 0, 40, noise3, age, since, 3)(5);
 	assert.equal(at(0.5, 480, null)[2], 1); assert.ok(at(0, 180, null)[2] < 0.2);

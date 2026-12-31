@@ -38,7 +38,7 @@ struct Seq {
   float attackVary = 0.0f;    // every LED comes up at a rate of its own (vt)
   float noiseScale = 1.0f, noiseContrast = 1.0f; // of the rates of both (ns, nc): Uneven
   bool through = false;       // an LED goes through its gradient as it decays (fg)
-  float gradSpeed = 1.0f; uint8_t gradEnd = 0; // how fast, and what comes after its end (gs, ge): along()
+  float gradSpeed = 1.0f; float drift = 0.0f; uint8_t gradEnd = 0; // drift: passes a beat of the gradient by itself (go), shift(). The others: how fast, and what comes after its end (gs, ge): along()
   int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
   float sparkHz = 1.5f, sparkPart = 0.25f; // twinkles a second and how many LEDs at a time
   float burstSize = 0.2f; uint8_t bursts = 3; // width and number of explosions
@@ -61,6 +61,7 @@ struct Seq {
   float base() const { return blend >= 1 && blend <= 3 ? 1.0f : ambient; }
   // the beats since the start, whole ones and the rest; at() goes there
   uint32_t whole() const { return loops * beats + (uint32_t)pos; }
+  float shift() const { return drift == 0.0f ? 0.0f : (float)fmod((double)drift * (whole() + (double)part()), 2.0); } // how far the gradients have moved on
   float part() const { return pos - (float)(uint32_t)pos; }
   void at(uint32_t whole, float part) {
     const uint32_t round = whole / beats;
@@ -152,7 +153,7 @@ struct Bank {
 // a block at work: how strong, how far across (0..1), its age in seconds
 // pal: palette id or -1; fade > 0: how far its decay is at the normal rate, every LED has its own; hit: the number for that
 struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; bool through, starts; float spread, rise; };
-struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing moves, no gradient and no fade of its own, every LED gets the same
+struct Stages { Stage s[MAX_STAGES]; int n; bool still; float shift; }; // still: nothing moves, no gradient and no fade of its own, every LED gets the same
 
 // how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
 inline float fadeLight(float gone, bool through) { return through ? 1.0f - gone * gone : 1.0f - gone; }
@@ -161,6 +162,14 @@ inline float fadeLight(float gone, bool through) { return through ? 1.0f - gone 
 inline float along(float gone, float speed, unsigned end) {
   const float x = gone * speed, f = floorf(x);
   return end == 0 ? fminf(1.0f, x) : end == 2 && ((int)f & 1) ? 1.0f - (x - f) : x - f;
+}
+
+// place x (0..1) in a gradient that has moved on by shift (-2..4): there and back, so its two ends never meet
+inline float slide(float x, float shift) {
+  if (shift == 0.0f) return x;
+  float y = fmodf(x + shift, 2.0f);
+  if (y < 0.0f) y += 2.0f;
+  return y > 1.0f ? 2.0f - y : y;
 }
 
 // how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
@@ -269,7 +278,7 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
 
 // the blocks of a row that do something now, older ones first: a new one covers the tail of the last
 inline void stages(const Seq &s, const Row &r, Stages &out) {
-  out.n = 0; out.still = true;
+  out.n = 0; out.still = true; out.shift = s.shift();
   if (r.count == 0) return;
   const Block *b = s.blocks + r.first;
   const float at = fmodf(s.pos, s.beats) * TICKS;
@@ -325,7 +334,7 @@ inline void pickRows(const Seq &s, Picks &out) {
 }
 
 inline void randomStages(const Seq &s, const Picks &picks, int row, Stages &out) {
-  out.n = 0; out.still = true;
+  out.n = 0; out.still = true; out.shift = s.shift();
   const float at = fmodf(s.pos, s.beats) * TICKS;
   for (int j = picks.n - 1; j >= 0; j--) { // older ones first
     if (picks.row[j] != row) continue;
@@ -375,7 +384,7 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
       }
     }
     if (m <= 0.0f) continue;
-    if (q.pal >= 0) grad(j, q.through ? along(gone, s.gradSpeed, s.gradEnd) : place, c);
+    if (q.pal >= 0) grad(j, q.kind == Fireball ? place : slide(q.through ? along(gone, s.gradSpeed, s.gradEnd) : place, st.shift), c);
     if (lead > 0.0f && q.starts) for (int k = 0; k < 3; k++) c[k] += (float)(((s.startColor < 0 ? 0xFFFFFF : s.startColor) >> (16 - 8 * k)) & 255) * lead - c[k] * lead;
     g.a = g.a * (1.0f - m) + (q.own ? m : 0.0f);
     g.m = g.m * (1.0f - m) + (q.own ? 0.0f : m);
