@@ -213,6 +213,9 @@ void getSettingsJS(byte subPage, Print& settingsScript)
   #ifdef WLED_DISABLE_2D // include only if 2D is not compiled in
     settingsScript.print(F("gId('2dbtn').style.display='none';"));
   #endif
+  #ifdef WLED_DISABLE_CLASSIC_UI // its settings are about the page that is not built in
+    settingsScript.print(F("gId('uibtn').style.display='none';"));
+  #endif
   #ifdef WLED_ENABLE_DMX // include only if DMX is enabled
     settingsScript.print(F("gId('dmxbtn').style.display='';"));
   #endif

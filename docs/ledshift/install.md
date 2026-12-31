@@ -27,3 +27,9 @@ anyway**, but only on a board that fits.
 5. The folder as the `gh-pages` branch, which GitHub Pages serves.
 
 <!-- AI: end -->
+
+## What is left out of WLED
+
+To save flash the `ledshift` build has no WLED control page, palette editor or live view (`WLED_DISABLE_CLASSIC_UI`: LEDshift is the page at `/`), and no
+ESP-NOW (WiZmote remotes and sync without Wi-Fi), MQTT, Alexa, Hue or infrared. WLED's settings (`/settings`: Wi-Fi, LED outputs, sync, time, usermods,
+security) and `/update` are still there, and so is its JSON API.

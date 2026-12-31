@@ -1341,15 +1341,15 @@ class LEDshiftUsermod : public Usermod {
       for (int pass = 0; pass < bank.count; pass++) for (int i = 0; i < bank.count; i++) if (!bank.s[i].muted && (bank.orders || i == pass)) drawRows(i, pass);
     }
 
-    // how bright the layer of segment number i is, 0..1: what plays over it follows that; level() in lsseq.js
+    // how bright the layer of segment number i is, 0..1: what plays over it follows that, also while the layer itself is switched off; level() in lsseq.js
     static float layerLevel(unsigned i) {
       const Segment &s = strip.getSegment(i);
       const char* name = s.name ? s.name : "";
       for (unsigned j = strip.getSegmentsNum(); j-- > 0;) {
         const Segment &t = strip.getSegment(j);
-        if (t.isActive() && !t.blendMode && t.start == s.start && t.stop == s.stop && t.startY == s.startY && strcmp(t.name ? t.name : "", name) == 0) return t.currentBri() / 255.0f;
+        if (t.isActive() && !t.blendMode && t.start == s.start && t.stop == s.stop && t.startY == s.startY && strcmp(t.name ? t.name : "", name) == 0) return t.opacity / 255.0f;
       }
-      return s.currentBri() / 255.0f;
+      return s.opacity / 255.0f;
     }
 
     /*

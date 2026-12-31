@@ -45,8 +45,8 @@ over all layers of one controller, on top of whatever they play.
   darkens them and **Layers** has no effect. Multiply uses the layer at full brightness on the beat, so the
   layer's own pattern shows on the beat, also when it is dark between beats (`onto()`).
 - The **brightness of a layer** (its slider in Layers, or an element of Play) dims what the sequence plays on it as
-  much as its own effect; on a layer that is off the sequence shows nothing (`level()`).
-  The Sequence page says so when a layer or the controller is off or below 5%, with **Turn up** to bring it back.
+  much as its own effect (`level()`). Its switch turns off only what the layer itself plays: the sequence goes on over it.
+  The Sequence page says so when the controller is off, or it or a layer is below 5%, with **Turn up** to bring it back.
 - **BPM**, **Attack**, **Hold** (how much of its last beat a block stays lit), **Decay**, **Var. decay** (every LED decays at its own rate, up to about 4 times faster or slower, new for each hit; comets have no decay, so it does nothing there),
   **Tail** (length of a comet), **Layers** (how bright the layers in the sequence are between beats) and **Strobe / beat** (at most 15
   flashes a second).
@@ -225,7 +225,7 @@ A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle am
 
 The eye button on Layers, Sequence, Play and Timeline opens the four parts of the picture, the topmost first: Layers, Play, Timeline and
 Sequence. Each has a switch, and the handle moves it up or down. Layers and sequences unfold, to leave out single ones. Hold a name to see only
-that part; hold it again to go back. What is switched off here is not stopped: a sequence stays on its beat.
+that part; hold it again to go back. The switch of a layer is the same as on its card in Layers. While the eye hides the layers or the sequence, their page says so and has **Show**. What is switched off here is not stopped: a sequence stays on its beat.
 
 The controller puts the picture together (`{"ls": {"mix": {"o": "lpts", "off": "", "lay": []}}}`, see lseye.js), so all phones and pages show the
 same. The order is kept in `/lsmix.json`; what was switched off is on again after a restart. Layers on top of others let through what is below

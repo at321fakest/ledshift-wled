@@ -3,10 +3,15 @@
 #ifndef WLED_DISABLE_OTA
   #include "ota_update.h"  
 #endif
-#include "html_ui.h"
+// WLED_DISABLE_CLASSIC_UI: LEDshift is the page at "/"; WLED's control page, its palette editor, live view and User Interface settings are not built in
+#ifndef WLED_DISABLE_CLASSIC_UI
+  #include "html_ui.h"
+#endif
 #include "html_settings.h"
 #include "html_other.h"
-#include "js_iro.h"
+#ifndef WLED_DISABLE_CLASSIC_UI
+  #include "js_iro.h"
+#endif
 #ifdef WLED_ENABLE_GIF
   #include "js_omggif.h"
 #endif
@@ -26,7 +31,11 @@
   #include "html_lshome.h"
   #include "js_ls.h"
 #endif
-#include "html_cpal.h"
+#ifndef WLED_DISABLE_CLASSIC_UI
+  #include "html_cpal.h"
+#elif defined(WLED_DISABLE_2D) || defined(WLED_DISABLE_LSMAP)
+  #error "WLED_DISABLE_CLASSIC_UI needs the LEDshift pages"
+#endif
 #include "html_edit.h"
 #include "json_ledtypes.h"
 
@@ -58,7 +67,9 @@ static const char s_cache_control[]  PROGMEM = "Cache-Control";
 static const char s_no_store[]       PROGMEM = "no-store";
 static const char s_expires[]        PROGMEM = "Expires";
 static const char _common_js[]       PROGMEM = "/common.js";
+#ifndef WLED_DISABLE_CLASSIC_UI
 static const char _iro_js[]          PROGMEM = "/iro.js";
+#endif
 static const char _ledtypes_json[]   PROGMEM = "/ledtypes.json";
 #ifdef WLED_ENABLE_GIF
 static const char _omggif_js[]       PROGMEM = "/omggif.js";
@@ -471,6 +482,7 @@ void initServer()
   DefaultHeaders::Instance().addHeader(F("Access-Control-Allow-Methods"), "*");
   DefaultHeaders::Instance().addHeader(F("Access-Control-Allow-Headers"), "*");
 
+#ifndef WLED_DISABLE_CLASSIC_UI
 #ifdef WLED_ENABLE_WEBSOCKETS
   #ifndef WLED_DISABLE_2D 
   server.on(F("/liveview2D"), HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -481,14 +493,17 @@ void initServer()
   server.on(F("/liveview"), HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, "", 200, FPSTR(CONTENT_TYPE_HTML), PAGE_liveview, PAGE_liveview_length);
   });
+#endif
 
   server.on(_common_js, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_common_js), 200, FPSTR(CONTENT_TYPE_JAVASCRIPT), JS_common, JS_common_length);
   });
 
+#ifndef WLED_DISABLE_CLASSIC_UI
   server.on(_iro_js, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_iro_js), 200, FPSTR(CONTENT_TYPE_JAVASCRIPT), JS_iro, JS_iro_length);
   });
+#endif
 
   server.on(_ledtypes_json, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_ledtypes_json), 200, FPSTR(CONTENT_TYPE_JSON), JSON_ledtypes, JSON_ledtypes_length);
@@ -767,7 +782,11 @@ void initServer()
   server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
     if (captivePortal(request)) return;
     if (!showWelcomePage || request->hasArg(F("sliders"))) {
+      #ifdef WLED_DISABLE_CLASSIC_UI
+      handleStaticContent(request, F("/ls.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_lshome, PAGE_lshome_length);
+      #else
       handleStaticContent(request, F("/index.htm"), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_index, PAGE_index_length);
+      #endif
     } else {
       serveSettings(request);
     }
@@ -793,7 +812,7 @@ void initServer()
   server.on(_pixelforge_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_pixelforge_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_pixelforge, PAGE_pixelforge_length);
   });
-  #else
+  #elif !defined(WLED_DISABLE_CLASSIC_UI)
   server.on("/pixelforge.htm", HTTP_GET, [](AsyncWebServerRequest *request) {
     request->send(200, "text/html",
       F("<!DOCTYPE html><html><head><title>PixelForge</title></head>"
@@ -846,10 +865,12 @@ void initServer()
   #endif
 #endif
 
+#ifndef WLED_DISABLE_CLASSIC_UI
   static const char _cpal_htm[] PROGMEM = "/cpal.htm";
   server.on(_cpal_htm, HTTP_GET, [](AsyncWebServerRequest *request) {
     handleStaticContent(request, FPSTR(_cpal_htm), 200, FPSTR(CONTENT_TYPE_HTML), PAGE_cpal, PAGE_cpal_length);
   });
+#endif
 
 #ifdef WLED_ENABLE_WEBSOCKETS
   server.addHandler(&ws);
@@ -1019,7 +1040,9 @@ void serveSettings(AsyncWebServerRequest* request, bool post) {
   switch (subPage) {
     case SUBPAGE_WIFI    :  content = PAGE_settings_wifi; len = PAGE_settings_wifi_length; break;
     case SUBPAGE_LEDS    :  content = PAGE_settings_leds; len = PAGE_settings_leds_length; break;
+#ifndef WLED_DISABLE_CLASSIC_UI
     case SUBPAGE_UI      :  content = PAGE_settings_ui;   len = PAGE_settings_ui_length;   break;
+#endif
     case SUBPAGE_SYNC    :  content = PAGE_settings_sync; len = PAGE_settings_sync_length; break;
     case SUBPAGE_TIME    :  content = PAGE_settings_time; len = PAGE_settings_time_length; break;
     case SUBPAGE_SEC     :  content = PAGE_settings_sec;  len = PAGE_settings_sec_length;  break;
