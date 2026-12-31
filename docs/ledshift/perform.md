@@ -204,6 +204,15 @@ The sheets that choose an action (Play, Add actions and Replace on the Timeline)
 box for each controller (`wherePick`, `LSEye.view` with `pick`). An action keeps them in `part`, `host` and `also` (`aimsOf`); what moves a value becomes one entry
 in `maps` for each light. With several ticked there is only what all of them have (`itemsAt`); saved sequences, looks and the settings of everything come with all of them.
 
+## The quick sequencer
+
+A hit with several lights ticked has an **Order**: All at once, In order (of the list), Reverse, Back and forth or Random. With an order it goes from light to
+light: **Beats per light** is the time from one to the next, **Length** how long each stays (longer: they overlap), **Repeat** until the button is tapped again
+or once. The tempo is that of the sequence or of Tap BPM, 120 without one (`beatAt`). It is kept as `ord` and played by the page (`ordToggle`), which has to stay open. On the
+Timeline, Add makes a row for each light, with blocks for one round that repeat to the end of the part; they are normal blocks from then on.
+
+Dropdowns open in the look of the app (`LSUI.dropMenu`, for every `<select>` of the pages).
+
 ## What the previews show
 
 The preview in the sheets that choose an action shows that action and nothing else (`pickView`): hits on the beat, saved sequences and looks from their
