@@ -32,7 +32,7 @@ over all layers of one controller, on top of whatever they play.
 - **Gradients**: the swatch with ▾ picks one, for every kind with a color. Solid, Strobe and Wipe lay it
   along the layer, a Comet runs it from tail to head, a burning one by heat (its end is the hot head), and
   each LED of a Sparkle takes its own place in it. In the JSON it is 0x2000000 + the WLED palette id.
-- **Tap to the beat** at the top sets the BPM from your taps, from the fourth one on, and moves the loop so
+- **Tap** next to the tempo (tap the number to type it) sets the BPM from your taps, from the fourth one on, and moves the loop so
   that a beat falls on them. Every tap counts (up to 32), so the tempo gets steadier the longer you tap. It
   is a whole number unless the taps are steady enough to show otherwise. A beat left out, a bounce or one
   late tap does not matter; a few taps at another tempo, or a pause of 2.5 seconds, start over. In Play it is
@@ -53,7 +53,8 @@ over all layers of one controller, on top of whatever they play.
 
 ## Several on top of each other
 
-**+ Add a sequence** on the Sequence page puts up to 4 on top of each other. Each has its own name (tap it on its
+**⋯** on a sequence has Rename, Duplicate (the copy lies right over it), Clear and Delete. **+** next to Save has **Start new**, an empty one in place of all
+that are there (it asks when they are not saved; saved ones stay), and **Add on top**, which puts up to 4 on top of each other. Each has its own name (tap it on its
 screen), beats, blend, opacity and switch. They share BPM, start and beat, so loops of 3 and 4 beats meet
 again every 12. The blend works on whatever lies below: the layer and the lower sequences.
 
@@ -232,7 +233,8 @@ A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle am
 
 Layers, Sequence, Play and Timeline all start the same: a strip with everything that is on the lights, and under it the lights as small rings with a strip
 for each layer, showing only what that page makes. **Ring preview** in the eye menu (or Settings › Light previews) puts the rings behind the page instead, large
-and faint (**Background**), or leaves them out (**Off**), on all four pages (`viz` in lsui.js, `LSEye.small`, `LSLive.background`).
+and faint (**Background**), or leaves them out (**Off**), on all four pages. The arrow on the strip at the top folds the rings away and
+back, the button next to them puts them in the background (`viz` in lsui.js, `LSEye.small`, `LSLive.background`).
 
 ## The eye
 
