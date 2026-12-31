@@ -157,7 +157,7 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
 - **Start and End** (bar.beat, 49.2.5 = bar 49, beat 2 and a half) are numbers that slide by the *Snap* grid, or are typed after a tap. The white
   handles around the selected block do the same. The other end stays. A repeating block is cropped by whole copies, so the hits
   in between stay where they are; a start that is typed moves them.
-- **Hold a block** for its menu (replace its action, alone or for the whole row, edit, copy, make a repeat its own block, leave one out, delete).
+- **Hold a block** and move on to move it, or let go for its menu (replace its action, alone or for the whole row, edit, copy, make a repeat its own block, leave one out, delete).
 - **Wipe and Comet** run once over a layer, as long as the block or in a time of their own, so hits can overlap: each is a temporary segment
   with the LEDshift Sweep effect (number 224), up to 6 at once for a row. *Start %* is where it begins; past the end
   it goes on at the beginning, as on a ring. A comet can have a head of its own color, a gradient as its tail, and *Var. decay* lets every LED of
@@ -233,9 +233,15 @@ their dark colors. Older firmware has no order, and there a layer that is off ta
 
 ## Several squares at once
 
-A long press on a square starts picking; then tap or drag over more, also empty ones. The kind, the way and the color chosen below go for all of
-them, each by itself: a new color leaves the kinds as they are. Empty squares get a block. **All** picks every block, **Undo** goes back to how it was
-when the picking began.
+Blocks work as on the timeline: hold one and move on to **move** it, also to another layer; hold it and let go to **pick** it. A picked block has
+white handles that **crop** its start and end on the chosen grid, and moves with a finger. What a block is put over is cut or covered, and comes
+back while the finger goes on. At the side of the grid it goes on to the next page. (`LSSeq.moved`, `cropped` and `over`, tested in `tools/lsseq-test.js`.)
+
+While one is picked, tap or drag over more, also empty ones; a finger on a picked one moves them all. The kind, the way and the color chosen below go
+for all of them, each by itself: a new color leaves the kinds as they are. Empty squares get a block. **All** picks every block, **Copy** puts them after
+the last one, whole beats later, **Length** goes for all. **↶** next to the map takes back the last changes to the blocks, up to 40.
+
+Different on purpose: a tap in the grid still puts and removes a block at once, and there are no repeats, as the loop repeats by itself.
 
 **Var. attack** (`vt`) lets every LED come up at its own speed, all of them within **Attack**; **Var. decay** does the same for going out. The speeds come from a noise:
 **Noise scale (LEDs)** (`ns`, 1 to 100) is how many LEDs wide its patches are, 1 = every LED by itself, and **Noise contrast** (`nc`, 0 to 6) how far apart fast and slow
