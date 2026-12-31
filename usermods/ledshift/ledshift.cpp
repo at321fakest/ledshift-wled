@@ -1462,6 +1462,7 @@ class LEDshiftUsermod : public Usermod {
           if (mode == 16 && !c) continue; // Stencil: black is see-through
           const uint32_t was = strip.getPixelColor(at);
           if (mode == 8) c = RGBW32(max(R(c), R(was)), max(G(c), G(was)), max(B(c), B(was)), max(W(c), W(was))); // Lighten
+          else if (mode == 17) c = color_add(c, color_blend(was, BLACK, max(max(R(c), G(c)), max(B(c), W(c))))); // Cover, as in FX_fcn.cpp
           strip.setPixelColor(at, bri == 255 ? c : color_blend(was, c, bri));
         }
       }
@@ -1800,6 +1801,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("mix")] = 1;   // graphs can blend gradients
       ls[F("seq")] = 3;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers, 3: and several on top of each other
       ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
+      ls[F("cover")] = 1; // has the blend mode Cover (17)
       ls[F("slots")] = MAX_SLOT;
       ls[F("fw")] = LEDSHIFT_FW; // the app offers newer ones
       if (mc.on) { ls[F("mc")] = mc.slotMs; ls[F("mcLen")] = strip.getLengthPhysical(); } // camera mapping code running: slot length in ms
