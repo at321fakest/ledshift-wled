@@ -213,14 +213,17 @@ it what `BeatEars.kt` does in the app: change both together.
 
 ## Fades
 
-**Solid and Strobe start as** gives those blocks a color to begin with, which they keep for **Start hold** seconds (`sh`) and which becomes their own within **Start fade** seconds. A Solid or Explosion lasts that hold longer, a Strobe still ends with its square.
+The picture above these settings is the block that is chosen, from its start to its end: time runs to the right, the LEDs lie from top to bottom. It is drawn with the same
+sums as the lights (`LSSeq.alone`, `LSUI.fadePic`); Solid color hits (Fade tab) and Explosions have one too.
+
+**Start color** gives Solid and Strobe blocks a color to begin with, which they keep for **Start hold** seconds (`sh`) and which becomes their own within **Start fade** seconds. A Solid or Explosion lasts that hold longer, a Strobe still ends with its square.
 **Offset speed (/beat)** (`go`, -2 to 2): the gradient of every block moves on by itself, so many passes a beat, there and back again. It does not start over with a hit, so
 each one begins where the gradient has got to and goes on moving while it fades; below 0 it moves the other way. It counts the beats since the start, so all controllers show
 the same (`slide()`). Fire keeps its colors. A Solid color hit and an Explosion have it as **Offset speed (/sec)**, by the clock of the controller.
 
-**Gradients › Through the fade**: the gradient of a Solid, Strobe or Wipe block does not lie along the light. Every LED starts at
+**Gradient › Over time**: the gradient of a Solid, Strobe or Wipe block does not lie across the LEDs. Every LED starts at
 its beginning and goes through it as it decays, with Var. decay at its own speed. **Gradient speed** (`gs`) is how often it goes through all the colors within
-the decay: at 4 it is through after a quarter of it. **Gradient ends** (`ge`): it then holds the last color, repeats or goes back and forth. The light fades as before. An **Explosion** always goes through its gradient, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence
+the decay: at 4 it is through after a quarter of it. **Gradient end** (`ge`): it then holds the last color, repeats or goes back and forth. The light fades as before. An **Explosion** always goes through its gradient, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence
 (`sc`, `sf` and `fg` in lsseq.js) and need the firmware with them.
 
 A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle amount** (how many LEDs at a time): `ks` and `ka`.
