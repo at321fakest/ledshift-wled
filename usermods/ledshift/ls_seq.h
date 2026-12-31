@@ -35,6 +35,7 @@ struct Seq {
   uint8_t blend = 0;     // BLENDS in lsseq.js: 0 Replace, 1 Over, 2 Add, 3 Lighten, 4 Multiply
   float strength = 0.5f; // of the color in 1 to 4
   float bpm = 100.0f, attack = 0.0f, hold = 0.5f, decay = 0.4f, ambient = 1.0f, tail = 0.35f, variance = 0.0f;
+  float attackVary = 0.0f;    // every LED comes up at a rate of its own (vt)
   bool through = false;       // an LED goes through its gradient as it decays (fg)
   int32_t startColor = -1;    // 0xRRGGBB a Solid or Strobe starts with, -1 = none (an explosion: white)
   float sparkHz = 1.5f, sparkPart = 0.25f; // twinkles a second and how many LEDs at a time
@@ -147,7 +148,7 @@ struct Bank {
 
 // a block at work: how strong, how far across (0..1), its age in seconds
 // pal: palette id or -1; fade > 0: how far its decay is at the normal rate, every LED has its own; hit: the number for that
-struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; bool through, starts; float spread; };
+struct Stage { uint8_t kind, way; bool own; int16_t pal; float c[3], e, x, t, fade; uint32_t hit; bool through, starts; float spread, rise; };
 struct Stages { Stage s[MAX_STAGES]; int n; bool still; }; // still: nothing moves, no gradient and no fade of its own, every LED gets the same
 
 // how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
@@ -197,6 +198,9 @@ struct Boom {
   }
 };
 
+// how much of the attack an LED needs, 1 = all of it; another one than for the decay
+inline float riseOf(float vary, uint32_t i, uint32_t hit) { return 1.0f - vary * 0.85f * hash(i, hit + 50021u); }
+
 // adds what block q does age beats after its start; the oldest goes when there are too many. loop: loops played before that start
 inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Stages &out) {
   const float beat = 60.0f / s.bpm, rate = fminf(s.flashes, MAX_HZ * beat), len = q.len / (float)TICKS, t = age * beat;
@@ -208,6 +212,8 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   if (flies)         e = 1.0f;
   else if (t < hold) e = s.attack > 0.0f ? fminf(1.0f, t / s.attack) : 1.0f;
   else               e = decay > 0.0f ? fmaxf(0.0f, 1.0f - (t - hold) / decay * (s.variance > 0.0f ? s.rate[0] : 1.0f)) : 0.0f; // of the slowest LED
+  const bool rising = !flies && q.kind != Burst && s.attackVary > 0.0f && t < s.attack; // each LED by itself: led()
+  if (rising) e = 1.0f;
   const float spread = len * beat * BURST_PART;
   if (q.kind == Burst) e = s.decay > 0.0f && t < spread + STAGGER + s.decay / (s.variance > 0.0f ? s.rate[0] : 1.0f) ? 1.0f : 0.0f;
   if (q.kind == Strobe && ((int)(age * rate * 2.0f) & 1)) e = 0.0f;
@@ -221,10 +227,11 @@ inline void addStage(const Seq &s, const Block &q, float age, uint32_t loop, Sta
   g.e = e; g.x = fminf(1.0f, age / len); g.t = t;
   g.through = g.pal >= 0 && (q.kind == Burst || (s.through && q.kind <= Wipe));
   g.spread = spread;
+  g.rise = rising ? t / s.attack : 1.0f;
   g.starts = !g.own && (q.kind == Burst || (s.startColor >= 0 && q.kind <= Strobe && t * (s.variance > 0.0f ? s.rate[0] : 1.0f) < s.startFade));
   g.fade = !flies && q.kind != Burst && (s.variance > 0.0f || g.through) && decay > 0.0f && t > hold ? (t - hold) / decay : 0.0f;
   g.hit = loop * 256u + q.start;
-  if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || (g.starts && s.variance > 0.0f)) out.still = false;
+  if (q.kind >= Wipe || g.pal >= 0 || g.fade > 0.0f || rising || (g.starts && s.variance > 0.0f)) out.still = false;
 }
 
 // the blocks of a row that do something now, older ones first: a new one covers the tail of the last
@@ -307,7 +314,7 @@ template <typename F> inline Gain led(const Seq &s, const Stages &st, int i, int
     const float u = (i + 0.5f) / n;
     const float rate = s.variance > 0.0f && (q.fade > 0.0f || q.starts || q.kind == Burst) ? s.rate[(int)(hash(i, q.hit) * RATES) & (RATES - 1)] : 1.0f;
     float gone = fminf(1.0f, q.fade * rate), lead = q.starts ? 1.0f - q.t * rate / s.startFade : 0.0f;
-    float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
+    float m = q.fade > 0.0f ? fadeLight(gone, q.through) : q.rise < 1.0f ? fminf(1.0f, q.rise / riseOf(s.attackVary, i, q.hit)) : q.e, c[3] = {q.c[0], q.c[1], q.c[2]}, place = u;
     if (q.kind == Burst) {
       Boom(n, s.burstSize, s.bursts, -1.0f, q.spread, s.decay, s.startFade, 0.0f, q.through, q.hit & 0xFFFF).at(i, q.t, 1.0f / rate, m, gone, lead);
     } else if (q.kind >= Wipe) {

@@ -654,7 +654,7 @@ struct HitHalf {
 // 4: by brightness, 6: each LED goes through the gradient as it decays) + 8 × kind; custom2 and color 2 = amount and speed, phase, contrast of the brightness; color 3 = its mode + 4 × kind + 16 ×
 // how unevenly it fades (0 to 15), offset, value. check1: it starts as color 1, at full brightness, and becomes the rest within the white of
 // color 2; without a gradient (mode 5) that is the color in speed, intensity and custom1. From check2 on it decays within the white of color 3.
-// Both times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
+// Within the white of color 1 the LEDs come up, unevenly by the contrast (brightness mode 0) or the value (the others). The times are squared, 255 = 5 s. It starts when the segment is made and whenever check3 flips. The pattern follows the clock and not the start of the segment, so short hits do not all look alike.
 static void mode_lshit(void) {
   const uint32_t p = SEGCOLOR(1), q = SEGCOLOR(2), start = SEGCOLOR(0) & 0x00FFFFFF;
   if (SEGENV.call == 0 || (SEGENV.aux0 & 1) != SEGMENT.check3) { SEGENV.step = strip.now; SEGENV.aux0 = SEGMENT.check3; }
@@ -667,6 +667,7 @@ static void mode_lshit(void) {
   const float uneven = (R(q) >> 4) / 15.0f * 0.85f, since = age - SEGENV.aux1;
   const uint32_t seed = strip.now - (uint32_t)age; // another one for every hit
   const unsigned cm = SEGMENT.custom3 & 7, bm = R(q) & 3;
+  const float riseMs = msOf(W(SEGCOLOR(0))), riseVary = (bm ? B(q) : B(p)) / 255.0f;
   const uint32_t color = cm == 5 ? RGBW32(SEGMENT.speed, SEGMENT.intensity, SEGMENT.custom1, 0) : start;
   const HitHalf place(cm, SEGMENT.speed, SEGMENT.intensity, SEGMENT.custom1, SEGMENT.custom3 >> 3, 3.5f);
   const HitHalf bright(bm, SEGMENT.custom2, R(p), G(p), (R(q) >> 2) & 3, 61.5f);
@@ -676,7 +677,8 @@ static void mode_lshit(void) {
     const float own = uneven > 0.0f ? 1.0f - uneven * lsseq::hash(i, seed) : 1.0f, lead = startMs > 0.0f ? fmaxf(0.0f, 1.0f - age / (startMs * own)) : 0.0f;
     const float gone = outMs > 0.0f ? constrain(since / (outMs * own), 0.0f, 1.0f) : 0.0f, left = lsseq::fadeLight(gone, cm == 6);
     if (left <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
-    const float u = (float)i / n, pattern = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value, m = (pattern + (1.0f - pattern) * lead) * left;
+    const float rise = riseMs > 0.0f ? fminf(1.0f, age / (riseMs * lsseq::riseOf(riseVary, i, seed))) : 1.0f;
+    const float u = (float)i / n, pattern = bm ? constrain((bright.at(u) - 0.5f) * contrast + offset, 0.0f, 1.0f) : value, m = (pattern + (1.0f - pattern) * lead) * left * rise;
     if (m <= 0.0f) { SEGMENT.setPixelColor(i, BLACK); continue; }
     uint32_t c = cm && cm != 5 ? gradientAt(cm < 4 ? place.at(u) : cm == 6 ? gone : pattern, cm == 3) : color;
     if (lead > 0.0f) c = color_blend(c, start, (uint8_t)(lead * 255.0f));
@@ -851,9 +853,10 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
+      if (whole) { seq.attackVary = 0.0f; seq.through = false; seq.startColor = -1; seq.startFade = 0.25f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
+      part(F("vt"), seq.attackVary, 0, 1);
       part(F("sf"), seq.startFade, 0.02f, 3);
       part(F("ks"), seq.sparkHz, 0.2f, 10);
       part(F("ka"), seq.sparkPart, 0.02f, 1);
@@ -1477,6 +1480,7 @@ class LEDshiftUsermod : public Usermod {
       q[F("ho")] = seq.hold;
       q[F("de")] = seq.decay;
       q[F("va")] = seq.variance;
+      q[F("vt")] = seq.attackVary;
       q[F("fg")] = (int)seq.through;
       q[F("sc")] = seq.startColor;
       q[F("sf")] = seq.startFade;

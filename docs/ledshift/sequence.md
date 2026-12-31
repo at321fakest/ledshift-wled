@@ -235,3 +235,6 @@ their dark colors. Older firmware has no order, and there a layer that is off ta
 A long press on a square starts picking; then tap or drag over more, also empty ones. The kind, the way and the color chosen below go for all of
 them, each by itself: a new color leaves the kinds as they are. Empty squares get a block. **All** picks every block, **Undo** goes back to how it was
 when the picking began.
+
+**Var. attack** (`vt`) lets every LED come up at its own speed, all of them within **Attack**; **Var. decay** does the same for going out. Both are also in
+the **Fade** tab of a Solid color hit, whatever its brightness mode.

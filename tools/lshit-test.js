@@ -98,4 +98,18 @@ test('an explosion in a sequence survives the way to the controller and back', (
 	const st = Q.stages(s, s.rows[0].b, 0.3, () => p => [p * 255, 0, 255]), m = Array.from({ length: 60 }, (_, i) => Q.led(s, st, i, 60).m);
 	assert.ok(m.some(x => x > 0.5) && m.some(x => x === 0));
 });
+test('uneven attack: every LED comes up at its own speed, all are there at its end', () => {
+	['solid', 'ramp', 'noise'].forEach(b => {
+		const l = { b: { m: b, ...Q.HIT.b[b] }, f: { vt: 1 } }, row = (o, age) => { const at = Q.hit(Q.hitBytes(o, 0, true, 0.3, 0.5), 700, 40, noise3, age, null, 9); return Array.from({ length: 40 }, (_, i) => at(i)[0]); };
+		const full = row({ b: l.b }, 100), half = row(l, 200);
+		assert.ok(row(l, 0).every(v => v === 0));
+		assert.deepEqual(row(l, 520), full);
+		assert.ok(half.some((v, i) => full[i] > 0.1 && v < full[i] * 0.7) && half.some((v, i) => full[i] > 0.1 && v === full[i]));
+	});
+	const s = Q.read({ on: 1, n: 4, bpm: 60, at: 0.4, vt: 1, u: 16, r: [['A', 256 * 16, 0xFFFFFF]] }), at = t => Array.from({ length: 40 }, (_, i) => Q.led(s, Q.stages(s, s.rows[0].b, t), i, 40).m);
+	assert.ok(at(0.15).some(v => v === 1) && at(0.15).some(v => v < 0.6));
+	assert.ok(at(0.41).every(v => v === 1));
+	assert.equal(new Set(at(0.15).map(v => v.toFixed(2))).size > 8, true);
+	assert.equal(Q.read(Q.write(s)).vt, 1);
+});
 // AI: end

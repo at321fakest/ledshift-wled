@@ -215,8 +215,8 @@ function start(HOST, KEY, SEED) {
 			if (r.t0 == null || r.fx !== g.fx || r.flip !== !!g.o3) { r.t0 = now(); r.fx = g.fx; r.flip = !!g.o3; r.up = null; r.seed = Math.floor(Math.random() * 65536); }
 			if (g.o2 && r.up == null) r.up = now();
 			const start = g.col[0], plain = (g.c3 & 7) === 5 ? [g.sx, g.ix, g.c1] : start;
-			const at = self.LSSeq.hit({ sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3, now() - r.t0, r.up == null ? null : now() - r.up, r.seed), lut = lutOf(g.pal || 0, g.col);
-			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (p == null ? plain : lut[Math.round(p * 255)]).map((v, k) => Math.round((v + (start[k] - v) * s) * m)); });
+			const at = self.LSSeq.hit({ a: g.col[0][3], sx: g.sx, ix: g.ix, c1: g.c1, c2: g.c2, c3: g.c3, b: g.col[1], d: g.col[2] }, Math.round(now()), n, G.noise3, now() - r.t0, r.up == null ? null : now() - r.up, r.seed), lut = lutOf(g.pal || 0, g.col);
+			return Array.from({ length: n }, (_, i) => { const [m, p, s] = at(i); return (p == null ? plain.slice(0, 3) : lut[Math.round(p * 255)]).map((v, k) => Math.round((v + (start[k] - v) * s) * m)); });
 		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);
 		if (own) return drawColour(g, r, n, dt, own[1]);
