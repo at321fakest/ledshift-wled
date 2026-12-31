@@ -328,8 +328,8 @@ Cards on Layers, Play, the node editor and the map have no fill, only a thin lin
 previz has the same strength all over. Its Strength setting of 100% is an opacity of 0.3. The rules are in
 `flatStyle()` in `lsui.js`, for pages with `<html class="ls-flat">`.
 
-(Hidden while the brush is open: the large preview shows the same.) Settings > Light previews > **Previz behind the page** draws the lights as they are now behind Layers
-and Play, at a Strength of choice (`bg` in the look settings, `LSLive.background()`). With a map the
+(Hidden while the brush is open: the large preview shows the same.) **Ring preview › Background** (eye menu, or Settings > Light previews) draws the lights as they are now behind Layers,
+Sequence, Play and Timeline, each showing what that page makes, at a Strength of choice (`bg` in the look settings, `LSLive.background()`). With a map the
 fixtures sit where the map puts them. Without one the pieces of the strip become rings, one inside
 the other; with exactly three pieces the views of the ring lamp can be chosen (`bgView`).
 

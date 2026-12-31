@@ -228,6 +228,12 @@ the decay: at 4 it is through after a quarter of it. **Gradient end** (`ge`): it
 
 A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle amount** (how many LEDs at a time): `ks` and `ka`.
 
+## The preview at the top
+
+Layers, Sequence, Play and Timeline all start the same: a strip with everything that is on the lights, and under it the lights as small rings with a strip
+for each layer, showing only what that page makes. **Ring preview** in the eye menu (or Settings › Light previews) puts the rings behind the page instead, large
+and faint (**Background**), or leaves them out (**Off**), on all four pages (`viz` in lsui.js, `LSEye.small`, `LSLive.background`).
+
 ## The eye
 
 The eye button on Layers, Sequence, Play and Timeline opens the four parts of the picture, the topmost first: Layers, Play, Timeline and
