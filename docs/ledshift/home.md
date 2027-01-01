@@ -31,7 +31,7 @@ The controller sends those parts as frames of their own (`{"lv":true,"part":"ls"
 `usermods/ledshift/ledshift.cpp`); with older firmware the lower previews show the whole picture too.
 
 A finger on the pinned preview or on a layer's strip turns the LEDs under it white (on a layer's strip
-a tap or a sideways stroke; up and down scrolls). The brush next to the pinned preview has the settings
+a tap or a sideways stroke; up and down scrolls). **Paint** in the bar at the bottom (also the brush next to the pinned preview; `#paint`) is a page of its own: the lights large, in sight while its settings below scroll, in Color, Brush and Fade (`updPaint`). It has the settings
 and makes it large: the preview grows (two to four pieces without a
 map are drawn as rings) and the LEDs under a finger turn white, on the preview and on the lights.
 **Erase** takes white away, **Clear all** removes all of it. On Play a finger on a Live preview paints
