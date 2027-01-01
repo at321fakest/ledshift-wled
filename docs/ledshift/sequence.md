@@ -168,8 +168,7 @@ repeats), `lsbeat.js` (hears the beat), the sections from "the song" on in `perf
   picked one by one: they become blocks of their own.
 - **Offset** (a slider to 500 ms, a number for more) moves a whole row by up to 2000 ms, later or (with a minus) earlier. *Each later* in + Add action sets it for
   several at once, each a bit after the one before.
-- **The head** has the song (tap it for another source), play, the eye (layers on and off; the pin next to a layer leaves only pinned
-  ones among the strips) and ⋯ with the tools in three tabs: Beat (tempo, grid, snap, zoom), Song (learn, drums, show) and Delay. It only opens when tapped; how far
+- **The head** has the song (tap it for another source), play, the eye (layers on and off, and the fixtures in the previews) and ⋯ with the tools in three tabs: Beat (tempo, grid, snap, zoom), Song (learn, drums, show) and Delay. It only opens when tapped; how far
   learning is stands at the bottom. The small arrow folds the lights away.
 - **Sound delay** is how late a Bluetooth or cast speaker plays; the lights wait that long. It is kept for each speaker by name
   (`out` of `songState()`). *Measure* listens for some seconds: when the song is here as a file it finds any delay up to 4 s
@@ -235,6 +234,10 @@ Layers, Sequence, Play and Timeline all start the same: a strip with everything 
 for each layer, showing only what that page makes. **Ring preview** in the eye menu (or Settings › Light previews) puts the rings behind the page instead, large
 and faint (**Background**), or leaves them out (**Off**), on all four pages. The arrow on the strip at the top folds the rings away and
 back, the button next to them puts them in the background (`viz` in lsui.js, `LSEye.small`, `LSLive.background`).
+
+The fixtures are the same on all four pages: every linked controller with its layers, with the names of the layers when there are up to four, else those of the
+controllers. **Fixtures in previews** in the eye menu, which also opens with a tap on the small rings, chooses which of them are shown. It only changes the previews, not the lights,
+and is kept with the look of the app (`hid` in lsui.json, `LSEye.shown`). On Layers a tap on a name in the strip picks that layer. Paint always has all lights.
 
 ## The eye
 
