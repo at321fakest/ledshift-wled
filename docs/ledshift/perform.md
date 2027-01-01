@@ -41,7 +41,8 @@ a button; either way round):
 - every slider of a layer's steps, and the settings of its driver, with **Fire** for a Trigger that
   fires on its button;
 - opacity, on/off, gradient and speed of a layer, or of all layers at once, and an effect's intensity;
-- brightness and power of the controller, and (buttons) its looks.
+- brightness and power of the controller, and (buttons) its looks. A tap on a look that plays turns it off: its
+  layers go dark on every controller it plays on and its own sequence stops; hits still show (`lookPlays`, `stopLook`).
 
 A button is a **Toggle** (tap on, tap off), a **Piano key** (on while held) or an **Action** (below).
 Toggle and Piano key can fade in and out (**Attack** and **Decay**, 0 to 5 seconds). A pad can spring back to the middle.
