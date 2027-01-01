@@ -19,9 +19,10 @@ your taps (4 or more): that of the sequence and of every Strobe and driver now p
 starts their beat. **Knob set** makes a knob for every setting of a
 step, a layer, the sequence or the paint, or for those left ticked, in rows below the rest.
 
-**New look** and **New sequence** (also in the picker of a button, under Looks) open Layers or an empty Sequence page with a
+**New look** and **New sequence** (also in the picker of a button, under Looks) open an empty look in Layers or an empty Sequence page with a
 bar at the bottom: its name, **Cancel** and **Done**. Done saves what plays, for all linked controllers, and goes back to Play with it on
-the button. Cancel brings back the sequence, or the saved look that played unchanged. (`makeNew`, `madeTake`; `makeStart` in home.htm)
+the button. Cancel brings back what played before. When that is not saved, it asks to save it first. An empty look keeps the layers with their names
+and LEDs: each is a plain white at half brightness, with no steps and no sequences. (`makeNew`, `madeTake`; `makeStart` in home.htm)
 
 **Edit** (top right) changes the board. Tap a control to select it; a panel at the bottom then has:
 
