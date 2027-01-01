@@ -38,6 +38,10 @@ map are drawn as rings) and the LEDs under a finger turn white, on the preview a
 at once; Erase and Clear show in its corner while there is paint that stays, and a preview about three rows or
 taller draws the pieces as rings.
 
+The previews at the top of Layers, Sequence, Play and Timeline take paint as well, with a smaller brush: the rings at once, the strips by a tap or a
+sideways stroke (`LSEye.painter`). A preview that shows only one part shows fresh paint over it until it has faded (`wetNow()`). A tap on a name there
+still picks the layer or opens the eye.
+
 A circle shows the brush under each finger (dashed when it erases): it paints the LEDs inside.
 **Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
 also on Play.
