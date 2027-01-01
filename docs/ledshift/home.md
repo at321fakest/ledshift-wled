@@ -42,6 +42,11 @@ The previews at the top of Layers, Sequence, Play and Timeline take paint as wel
 sideways stroke (`LSEye.painter`). A preview that shows only one part shows fresh paint over it until it has faded (`wetNow()`). A tap on a name there
 still picks the layer or opens the eye.
 
+On the Paint page the lights of all linked controllers are one picture. **Layout**, next to Clear all, chooses how they lie on it (`LSPlace.FORMS`, kept by the phone as `ls-form`):
+**My lights** as they are placed, or **Rows**, **Grid**, **Spiral**, **Rays**, **Mirror** (each layer folded in the middle, so both halves are painted together), **Stacked** (all layers
+on one ring, painted together) and **Scatter**. Paint goes by what lies next to what on the picture, so the same stroke, ripple or explosion does something else on the lights in each. Two fingers that come down together zoom (up to 8 times) and move
+the picture, **Fit** shows all of it again; a second finger that comes later paints as well.
+
 A circle shows the brush under each finger (dashed when it erases): it paints the LEDs inside.
 **Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
 also on Play.

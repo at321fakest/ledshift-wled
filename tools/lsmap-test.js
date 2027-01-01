@@ -410,4 +410,16 @@ describe('camera mapping', () => {
 		assert.deepStrictEqual(L.fixtureLeds(f).map(p => p[0]), [0, 1, 5]);
 	});
 });
+
+describe('layouts to paint on', () => {
+	const P = require('../wled00/data/lsmap/lsplace.js');
+	const list = [{ host: 'a', len: 230, pieces: [[0, 88, 'Outer'], [88, 149, 'Middle'], [149, 230, 'Inner']] }, { host: 'b', len: 300, pieces: [] }];
+	P.FORMS.filter(f => f[0]).forEach(([k, name]) => it(name + ' has every LED once, within 2 by 2', () => {
+		const items = P.form(k, list), b = P.bounds(items), leds = items.flatMap(i => P.points(i).map((q, n) => i.h + (i.a + n)));
+		assert.strictEqual(new Set(leds).size, 530);
+		assert.strictEqual(leds.length, 530);
+		assert.ok(b.every(v => v >= -1.1 && v <= 1.1), b.join());
+		assert.ok(items.every(i => P.pitch(i) > 0));
+	}));
+});
 // AI: end
