@@ -20,14 +20,14 @@ over all layers of one controller, on top of whatever they play.
   step, a new one each time around. The beats stay, in one row for all layers; **+ Row** adds one for steps at the same moment,
   which get different layers. With **Any layer, no repeats** every layer has a turn before one comes again. Any other order ends it.
 - **Beats in the loop**: 1 to 16.
-- Kinds: **Solid**, **Scatter** (a Solid on LEDs picked at random), **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
-  it is dark. Kind 3, Dark, is no longer offered; sequences saved with it still play.
+- Kinds: **Solid**, **Scatter** (a Solid on LEDs picked at random) and **Strobe**. No longer offered, but still played in sequences saved with them: kind 2, Own effect (the layer at
+  full brightness), kind 3, Dark, the layer's own effect as a color, and **Layers %** (`am`), how bright the layers are between beats; its slider shows while it is below 100. Instead:
+  a layer that is switched off is dark between beats, and a Trigger or LFO on the Opacity of a layer makes its own effect pulse (stacks.md, Drivers).
 - Each kind has an icon, on its button with a small strip that plays it (`seqStrips()`), and on its blocks, which have their plain color or gradient; turned round when it goes
   backward. Blocks too narrow for it show only the color.
 - Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail; with **Fire**, kind 6, a
   white-hot head, flickering tail and embers) and **Sparkle**. They take their whole block, so a longer block is
-  slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
-  paints with the layer's own effect, so a wipe can uncover it.
+  slower. All but Sparkle go forward, backward, from the middle or to the middle. 
 - **Colors**: white, up to four colors of the gradient chosen next to them (`gradColors()`: its own stops, as different as
   possible, none nearly black or white) and a box for any other. The
   slider under them goes through all of that gradient (drag, or tap a place). Blocks keep their color when the gradient changes.
