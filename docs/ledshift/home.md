@@ -351,11 +351,16 @@ to turn the view, pinch to zoom; Front, Top, Side and 3D look at it from there.
 - A **line with corners** is a strip that bends. **Start from** gives it an L, U, rectangle, stairs or zigzag. Drag a corner (it catches in line
   with the ones beside it), or tap it to type where it is, how many cm and LEDs it is to the next one, to add one after it or remove it. LEDs go by
   length until a number is set. Another length moves the rest along.
-- **+ Shape** gives a layer, a whole controller or LEDs by number a shape.
+- **+ Add** gives a layer, a whole controller or LEDs by number a shape, puts up walls, or takes the places from a video.
+- **Walls**: a whole room, a floor or one wall, around the lights as they are then. They have a texture, a size, a brightness and edges in the accent
+  color, and are placed and turned like a light. They hide LEDs behind them; seen from behind only their edges are drawn. LEDs up to 3 cm
+  behind one count as hanging on it. Behind the cards (previz) they are left out.
+- **From a video**: the controller blinks the number of each LED (see map.md, Map with camera), a video of two rounds says where each one is. The
+  width in cm gives the scale. Every layer gets its LEDs as they were seen, flat, and can be placed and turned after that. Code: `lscam.js`.
 - **Show on lights** runs along what is picked on the real lights, from its first LED to its last. It clears what was painted.
 - **In all previews** shows this layout on every page, from where it was looked at last. Then the arrows on Layers edit it.
 
-Like the flat layout it changes only the pictures and the painting. Kept in the same file as `rooms`, `use` = the one all previews show.
+Like the flat layout it changes only the pictures and the painting. Kept in the same file as `rooms` (with their `walls`), `use` = the one all previews show.
 An item holds its LEDs by number and follows its layer by name (`LSPlace.fixtures()`). Code: `lsplace.js` (rooms), `lsroom.js` (editor).
 
 ## Previz behind the page

@@ -490,6 +490,40 @@ describe('layouts of your own', () => {
 		[40, 90, 40, 40].forEach((v, k) => near(P.legOf(s, k), v, 1e-6));
 		assert.ok(P.cleanItem(JSON.parse(JSON.stringify({ h: 'a', a: 0, b: 9, f: 'path', pts: [[1]] }))).pts.length === 3);
 	});
+	it('hides what is behind a wall, from the side it faces', () => {
+		const M = P.viewOf([0, 0]), eye = P.eyeOf(M), w = P.plane(P.cleanWall({ w: 100, t: 100 }), [0, 0, 0], 100), at = (x, y, z) => P.hides([w], [x, y, z], eye);
+		assert.ok(at(0, 0, -0.3) && at(0.4, -0.4, -0.3)); // behind it
+		assert.ok(!at(0, 0, 0.3) && !at(0.8, 0, -0.3)); // before it, beside it
+		assert.ok(!at(0, 0, 0) && !at(0, 0, -0.02)); // on it
+		assert.ok(!P.hides([P.plane(P.cleanWall({ w: 100, t: 100, ry: 180 }), [0, 0, 0], 100)], [0, 0, -0.3], eye)); // it faces away
+	});
+	it('puts a room around the lights that hides none of them from inside', () => {
+		const r = P.newRoom('Home', list, null);
+		r.walls = P.wallsFor('room', r.items);
+		assert.deepStrictEqual(r.walls.map(w => w.n), ['Floor', 'Back wall', 'Left wall', 'Right wall']);
+		assert.deepStrictEqual(P.wallsFor('floor', r.items.concat(r.walls)).map(w => w.n), ['Floor 2']);
+		const c = P.wallCorners(r.walls[0]), b = P.wallCorners(r.walls[1]);
+		near(Math.min(...c.map(p => p[2])), b[0][2], 1.1); near(c[0][1], Math.min(...b.map(p => p[1])), 1.1); // they meet
+		[[0, 0], [30, 20], [-40, 50]].forEach(v => { r.v = v; const q = P.roomItems(r, list, true); assert.strictEqual(leds(q).length, 530); assert.strictEqual(q.walls.length, 4); });
+		r.v = [180, 0];
+		assert.strictEqual(leds(P.roomItems(r, list, true)).length, 530); // walls seen from behind are open
+		r.items[0].z = -100; r.v = [0, 0];
+		assert.ok(leds(P.roomItems(r, list, true)).length < 530);
+		const d = P.clean(JSON.parse(JSON.stringify({ rooms: [r] })));
+		assert.deepStrictEqual(d.rooms[0].walls, r.walls);
+	});
+	it('takes places from a video, each layer its own LEDs', () => {
+		const r = P.newRoom('Home', list, null), seen = Array.from({ length: 230 }, (_, i) => i === 5 ? null : [10 + i, 50 + (i % 10)]), mine = r.items.filter(i => i.h === 'a');
+		assert.strictEqual(P.fromVideo(mine, seen, 458), 229);
+		const q = [].concat(...mine.map(P.ledsOf));
+		assert.strictEqual(q[5], null);
+		for (let i = 7; i < 230; i++) { near(q[i][0] - q[i - 1][0], 2, 0.4); near(q[i][1] - q[i - 1][1], -2 * (seen[i][1] - seen[i - 1][1]), 0.4); }
+		const kept = P.cleanItem(JSON.parse(JSON.stringify(mine[1])));
+		assert.deepStrictEqual(P.ledsOf(kept), P.ledsOf(mine[1]));
+		const less = Object.assign({}, kept, { a: kept.a + 10 }); // the layer lost its first LEDs
+		assert.deepStrictEqual(P.ledsOf(less)[0], P.ledsOf(kept)[10]);
+		assert.strictEqual(P.fromVideo(mine, seen.map(() => null), 100), 0);
+	});
 	it('follows layers that change', () => {
 		const r = P.newRoom('Home', list, null), moved = [{ host: 'a', len: 230, pieces: [[0, 90, 'Outer'], [90, 149, 'Middle'], [149, 230, 'Inner']] }];
 		assert.deepStrictEqual(P.fixtures(r, moved).map(i => [i.n, i.a, i.b]), [['Outer', 0, 90], ['Middle', 90, 149], ['Inner', 149, 230]]);

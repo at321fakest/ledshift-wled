@@ -163,4 +163,4 @@ Finds where every LED is from a video. Select a controller and tap **Map with ca
    with one strip per piece, every LED where the camera saw it, optionally with a group per piece.
    For a ring lamp with three pieces, **Only set the ring lamp's LED counts** keeps the lamp.
 
-LEDs hidden from the camera are filled in from their neighbors when the gap is short.
+LEDs hidden from the camera are filled in from their neighbors when the gap is short. `lscam.js` reads the video; layouts use it too (home.md).
