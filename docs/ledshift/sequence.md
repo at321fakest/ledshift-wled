@@ -9,16 +9,16 @@ over all layers of one controller, on top of whatever they play.
   clear it; with another color or kind chosen, the tap changes it.
 - **Drag** along a row to make one block that stays lit over several beats. Dragging from a block keeps
   its color. Swiping up or down scrolls the page.
-- The dropdown beside the tempo fills the grid: **Inward, Outward, Back and forth, Random, All together** (Down and Up when the layers
-  are not drawn as rings). Random again gives another one. It says Order once squares were changed by hand.
+- The dropdown beside the tempo fills the grid: **Inward, Outward, Back and forth, All together, Shuffled** (Down and Up when the layers
+  are not drawn as rings). Shuffled again gives another one. It says Order once squares were changed by hand.
 - **Grid**: how much of a beat a square is, 1 to 1/16. It changes how finely you place things, not the
   loop: long and short blocks can sit side by side. The grid shows 8 squares; the strip under it shows the
   whole loop, tap it or use ‹ › to move. The patterns use the chosen squares.
 - **Merge**: while it is on, a tap makes everything in a square one block, in the color of the first.
   Choose a larger grid first. A drag across squares does the same for any stretch.
-- **Random layer**: the grid says when and how, and the controller picks the layer for every step, a new one
-  each time around. All layers take part, also those with an empty row. Steps at the same moment get
-  different layers. With **No repeats** every layer has a turn before one comes again.
+- **Any layer**, under New every loop in that dropdown: the grid says when and how, and the controller picks the layer for every
+  step, a new one each time around. The beats stay, in one row for all layers; **+ Row** adds one for steps at the same moment,
+  which get different layers. With **Any layer, no repeats** every layer has a turn before one comes again. Any other order ends it.
 - **Beats in the loop**: 1 to 16.
 - Kinds: **Solid**, **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
   it is dark. Kind 3, Dark, is no longer offered; sequences saved with it still play.
@@ -68,7 +68,7 @@ In the JSON the others are `x` inside the first, and `od` has the layers with an
 all of them do to a layer; in the firmware it is `Bank` and `drawRows()`. Needs `info.ls.seq` 3.
 
 A look saves the sequence with the layers, running or not. Playing a look without one stops it. In Play,
-the picker has **Sequence**, **Random layer** and **No repeats** (on/off, for a button), BPM, attack, hold, decay and the level between beats
+the picker has **Sequence**, **Any layer** and **No repeats** (on/off, for a button), BPM, attack, hold, decay and the level between beats
 under **Everything**, once there is a sequence.
 
 ## On the time of a song
@@ -108,7 +108,7 @@ compiler, only tests of the JavaScript (`tools/lsgraph-test.js`).
 - State: `{"ls":{"sq":{...}}}`. Parts that are left out stay as they are, so a slider sends only its own
   value. Turning it on starts at the first beat. Times are in 1/16 of a beat; `u` says so, and
   must come with `r`. `p` is the position in beats since the start: `/json/state` returns it, and sending it goes there.
-- Random layer remembers nothing: the layer of hit number n follows from n and a seed drawn when the
+- Any layer (`rn`) remembers nothing: the layer of hit number n follows from n and a seed drawn when the
   sequence starts (`pick()`), so the tail of a hit stays on its layer. No repeats deals the layers in
   shuffled rounds.
 - `/lsseq.json` holds it for the next start. The pages write it together with the layers.
@@ -121,7 +121,7 @@ With linked controllers (home.md) the sequence screen asks for one controller or
 first sequence starts with all of them. The grid then has the layers of each under its name.
 
 - Every controller holds the whole sequence. Rows of layers that are elsewhere are called `@` there, so the
-  beats and the order of Random layer are the same everywhere. `share()` and `gather()` in `lsseq.js` take it
+  beats and the picks of Any layer are the same everywhere. `share()` and `gather()` in `lsseq.js` take it
   apart and put it together. A gradient goes by name, and yours are copied to where they are missing.
 - `ld` says who leads: `"*"` the first linked controller, on the others its IP address. They ask it where it
   is by UDP (port 21331, `syncSequence()`), 8 times fast and then once a second, and take half of the way
