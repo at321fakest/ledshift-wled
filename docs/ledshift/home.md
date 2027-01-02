@@ -407,3 +407,4 @@ Speeds and strobes of layers run on each controller's own clock. Clock sync is i
 
 `<ls-i n="layers"></ls-i>` draws an icon (`lsicon.js`, all names are in there): lines in the color of the text, and the part that matters in the Prismatic gradient, laid across the
 whole width of the screen, so an icon has the color of its place. In the bar at the bottom the icon of the open page has it all over. The start page of the app uses the same file.
+What an action does has the same icon everywhere: in Sequence, in the lists and on the buttons of Play (`iconOf()`; low buttons and long names leave it out), and on the rows and blocks of the Timeline.
