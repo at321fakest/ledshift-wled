@@ -47,6 +47,12 @@ On the Paint page the lights of all linked controllers are one picture. **Layout
 on one ring, painted together) and **Scatter**. Paint goes by what lies next to what on the picture, so the same stroke, ripple or explosion does something else on the lights in each. Two fingers that come down together zoom (up to 8 times) and move
 the picture, **Fit** shows all of it again; a second finger that comes later paints as well.
 
+**Cube**, **Cube frame**, **Sphere** and **Tube** are solid: two fingers turn them, and **Spin** (degrees a second) turns them by themselves, also under a finger that holds still. Only the sides in sight
+take paint, those behind shine through faintly; ripples and explosions go around the form (`S.origin()`). Like the others they only arrange the picture: LEDs go along them in the order of the strips.
+
+**Two fingers** set to **Rings and beams** paints instead (`opts.two` of `LSLive.paint()`): moving them apart or together paints the ring through both, turning them the line through both. Let go in motion,
+the ring runs on outward or inward and the line turns until it slows down.
+
 A circle shows the brush under each finger (dashed when it erases): it paints the LEDs inside.
 **Size** is its radius in screen pixels, 4 to 60, kept by the phone (`ls-brush`) for every preview,
 also on Play.
