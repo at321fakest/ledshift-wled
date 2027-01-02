@@ -926,6 +926,11 @@ describe('Play maps', () => {
 		assert.equal(b.widgets[1].action, 'flash');
 		assert.equal(P.upgrade(null), null);
 	});
+	it('lose their own previews, and the rows these had', () => {
+		const k = (id, x, y) => ({ id, type: 'button', x, y, w: 1, h: 1, maps: [] }), b = P.upgrade({ v: 2, widgets: [{ id: 'p', type: 'preview', x: 0, y: 0, w: 4, h: 1 }, k('a', 0, 1)], more: [{ widgets: [{ id: 'q', type: 'preview', x: 0, y: 0, w: 2, h: 1 }, k('b', 3, 0), k('c', 0, 1)] }, { widgets: [k('d', 0, 2)] }] });
+		assert.deepEqual(b.widgets.map(w => [w.id, w.y]), [['a', 0]]);
+		assert.deepEqual(b.more.map(p => p.widgets.map(w => [w.id, w.y])), [[['b', 0], ['c', 1]], [['d', 2]]]);
+	});
 });
 
 describe('Node steps', () => {

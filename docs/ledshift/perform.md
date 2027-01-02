@@ -6,14 +6,14 @@ Open `http://<controller>/perform` on a phone (add it to the home screen for ful
 
 ## The screen
 
-One screen of controls: XY pads, sliders, knobs, buttons and a live preview. The first time, it is
+One screen of controls: XY pads, sliders, knobs and buttons, under the preview all pages have. The first time, it is
 made from the layers of the controller: brightness and each layer's opacity on sliders, layers on and
 off and the first looks on buttons, the first two sliders of the first layer on the pad. Empty
 controls say **Connect**: tap one to choose what it moves.
 
 A **+** stands on every free square and in a row under the last control. Tap one, also while playing, to
 choose a kind of control and what it moves. It gets the largest of its usual sizes that fits there
-(`room()` in `lsplay.js`); a pad or preview that does not fit goes to the first place with room. Leaving
+(`room()` in `lsplay.js`); a pad that does not fit goes to the first place with room. Leaving
 without choosing adds nothing. **Tap BPM** makes a button that sets a tempo from
 your taps (4 or more): that of the sequence and of every Strobe and driver now playing that is shown in BPM, and each tap
 starts their beat. **Knob set** makes a knob for every setting of a
@@ -78,7 +78,7 @@ the row of **+** below the last control only shows where there is room. While ed
 A sideways swipe turns the page: on the top bar, the row of pages, a button, a tall slider or an empty part of the
 board. A button that is swiped does not play: keys start 80 ms after the finger came, or when it leaves sooner, and
 other buttons when it leaves (**Tap BPM** counts at once). Sliding 40 px or more off a held key ends it and turns the
-page. Pads, knobs, wide sliders and the live preview play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
+page. Pads, knobs and wide sliders play at once, so they cannot be swiped. A swipe past the last page, or **+**, opens
 a new one; it goes away again when it is left with nothing on it. While editing, a selected control goes to another
 page with **Page** in its panel. The
 pages are `more: [{n, widgets}]` in `/lsboard.json`, after the first one.
