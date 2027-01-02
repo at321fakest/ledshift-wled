@@ -402,3 +402,8 @@ matter which of them the pages are opened from. Switching one off takes it out. 
 - **Sequence**: one grid over the layers of all of them, kept in step (sequence.md).
 
 Speeds and strobes of layers run on each controller's own clock. Clock sync is in Play, ⋯.
+
+## Icons
+
+`<ls-i n="layers"></ls-i>` draws an icon (`lsicon.js`, all names are in there): lines in the color of the text, and the part that matters in the Prismatic gradient, laid across the
+whole width of the screen, so an icon has the color of its place. In the bar at the bottom the icon of the open page has it all over. The start page of the app uses the same file.
