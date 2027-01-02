@@ -9,8 +9,8 @@ over all layers of one controller, on top of whatever they play.
   clear it; with another color or kind chosen, the tap changes it.
 - **Drag** along a row to make one block that stays lit over several beats. Dragging from a block keeps
   its color. Swiping up or down scrolls the page.
-- **Inward, Outward, Back and forth, Random, All together** fill the grid (Down and Up when the layers
-  are not drawn as rings).
+- The dropdown beside the tempo fills the grid: **Inward, Outward, Back and forth, Random, All together** (Down and Up when the layers
+  are not drawn as rings). Random again gives another one. It says Order once squares were changed by hand.
 - **Grid**: how much of a beat a square is, 1 to 1/16. It changes how finely you place things, not the
   loop: long and short blocks can sit side by side. The grid shows 8 squares; the strip under it shows the
   whole loop, tap it or use ‹ › to move. The patterns use the chosen squares.
