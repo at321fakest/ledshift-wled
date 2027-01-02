@@ -456,6 +456,40 @@ describe('layouts of your own', () => {
 		const p = item({ f: 'panel', b: 6, c: 3, o: 3, w: 30, t: 20 }), q = P.ledsOf(p).map(v => v.slice(0, 2).map(Math.round));
 		assert.deepStrictEqual(q, [[10, -5], [0, -5], [-10, -5], [-10, 5], [0, 5], [10, 5]]);
 	});
+	it('runs along a line with corners', () => {
+		const p = item({ f: 'path', b: 100, pts: [[0, 0, 0, 0], [30, 0, 0, 0], [30, 20, 0, 0]] }), q = P.ledsOf(p);
+		assert.deepStrictEqual(P.partsOf(p), [{ i: 0, n: 60 }, { i: 60, n: 40 }]); // by length
+		near(q[0][0], 0.25); near(q[59][0], 29.75); near(q[60][0], 30); near(q[99][1], 19.75);
+		p.fl = 1;
+		P.ledsOf(p).forEach((v, k) => v.forEach((x, j) => near(x, q[99 - k][j], 1e-9)));
+		p.fl = 0; p.pts[0][3] = 30;
+		assert.deepStrictEqual(P.partsOf(p).map(l => l.n), [30, 70]);
+		p.pts[1][3] = 20;
+		assert.strictEqual(P.ledsOf(p).filter(Boolean).length, 50);
+	});
+	it('moves, adds and removes corners, and the others stay', () => {
+		const p = item({ f: 'path', rx: 30, ry: 50, rz: 20, x: 5, pts: [[0, 0, 0, 0], [30, 0, 0, 0], [30, 20, 0, 0]] }), at = () => p.pts.map(c => P.inRoom(p, c)), was = at();
+		P.putCorner(p, 1, [70, -12, 33]);
+		const now = at();
+		[[was[0], now[0]], [[70, -12, 33], now[1]], [was[2], now[2]]].forEach(([a, b]) => a.forEach((v, k) => near(v, b[k], 1e-6)));
+		assert.strictEqual(P.addCorner(p, 0), 1);
+		at()[1].forEach((v, k) => near(v, (now[0][k] + now[1][k]) / 2, 1e-6));
+		P.dropCorner(p, 1);
+		at().flat().forEach((v, k) => near(v, now.flat()[k], 1e-6));
+		assert.strictEqual(P.addCorner(p, 2), 3);
+		P.dropCorner(p, 0); P.dropCorner(p, 0); P.dropCorner(p, 0);
+		assert.strictEqual(p.pts.length, 2);
+	});
+	it('makes one line longer: a rectangle stays one, an open one moves along', () => {
+		const r = item({ f: 'path' });
+		P.bend(r, 'Rectangle', 160);
+		for (let j = 0; j < 4; j++) { P.stretch(r, j, 60 + j); [0, 1, 2, 3].forEach(k => near(P.legOf(r, k), P.legOf(r, (k + 2) % 4), 1e-6)); near(P.legOf(r, j), 60 + j, 1e-6); }
+		const s = item({ f: 'path' });
+		P.bend(s, 'Stairs', 160);
+		P.stretch(s, 1, 90);
+		[40, 90, 40, 40].forEach((v, k) => near(P.legOf(s, k), v, 1e-6));
+		assert.ok(P.cleanItem(JSON.parse(JSON.stringify({ h: 'a', a: 0, b: 9, f: 'path', pts: [[1]] }))).pts.length === 3);
+	});
 	it('follows layers that change', () => {
 		const r = P.newRoom('Home', list, null), moved = [{ host: 'a', len: 230, pieces: [[0, 90, 'Outer'], [90, 149, 'Middle'], [149, 230, 'Inner']] }];
 		assert.deepStrictEqual(P.fixtures(r, moved).map(i => [i.n, i.a, i.b]), [['Outer', 0, 90], ['Middle', 90, 149], ['Inner', 149, 230]]);

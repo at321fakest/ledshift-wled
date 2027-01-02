@@ -345,9 +345,12 @@ to turn the view, pinch to zoom; Front, Top, Side and 3D look at it from there.
 
 - **Place**: left / right, up / down and depth of its center.
 - **Turn**: around the vertical, tilted back, rolled; catches at every 15°.
-- **Shape**: ring, line, panel, cube, box or pyramid with its size, or hidden. On a solid the LEDs are on the edges or the sides:
+- **Shape**: ring, line, line with corners, panel, cube, box or pyramid with its size, or hidden. On a solid the LEDs are on the edges or the sides:
   **Tap the edges in order** starts over, then each tap adds the next one the strip runs along. A tap on a number picks that edge, to
   turn it round or give it another number of LEDs.
+- A **line with corners** is a strip that bends. **Start from** gives it an L, U, rectangle, stairs or zigzag. Drag a corner (it catches in line
+  with the ones beside it), or tap it to type where it is, how many cm and LEDs it is to the next one, to add one after it or remove it. LEDs go by
+  length until a number is set. Another length moves the rest along.
 - **+ Shape** gives a layer, a whole controller or LEDs by number a shape.
 - **Show on lights** runs along what is picked on the real lights, from its first LED to its last. It clears what was painted.
 - **In all previews** shows this layout on every page, from where it was looked at last. Then the arrows on Layers edit it.
