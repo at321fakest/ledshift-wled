@@ -22,6 +22,8 @@ over all layers of one controller, on top of whatever they play.
 - **Beats in the loop**: 1 to 16.
 - Kinds: **Solid**, **Scatter** (a Solid on LEDs picked at random), **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
   it is dark. Kind 3, Dark, is no longer offered; sequences saved with it still play.
+- Each kind has an icon, on its button with a small strip that plays it (`seqStrips()`), and on its blocks, which have their plain color or gradient; turned round when it goes
+  backward. Blocks too narrow for it show only the color.
 - Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail; with **Fire**, kind 6, a
   white-hot head, flickering tail and embers) and **Sparkle**. They take their whole block, so a longer block is
   slower. All but Sparkle go forward, backward, from the middle or to the middle. The two-color swatch
