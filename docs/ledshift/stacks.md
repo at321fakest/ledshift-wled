@@ -5,6 +5,9 @@ are open at a time. In the code a layer's steps are a *stack*.
 
 ## Steps
 
+Hold a step, then drag it to another place (`holdMove()` in `home.htm`); the step below or above it makes room. Brightness steps stay above
+Color steps, so each moves among its own kind. An unfolded step also has Earlier and Later.
+
 Steps run top to bottom (`wled00/data/lsmap/lsstack.js`).
 
 | Step | Kind | Sliders (live) | Dropdowns (rebuild) |
