@@ -387,6 +387,10 @@ matter which of them the pages are opened from. Switching one off takes it out. 
 - **Paint**: the brush panel and the lights in front show all of them, one under the other. A stroke, ripple or explosion
   runs on from one to the next as they lie on the screen (`beside()` in `lslive.js`), **Clear all** clears all, and the brush's
   settings go to each (`paintPut()`, `paintShare()`), except **Closed rings**.
+- **Send to another controller…**, in the lists of looks and of sequences, puts saved looks, layer looks and sequences on another controller, linked
+  or not, as new ones (`sendSaved()` in `home.htm`). Effects and gradients go by name, missing gradients are added, and steps get free slots there. Each layer goes
+  to the one picked in the list (`LSPlay.matchNames()` proposes); the LEDs of the layers there stay, and a layer that gets nothing is off in the
+  look. Of a look or sequence of several controllers the part of the current one goes. Saving plays each of them for a moment; then what played before is put back.
 - **Copy to…** also copies to layers on other controllers. Effects and gradients go by name, and a
   gradient of your own that is missing there is added.
 - **Play** has one board for all of them, kept on the first controller of the list. A control can move
