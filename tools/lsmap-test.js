@@ -422,4 +422,59 @@ describe('layouts to paint on', () => {
 		assert.ok(items.every(i => P.pitch(i) > 0));
 	}));
 });
+describe('layouts of your own', () => {
+	const P = require('../wled00/data/lsmap/lsplace.js'), near = (a, b, d = 0.01) => assert.ok(Math.abs(a - b) < d, `${a} is not ${b}`);
+	const list = [{ host: 'a', len: 230, pieces: [[0, 88, 'Outer'], [88, 149, 'Middle'], [149, 230, 'Inner']] }, { host: 'b', len: 300, pieces: [] }];
+	const item = o => P.cleanItem(Object.assign({ h: 'a', n: 'x', a: 0, b: 192, w: 40, t: 40, d: 40 }, o)), leds = items => items.flatMap(i => i.ids.map(k => i.h + k));
+	it('starts as the flat picture, every LED once', () => {
+		const r = P.newRoom('Home', list, null), flat = P.arrange(list, null, 'flat'), ids = leds(P.roomItems(r, list));
+		assert.strictEqual(new Set(ids).size, 530);
+		assert.strictEqual(ids.length, 530);
+		assert.deepStrictEqual(r.items.map(i => i.f), ['ring', 'ring', 'ring', 'line']);
+		flat.forEach((p, k) => { const want = P.points(p), got = P.ledsOf(r.items[k]); [0, 7, 40].forEach(i => { near(got[i][0], want[i][0] * 30, 1.2); near(got[i][1], -want[i][1] * 30, 1.2); }); });
+	});
+	it('runs over the edges of a cube without gaps where it can', () => {
+		const c = item({ f: 'cube' }), q = P.ledsOf(c), parts = P.partsOf(c);
+		assert.ok(q.every(Boolean));
+		assert.deepStrictEqual([...new Set(parts.map(p => p.n))], [16]);
+		assert.strictEqual(new Set(parts.map(p => p.k)).size, 12);
+		q.forEach(p => assert.strictEqual(p.slice(0, 3).filter(v => Math.abs(Math.abs(v) - 20) < 1e-9).length, 2));
+		for (let i = 1; i < 32; i++) assert.ok(Math.hypot(...[0, 1, 2].map(k => q[i][k] - q[i - 1][k])) < 2.6);
+	});
+	it('leaves LEDs without a place while the edges are being tapped', () => {
+		const c = item({ f: 'cube', run: [[0, 1, 0, 0], [3, 0, 0, 10]] }), q = P.ledsOf(c);
+		assert.strictEqual(q.filter(Boolean).length, 26);
+		near(q[0][0], 20 - 1.25); // the other way round
+		assert.strictEqual(q[26], null);
+	});
+	it('puts LEDs on the sides of a box, facing out', () => {
+		const c = item({ f: 'box', on: 'sides', w: 60, ry: 90 }), q = P.ledsOf(c);
+		assert.strictEqual(q.filter(Boolean).length, 192);
+		near(q[0][0], 20); near(q[0][3], 1); // its front was turned to the right
+	});
+	it('wires a panel back and forth from a corner', () => {
+		const p = item({ f: 'panel', b: 6, c: 3, o: 3, w: 30, t: 20 }), q = P.ledsOf(p).map(v => v.slice(0, 2).map(Math.round));
+		assert.deepStrictEqual(q, [[10, -5], [0, -5], [-10, -5], [-10, 5], [0, 5], [10, 5]]);
+	});
+	it('follows layers that change', () => {
+		const r = P.newRoom('Home', list, null), moved = [{ host: 'a', len: 230, pieces: [[0, 90, 'Outer'], [90, 149, 'Middle'], [149, 230, 'Inner']] }];
+		assert.deepStrictEqual(P.fixtures(r, moved).map(i => [i.n, i.a, i.b]), [['Outer', 0, 90], ['Middle', 90, 149], ['Inner', 149, 230]]);
+		const cube = { items: [item({ f: 'cube', n: 'All', b: 230 })] };
+		assert.strictEqual(P.fixtures(cube, list).filter(i => i.h === 'a').length, 1); // split into layers it stays one
+		const part = { items: [item({ f: 'line', n: 'All', h: 'b', b: 100 }), item({ f: 'cube', n: 'Cube', h: 'b', a: 100, b: 300, part: 1 })] };
+		assert.deepStrictEqual(P.fixtures(part, [list[1]]).map(i => [i.n, i.a, i.b]), [['All', 0, 100], ['Cube', 100, 300]]);
+		assert.strictEqual(P.fixtures({ items: [] }, list).length, 4);
+	});
+	it('is what the previews show when it is in use, and survives being kept', () => {
+		const r = P.newRoom('Home', list, null);
+		r.items[0].z = 50; r.v = [30, 20];
+		const d = P.clean(JSON.parse(JSON.stringify({ at: 1, items: {}, rooms: [r, { id: 3 }, null], use: r.id })));
+		assert.deepStrictEqual(d.rooms, [P.clean({ rooms: [r] }).rooms[0]]);
+		assert.ok(P.isSet(d));
+		assert.ok(P.arrange(list, d, 'flat').every(i => !i.q3 && i.q.every(p => Math.abs(p[0]) < 1.03 && Math.abs(p[1]) < 1.03)));
+		assert.ok(P.roomItems(r, list).every(i => i.q3.length === i.q.length));
+		assert.ok(P.rename(d, 'a', 'Outer', 'Big') && d.rooms[0].items[0].n === 'Big');
+		assert.strictEqual(P.clean({ rooms: [], use: 'gone' }).use, '');
+	});
+});
 // AI: end

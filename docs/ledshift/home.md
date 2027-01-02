@@ -337,6 +337,24 @@ It changes only the pictures: the lights in front, painting (so what is next to 
 Layers and Play. What effects play follows the map (map.md) as before. Kept as `/lslayout.json` on every linked controller,
 by controller address and layer name (`lsplace.js`); `LSLive.scene()` draws it.
 
+### Layouts of your own, in 3D
+
+**Layout > + New layout** on the Paint page makes a layout of the lights as they really are, in cm and with depth; **Edit** at the top
+left of the lights changes it. There can be several, each with a name. Tap a light to pick it, drag it or its arrows, drag beside it
+to turn the view, pinch to zoom; Front, Top, Side and 3D look at it from there.
+
+- **Place**: left / right, up / down and depth of its center.
+- **Turn**: around the vertical, tilted back, rolled; catches at every 15°.
+- **Shape**: ring, line, panel, cube, box or pyramid with its size, or hidden. On a solid the LEDs are on the edges or the sides:
+  **Tap the edges in order** starts over, then each tap adds the next one the strip runs along. A tap on a number picks that edge, to
+  turn it round or give it another number of LEDs.
+- **+ Shape** gives a layer, a whole controller or LEDs by number a shape.
+- **Show on lights** runs along what is picked on the real lights, from its first LED to its last. It clears what was painted.
+- **In all previews** shows this layout on every page, from where it was looked at last. Then the arrows on Layers edit it.
+
+Like the flat layout it changes only the pictures and the painting. Kept in the same file as `rooms`, `use` = the one all previews show.
+An item holds its LEDs by number and follows its layer by name (`LSPlace.fixtures()`). Code: `lsplace.js` (rooms), `lsroom.js` (editor).
+
 ## Previz behind the page
 
 Cards on Layers, Play, the node editor and the map have no fill, only a thin line in the accent color (Settings > Card borders), so the
