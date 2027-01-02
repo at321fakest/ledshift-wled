@@ -523,7 +523,7 @@ function start(HOST, KEY, SEED) {
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { cover: 1, clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 3, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { cover: 1, clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 4, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };

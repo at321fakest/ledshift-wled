@@ -870,7 +870,7 @@ class LEDshiftUsermod : public Usermod {
       part(F("de"), seq.decay, 0, 3);
       part(F("va"), seq.variance, 0, 1);
       if (whole && q[F("va")].isNull()) seq.variance = 0.0f; // a whole sequence saved before there was a variance
-      if (whole) { seq.attackVary = 0.0f; seq.noiseScale = seq.noiseContrast = 1.0f; seq.through = false; seq.gradSpeed = 1.0f; seq.drift = 0.0f; seq.gradEnd = 0; seq.startColor = -1; seq.startFade = 0.25f; seq.startHold = 0.0f; seq.burstSize = 0.2f; seq.bursts = 3; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
+      if (whole) { seq.attackVary = 0.0f; seq.noiseScale = seq.noiseContrast = 1.0f; seq.through = false; seq.gradSpeed = 1.0f; seq.drift = 0.0f; seq.gradEnd = 0; seq.startColor = -1; seq.startFade = 0.25f; seq.startHold = 0.0f; seq.burstSize = 0.2f; seq.bursts = 3; seq.dotPart = 0.3f; seq.dotSize = 1; seq.dotSpread = seq.dotUneven = 0.0f; seq.sparkHz = 1.5f; seq.sparkPart = 0.25f; } // also those saved before there were these
       seq.through = (q[F("fg")] | (int)seq.through) != 0;
       seq.startColor = constrain(q[F("sc")] | seq.startColor, (int32_t)-1, (int32_t)0xFFFFFF);
       part(F("gs"), seq.gradSpeed, 0.25f, 8);
@@ -885,6 +885,10 @@ class LEDshiftUsermod : public Usermod {
       part(F("ka"), seq.sparkPart, 0.02f, 1);
       part(F("bz"), seq.burstSize, 0.02f, 1);
       seq.bursts = constrain(q[F("bc")] | (int)seq.bursts, 1, lsseq::MAX_BURST);
+      part(F("xa"), seq.dotPart, 0.01f, 1);
+      part(F("xt"), seq.dotSpread, 0, 3);
+      part(F("xb"), seq.dotUneven, 0, 1);
+      seq.dotSize = constrain(q[F("xs")] | (int)seq.dotSize, 1, 30);
       float blend = whole ? 0.0f : seq.blend; // a whole sequence without it: Replace
       part(F("bl"), blend, 0, 4);
       seq.blend = blend;
@@ -926,7 +930,7 @@ class LEDshiftUsermod : public Usermod {
             const int v = r[j] | -1;
             if (v < 0) continue;
             const int start = ticks ? v & 255 : v * lsseq::TICKS, len = ticks ? (v >> 8) & 511 : (r[j + 1] | 1) * lsseq::TICKS, kind = ticks ? v >> 17 : r[j + 2] | 0;
-            if (start < end || start >= total || kind < 0 || kind > 63 || (kind > 31 && (kind & 7))) continue; // 32: the fourth bit of the kind
+            if (start < end || start >= total || kind < 0 || kind > 63 || (kind > 31 && (kind & 7) + 8 > lsseq::Scatter)) continue; // 32: the fourth bit of the kind
             lsseq::Block &b = seq.blocks[used++];
             b.row = n;
             b.start = start; b.len = constrain(len, 1, total - start); b.kind = (kind & 7) + (kind >> 5) * 8; b.way = (kind >> 3) & 3;
@@ -1619,6 +1623,10 @@ class LEDshiftUsermod : public Usermod {
       q[F("ka")] = seq.sparkPart;
       q[F("bz")] = seq.burstSize;
       q[F("bc")] = seq.bursts;
+      q[F("xa")] = seq.dotPart;
+      q[F("xs")] = seq.dotSize;
+      q[F("xt")] = seq.dotSpread;
+      q[F("xb")] = seq.dotUneven;
       q[F("am")] = seq.ambient;
       q[F("bl")] = seq.blend;
       q[F("bs")] = seq.strength;
@@ -1799,7 +1807,7 @@ class LEDshiftUsermod : public Usermod {
       ls[F("snd")] = (phoneSeen && millis() - phoneMs < PHONE_AUDIO_MS) ? 2 : (UsermodManager::lookup(USERMOD_ID_AUDIOREACTIVE) ? 1 : 0); // sound: 2 phone, 1 controller mic, 0 none
       ls[F("below")] = 1; // graphs can read the layer below
       ls[F("mix")] = 1;   // graphs can blend gradients
-      ls[F("seq")] = 3;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers, 3: and several on top of each other
+      ls[F("seq")] = 4;   // has a sequence ({"ls":{"sq":..}}), 2: that can keep in step with other controllers, 3: and several on top of each other, 4: with Scatter
       ls[F("pt")] = 1;    // LEDs can be painted ({"ls":{"pt":..}})
       ls[F("cover")] = 1; // has the blend mode Cover (17)
       ls[F("slots")] = MAX_SLOT;

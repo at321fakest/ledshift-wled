@@ -20,7 +20,7 @@ over all layers of one controller, on top of whatever they play.
   step, a new one each time around. The beats stay, in one row for all layers; **+ Row** adds one for steps at the same moment,
   which get different layers. With **Any layer, no repeats** every layer has a turn before one comes again. Any other order ends it.
 - **Beats in the loop**: 1 to 16.
-- Kinds: **Solid**, **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
+- Kinds: **Solid**, **Scatter** (a Solid on LEDs picked at random), **Strobe** and **Own effect** (the layer at full brightness). A gap shows the layer at **Layers %**; at 0
   it is dark. Kind 3, Dark, is no longer offered; sequences saved with it still play.
 - Moving kinds: **Wipe** (fills the layer, then decays), **Comet** (a head with a tail; with **Fire**, kind 6, a
   white-hot head, flickering tail and embers) and **Sparkle**. They take their whole block, so a longer block is
@@ -225,6 +225,10 @@ the same (`slide()`). Fire keeps its colors. A Solid color hit and an Explosion 
 its beginning and goes through it as it decays, with Var. decay at its own speed. **Gradient speed** (`gs`) is how often it goes through all the colors within
 the decay: at 4 it is through after a quarter of it. **Gradient end** (`ge`): it then holds the last color, repeats or goes back and forth. The light fades as before. An **Explosion** always goes through its gradient, and starts white when no color is chosen; its size and number go for the whole sequence too (`bz`, `bc`). Both go for all blocks of the sequence
 (`sc`, `sf` and `fg` in lsseq.js) and need the firmware with them.
+
+A **Scatter** (kind 9) is a Solid on LEDs picked at random, others for every hit and every layer; attack, hold, decay, their variances, start color and gradient work as for a Solid.
+**Amount** (`xa`) is how many of the LEDs, **Dot size** (`xs`) how many next to each other light as one, **Spread** (`xt`) the seconds within which they come up one by one, **Var. brightness** (`xb`)
+how unevenly bright they are. A gradient gives each dot one color of it (`dot()` in lsseq.js, `Dot` in ls_seq.h). Needs `info.ls.seq` 4; older firmware leaves these blocks out.
 
 A **Sparkle** has its own **Sparkle speed** (twinkles a second) and **Sparkle amount** (how many LEDs at a time): `ks` and `ka`.
 
